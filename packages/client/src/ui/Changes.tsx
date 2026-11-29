@@ -90,7 +90,7 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
             type="button"
             onClick={() => {
               const draft = c.draftOf(id)
-              const rowsOf = (file: string) => lines(c.patchOf(id, file, base?.commit).value.value ?? '')
+              const rowsOf = (file: string) => lines(c.patchOf(id, file, base?.commit).value.value?.patch ?? '')
               const note = prompt(said, rowsOf, base?.ref)
               draft.value = draft.value ? `${draft.value}\n\n${note}` : note
               comments.value = []
@@ -270,23 +270,31 @@ function Patch({
   const since = base?.commit
   // biome-ignore lint/correctness/useExhaustiveDependencies: each report of the session reads the patch again
   useEffect(() => c.loadPatch(id, file, since), [c, id, file, since, s])
-  // Opening it reads the list again too: a base that moved since shows with
-  // its own patch.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each file that opens reads the list again
-  useEffect(() => c.loadChanges(id), [c, id, file])
   const read = c.patchOf(id, file, since).value
+  // A patch that compared with another commit than the list, as when HEAD
+  // moved between them, shows no line until the list is read again.
+  const elsewhere = !!since && !!read.value?.base && read.value.base.commit !== since
+  useEffect(() => {
+    if (elsewhere) c.loadChanges(id)
+  }, [c, id, elsewhere])
   const comments = c.commentsOf(id)
   const writing = c.writingOf(id)
   const mine = writing.value?.file === file ? writing.value : null
-  if (read.value === undefined) {
+  if (read.value === undefined || elsewhere) {
     return (
       <>
-        <p class={cls('muted', read.error && 'error')}>{read.error ? explain(read.error) : 'Reading its patch…'}</p>
+        <p class={cls('muted', read.error && 'error')}>
+          {elsewhere
+            ? 'Its base moved since the list was read: reading what changed again…'
+            : read.error
+              ? explain(read.error)
+              : 'Reading its patch…'}
+        </p>
         {mine && <Writing c={c} id={id} w={mine} />}
       </>
     )
   }
-  const rows = lines(read.value)
+  const rows = lines(read.value.patch)
   const placed = new Map<number, Comment[]>()
   const moved: Comment[] = []
   for (const x of comments.value) {

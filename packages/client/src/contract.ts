@@ -219,6 +219,8 @@ export interface ChangesDoc {
 export interface PatchDoc {
   file: string
   patch: string
+  /** With a base: the ref, and the commit the patch compared with, as a list names it. */
+  base?: { ref: string; commit: string }
 }
 
 /**

@@ -623,7 +623,7 @@ test('works with several computers as one inbox, each by a credential of its own
   if (serves('credentials')) {
     // The page revokes the credential it just made there.
     await expect(page.getByRole('alert')).toHaveText('That is localhost, which the page already works with.')
-    expect(admitted()).toEqual(before)
+    await expect.poll(() => admitted()).toEqual(before)
   } else {
     await expect(page.getByRole('alert')).toContainText(
       'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
@@ -838,7 +838,7 @@ test('works with a computer once, though it said which it is only after another 
       timeout: 20_000,
     })
     await expect(page.getByRole('alert')).not.toContainText('tmag auth revoke')
-    expect(admitted()).toEqual(before)
+    await expect.poll(() => admitted()).toEqual(before)
   } else {
     await expect(page.getByRole('alert')).toContainText(
       'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
@@ -876,6 +876,37 @@ test('keeps a credential just issued while the computer has not said which it is
   await expect(row(page, ops)).toBeVisible({ timeout: 20_000 })
 })
 
+test('revokes the credential it made at another address of a computer, though it was left meanwhile', async ({
+  page,
+}) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  const [c] = await paired(page)
+  const before = admitted()
+  // The page's first revocation of it never arrives.
+  let lost = 0
+  await page.route(
+    (url) => url.pathname === '/again/v2/credentials/revoke',
+    (route) => (lost++ < 1 ? route.abort() : route.continue()),
+  )
+  await page.goto('/#/add')
+  await page.getByRole('checkbox').check()
+  await page.getByRole('textbox', { name: 'Name' }).fill('again')
+  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
+  await page.getByRole('button', { name: 'Pair' }).click()
+  await expect(page.getByRole('alert')).toHaveText('That is localhost, which the page already works with.')
+  await expect.poll(() => lost).toBe(1)
+  expect(admitted()).toHaveLength(before.length + 1)
+  // The person forgets the computer it kept, and the page reloads: the
+  // other address works with nothing, and its credential is revoked.
+  await page.goto('/')
+  await (await computers(page)).getByRole('button', { name: 'Forget this computer' }).click()
+  await page.getByRole('button', { name: 'Forget', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
+  await expect.poll(() => admitted()).toEqual(before.filter((id) => id !== c?.id))
+})
+
 test('works once with a computer it kept twice', async ({ page }) => {
   const [a, b] = [await credential(), await credential()]
   const info = await page.request.get('/v2/info', { headers: { Authorization: `Bearer ${a?.token}` } })
@@ -904,8 +935,8 @@ test('works once with a computer it kept twice', async ({ page }) => {
   if (serves('credentials')) {
     // The credential of the address it forgot is revoked, by what the kept one said.
     await expect(page.getByRole('alert')).not.toContainText('tmag auth revoke')
+    await expect.poll(() => admitted()).not.toContain(b?.id)
     expect(admitted()).toContain(a?.id)
-    expect(admitted()).not.toContain(b?.id)
   }
 })
 
@@ -1450,13 +1481,31 @@ test('shows a patch with the list of its base, though HEAD moved since the list 
     writeFileSync(join(dir, 'old.go'), 'package parse\n')
     git('commit', '-q', '-a', '-m', 'feat: without Old')
     await paired(page)
+    let failing = false
+    await page.route(
+      (url) => url.pathname === '/v2/changes' && !url.searchParams.has('file'),
+      (route) =>
+        failing
+          ? route.fulfill({ status: 503, json: { schema: 'tmag/v2', error: { code: 'backend', message: 'not now' } } })
+          : route.continue(),
+    )
     await open(page, api)
     await page.getByRole('button', { name: 'Changes' }).click()
     await expect(page.getByRole('button', { name: '1 commit' })).toBeVisible()
-    // HEAD goes back past main's last commit, and no agent reports it.
+    // HEAD goes back past main's last commit, and no agent reports it: the
+    // patch compares with another commit than the list, and shows no line
+    // while the list cannot be read again.
     git('reset', '-q', '--soft', 'HEAD~2')
+    failing = true
     const old = page.getByRole('button', { name: /old\.go/ })
     await old.click()
+    await expect(page.locator('.files .muted')).toHaveText(
+      'Its base moved since the list was read: reading what changed again…',
+    )
+    await expect(page.locator('.changes > .stale')).toContainText('Not read again: not now')
+    await expect(page.locator('.patch')).toHaveCount(0)
+    failing = false
+    await page.locator('.changes > .stale').getByRole('button', { name: 'Read again' }).click()
     await expect(old.locator('.status')).toHaveText('A')
     await expect(page.getByRole('button', { name: /commit/ })).toHaveCount(0)
     await expect(page.locator('.patch .line.added', { hasText: 'package parse' })).toBeVisible()

@@ -160,7 +160,7 @@ export class Computer {
   /** The base each session's changes are compared with, once one is known. */
   readonly #bases = new Map<string, Compared>()
   readonly #wanted = new Map<string, Signal<Asked | null>>()
-  readonly #patches = new Map<string, Signal<Read<string>>>()
+  readonly #patches = new Map<string, Signal<Read<PatchDoc>>>()
   readonly #last = new Map<string, Signal<Read<Turn | null>>>()
   readonly #lastAt = new Map<string, string>()
   readonly #dirs = new Map<string, Signal<Read<DirDoc['dir']>>>()
@@ -666,10 +666,7 @@ export class Computer {
 
   loadPatch(id: string, file: string, base?: string) {
     const params: Record<string, string> = base === undefined ? { target: id, file } : { target: id, file, base }
-    this.#read(
-      this.patchOf(id, file, base),
-      async (t) => (await api.get<PatchDoc>(this.base, t, 'changes', params)).patch,
-    )
+    this.#read(this.patchOf(id, file, base), (t) => api.get<PatchDoc>(this.base, t, 'changes', params))
   }
 
   loadDevices() {

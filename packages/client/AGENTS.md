@@ -39,7 +39,9 @@ and how to set it up.
   with raw HTML off, links to http and https only, no images.
 - **The page keeps its credentials, drafts and what the person saw, nothing
   else.** A credential lives in the browser's storage, goes only in the
-  `Authorization` header, and never in a URL or a log; drafts (a prompt,
+  `Authorization` header, and never in a URL or a log; one the page made at
+  an address it found to be another of a computer it works with stays there
+  only to be revoked, until tmag says it is gone; drafts (a prompt,
   the first prompt of an agent to start, comments on a patch's lines with
   the line each quotes) live in the tab's storage; what the person saw is
   the turn each session last ended while they looked. Turns, requests,
