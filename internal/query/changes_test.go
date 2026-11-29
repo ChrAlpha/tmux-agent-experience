@@ -576,7 +576,10 @@ func TestABaseThatIsHEAD(t *testing.T) {
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-q", "-m", "init")
 	git(t, dir, "switch", "-q", "-c", "work")
-	writeIn(t, dir, ".gitattributes", "*.dat filter=lfs\n")
+	// A filter no configuration defines: git adds the file as it is, as the
+	// view reads it, where one the system defines, as git-lfs on CI runners,
+	// would leave the index other than the view's hash.
+	writeIn(t, dir, ".gitattributes", "*.dat filter=undefined\n")
 	writeIn(t, dir, "big.dat", "stored through a filter\n")
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-q", "-m", "add a filtered file")
