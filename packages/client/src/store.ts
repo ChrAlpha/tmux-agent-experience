@@ -60,9 +60,10 @@ function toRevoke(): Revoking[] {
 const settling = new Set<string>()
 
 // revokeAll revokes each credential the page keeps to revoke, one request
-// for each at a time, and keeps no more one that tmag revoked or no longer
-// admits; one whose answer was lost, or that tmag could not revoke now, it
-// revokes again when the page starts or shows again.
+// for each at a time, and keeps no more one that tmag revoked or says it no
+// longer admits or knows; one whose answer was lost, or that tmag did not
+// answer for, as a proxy's error, it revokes again when the page starts or
+// shows again.
 function revokeAll() {
   for (const r of toRevoke()) {
     const id = r.credential.id
@@ -78,7 +79,10 @@ function revokeAll() {
       )
       .then(
         () => true,
-        (e) => e instanceof api.Failure && (e.status === 401 || e.status === 404),
+        // Gone only as tmag itself says: no longer admitted, or unknown to it.
+        (e) =>
+          e instanceof api.Failure &&
+          ((e.status === 401 && e.code === 'unauthorized') || (e.status === 404 && e.code === 'not_found')),
       )
       .then((gone) => {
         settling.delete(id)

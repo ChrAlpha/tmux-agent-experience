@@ -2,6 +2,8 @@
 // person can comment: each with the kind of line it is and its numbers in
 // the file before (old) and after (new).
 
+import type { PatchDoc } from './contract'
+
 export interface Line {
   kind: 'meta' | 'hunk' | 'context' | 'added' | 'removed' | 'note'
   text: string
@@ -12,6 +14,12 @@ export interface Line {
 }
 
 const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
+
+// trusted is a patch's text where it compared with the commit a list did, as
+// tmag names it, or the list compared with none: no other is shown, or
+// numbers what the person said.
+export const trusted = (doc: PatchDoc | undefined, commit: string | undefined) =>
+  doc && (!commit || doc.base?.commit === commit) ? doc.patch : undefined
 
 // lines reads a unified diff. What precedes its first hunk is meta: the
 // headers git writes; a line no hunk explains stays meta too.

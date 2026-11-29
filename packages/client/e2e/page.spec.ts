@@ -882,11 +882,17 @@ test('revokes the credential it made at another address of a computer, though it
   test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   const [c] = await paired(page)
   const before = admitted()
-  // The page's first revocation of it never arrives.
+  // The page's first revocation of it never arrives, and a proxy answers
+  // the second without tmag.
   let lost = 0
   await page.route(
     (url) => url.pathname === '/again/v2/credentials/revoke',
-    (route) => (lost++ < 1 ? route.abort() : route.continue()),
+    (route) =>
+      ++lost === 1
+        ? route.abort()
+        : lost === 2
+          ? route.fulfill({ status: 404, contentType: 'text/html', body: '<h1>Not Found</h1>' })
+          : route.continue(),
   )
   await page.goto('/#/add')
   await page.getByRole('checkbox').check()
@@ -904,7 +910,12 @@ test('revokes the credential it made at another address of a computer, though it
   await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
   await page.reload()
   await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
+  // What the proxy answered keeps the credential to revoke: the page tries
+  // again, when it shows again or starts, and tmag revokes it.
+  await expect.poll(() => lost).toBeGreaterThanOrEqual(2)
+  await page.reload()
   await expect.poll(() => admitted()).toEqual(before.filter((id) => id !== c?.id))
+  expect(lost).toBeGreaterThanOrEqual(3)
 })
 
 test('works once with a computer it kept twice', async ({ page }) => {
@@ -1510,6 +1521,29 @@ test('shows a patch with the list of its base, though HEAD moved since the list 
     await expect(page.getByRole('button', { name: /commit/ })).toHaveCount(0)
     await expect(page.locator('.patch .line.added', { hasText: 'package parse' })).toBeVisible()
     await expect(page.locator('.patch .line.removed')).toHaveCount(0)
+  })
+})
+
+test('shows no line of a patch whose tmag does not say what it compares with', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(api, async () => {
+    await paired(page)
+    await page.route(
+      (url) => url.pathname === '/v2/changes' && url.searchParams.has('file'),
+      async (route) => {
+        const res = await route.fetch()
+        const doc = await res.json()
+        delete doc.base
+        await route.fulfill({ response: res, json: doc })
+      },
+    )
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await page.getByRole('button', { name: /parse\.go/ }).click()
+    await expect(page.locator('.files .muted')).toHaveText(
+      'tmag on this computer does not say what this patch compares with: update it to see its lines.',
+    )
+    await expect(page.locator('.patch')).toHaveCount(0)
   })
 })
 

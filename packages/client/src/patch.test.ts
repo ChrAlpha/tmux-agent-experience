@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Anchor, anchor, isComment, lines, prompt, where } from './patch'
+import { type Anchor, anchor, isComment, lines, prompt, trusted, where } from './patch'
 
 describe('lines', () => {
   it('numbers the lines of each hunk on both sides', () => {
@@ -147,5 +147,17 @@ describe('isComment', () => {
       'parse.go:3',
     ]
     expect(kept.filter(isComment)).toEqual([ok, since])
+  })
+})
+
+describe('trusted', () => {
+  it('takes a patch only of the commit the list compared with, or any where the list compared with none', () => {
+    const a = 'a'.repeat(40)
+    const doc = { file: 'f', patch: '@@ -1 +1 @@\n-x\n+y\n', base: { ref: 'main', commit: a } }
+    expect(trusted(doc, a)).toBe(doc.patch)
+    expect(trusted(doc, 'b'.repeat(40))).toBeUndefined()
+    expect(trusted({ file: 'f', patch: doc.patch }, a)).toBeUndefined()
+    expect(trusted({ file: 'f', patch: doc.patch }, undefined)).toBe(doc.patch)
+    expect(trusted(undefined, a)).toBeUndefined()
   })
 })

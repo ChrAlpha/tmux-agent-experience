@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { Computer } from '../computer'
 import type { Base, Changed, Session } from '../contract'
-import { anchor, type Comment, commentable, lines, prompt, where } from '../patch'
+import { anchor, type Comment, commentable, lines, prompt, trusted, where } from '../patch'
 import { now } from '../store'
 import { ago } from '../view'
 import { cls, explain } from './explain'
@@ -90,7 +90,8 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
             type="button"
             onClick={() => {
               const draft = c.draftOf(id)
-              const rowsOf = (file: string) => lines(c.patchOf(id, file, base?.commit).value.value?.patch ?? '')
+              const rowsOf = (file: string) =>
+                lines(trusted(c.patchOf(id, file, base?.commit).value.value, base?.commit) ?? '')
               const note = prompt(said, rowsOf, base?.ref)
               draft.value = draft.value ? `${draft.value}\n\n${note}` : note
               comments.value = []
@@ -271,6 +272,7 @@ function Patch({
   // biome-ignore lint/correctness/useExhaustiveDependencies: each report of the session reads the patch again
   useEffect(() => c.loadPatch(id, file, since), [c, id, file, since, s])
   const read = c.patchOf(id, file, since).value
+  const text = trusted(read.value, since)
   // A patch that compared with another commit than the list, as when HEAD
   // moved between them, shows no line until the list is read again.
   const elsewhere = !!since && !!read.value?.base && read.value.base.commit !== since
@@ -280,21 +282,23 @@ function Patch({
   const comments = c.commentsOf(id)
   const writing = c.writingOf(id)
   const mine = writing.value?.file === file ? writing.value : null
-  if (read.value === undefined || elsewhere) {
+  if (text === undefined) {
     return (
       <>
         <p class={cls('muted', read.error && 'error')}>
           {elsewhere
             ? 'Its base moved since the list was read: reading what changed again…'
-            : read.error
-              ? explain(read.error)
-              : 'Reading its patch…'}
+            : read.value
+              ? 'tmag on this computer does not say what this patch compares with: update it to see its lines.'
+              : read.error
+                ? explain(read.error)
+                : 'Reading its patch…'}
         </p>
         {mine && <Writing c={c} id={id} w={mine} />}
       </>
     )
   }
-  const rows = lines(read.value.patch)
+  const rows = lines(text)
   const placed = new Map<number, Comment[]>()
   const moved: Comment[] = []
   for (const x of comments.value) {
