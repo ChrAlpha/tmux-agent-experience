@@ -237,26 +237,37 @@ func TestCodexSteps(t *testing.T) {
 		{ID: "t1", Prompts: []Prompt{{Text: "first"}}},
 		{ID: "t2", Prompts: []Prompt{{Text: "second"}}, Reply: "All good."},
 	})
-	// However many turns left a command behind, and wherever, each turn read
-	// is read whole.
-	behind := []string{codexMeta}
-	for i := range 40 {
-		id := "o" + strconv.Itoa(i)
-		behind = append(behind, strings.ReplaceAll(codexStarted1, `"t1"`, `"`+id+`"`), strings.ReplaceAll(codexDone1, `"t1"`, `"`+id+`"`))
-	}
-	behind = append(behind, codexStarted2, codexAsk2, codexFailed)
-	for i := range 40 {
-		behind = append(behind, strings.ReplaceAll(codexRan, `"turn_id":"t2"`, `"turn_id":"o`+strconv.Itoa(i)+`"`))
-	}
-	behind = append(behind, codexDone2b)
-	got = stepsOf(t, CodexRollout, MaxTurns, behind...)
-	if len(got) != MaxTurns || got[MaxTurns-1].ID != "t2" || got[MaxTurns-1].Reply != "All good." || len(got[MaxTurns-1].Steps) != 1 {
-		t.Fatalf("the last turn, after 40 left commands behind: %+v", got[len(got)-1])
-	}
-	for _, o := range got[:MaxTurns-1] {
-		if o.Reply != "all done" || len(o.Steps) != 1 || o.Steps[0].Subject != "ls" {
-			t.Errorf("a turn that left its command behind: %+v", o)
+	// However many turns left a command behind, before the last one ended or
+	// after, each turn read is read whole, as a read without steps reads it.
+	for _, after := range []bool{false, true} {
+		behind := []string{codexMeta}
+		for i := range 40 {
+			id := "o" + strconv.Itoa(i)
+			behind = append(behind, strings.ReplaceAll(codexStarted1, `"t1"`, `"`+id+`"`), strings.ReplaceAll(codexDone1, `"t1"`, `"`+id+`"`))
 		}
+		behind = append(behind, codexStarted2, codexAsk2, codexFailed)
+		if after {
+			behind = append(behind, codexDone2b)
+		}
+		for i := range 40 {
+			behind = append(behind, strings.ReplaceAll(codexRan, `"turn_id":"t2"`, `"turn_id":"o`+strconv.Itoa(i)+`"`))
+		}
+		if !after {
+			behind = append(behind, codexDone2b)
+		}
+		got := stepsOf(t, CodexRollout, MaxTurns, behind...)
+		if len(got) != MaxTurns || got[MaxTurns-1].ID != "t2" || got[MaxTurns-1].Reply != "All good." || len(got[MaxTurns-1].Steps) != 1 {
+			t.Fatalf("after %v, the last turn, after 40 left commands behind: %+v", after, got[len(got)-1])
+		}
+		for _, o := range got[:MaxTurns-1] {
+			if o.Reply != "all done" || len(o.Steps) != 1 || o.Steps[0].Subject != "ls" {
+				t.Errorf("after %v, a turn that left its command behind: %+v", after, o)
+			}
+		}
+		for i := range got {
+			got[i].Steps = nil
+		}
+		same(t, "the same turns without steps", turnsOf(t, CodexRollout, MaxTurns, behind...), got)
 	}
 	same(t, "a running turn shows what it completed",
 		stepsOf(t, CodexRollout, 1, codexMeta, codexStarted2, codexAsk2, codexNote, codexFailed),
