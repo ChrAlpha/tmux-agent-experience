@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -34,6 +35,24 @@ type claudeOrigin struct {
 	Body string `json:"body"`
 }
 
+// claudeBlock is a content block of a message, as far as tmag reads it: a
+// text, a tool's use, or a tool's result.
+type claudeBlock struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Input     json.RawMessage `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	IsError   bool            `json:"is_error"`
+}
+
+// blocks are the entry's content blocks; ok is false when its content is
+// no list of them, a prompt's string say.
+func (e claudeEntry) blocks() (b []claudeBlock, ok bool) {
+	return b, json.Unmarshal(e.Message.Content, &b) == nil
+}
+
 // claudeTurns reads Claude Code's JSONL transcript. A turn is the run of
 // user entries that name the same prompt, as the hooks name it, with the
 // assistant entries after each; its reply is the text of the last assistant
@@ -42,15 +61,28 @@ type claudeOrigin struct {
 // queued_command attachments of prompts that arrived while it ran. Tool
 // results, interruption notes, compaction summaries, local commands and
 // other meta entries are no prompts; a run the agent did not answer and no
-// prompt started, such as a local command's, is no turn.
+// prompt started, such as a local command's, is no turn. Its steps are the
+// tools its assistant entries use, each failed as its result says, and
+// their texts that are not the reply.
 type claudeTurns struct {
 	turn   Turn // the turn being read, its prompts last first; no ID yet before its last user entry
 	active bool // the agent wrote in it
+	steps  steps
+	failed map[string]bool // by tool use, the results the turn's user entries read so far hold
 	// What was read since the last user entry: entries of the turn whose
 	// user entry comes next.
 	reply    claudeReply
 	prompts  []Prompt
 	answered bool
+	since    []claudeStep // last first
+}
+
+// claudeStep is a step read since the last user entry; a text the reply
+// took is the turn's reply rather than a step when that entry is its turn's
+// last.
+type claudeStep struct {
+	Step
+	reply bool
 }
 
 func (c *claudeTurns) line(b []byte) (Turn, bool) {
@@ -64,7 +96,14 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 		return Turn{}, false
 	case e.Type == "assistant":
 		c.answered = true
-		c.reply.assistant(e)
+		blocks, ok := e.blocks()
+		if !ok {
+			return Turn{}, false
+		}
+		reply := c.reply.assistant(e.Message.ID, blocks)
+		if c.steps.on {
+			c.assistant(blocks, reply)
+		}
 		return Turn{}, false
 	case e.Type != "user" || e.PromptID == "" || (e.IsMeta && e.Origin.Kind != "peer"):
 		return Turn{}, false
@@ -73,6 +112,7 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 	// turn's reply when the entry is the turn's last.
 	var done Turn
 	ended := false
+	last := c.turn.ID != e.PromptID
 	switch c.turn.ID {
 	case e.PromptID:
 		c.active = c.active || c.answered
@@ -86,8 +126,46 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 	if e.IsMeta || e.Origin.Kind != "" {
 		c.turn.Prompts = append(c.turn.Prompts, e.Origin.prompt(words(e.Message.Content)))
 	}
-	c.reply, c.prompts, c.answered = claudeReply{}, nil, false
+	for _, s := range c.since {
+		if !s.reply || !last {
+			c.steps.add(s.Step)
+		}
+	}
+	if c.steps.on {
+		c.results(e)
+	}
+	c.reply, c.prompts, c.answered, c.since = claudeReply{}, nil, false, nil
 	return done, ended
+}
+
+// assistant takes the steps of an assistant entry's blocks, last first: its
+// tools' uses, and its texts, which the reply took or not.
+func (c *claudeTurns) assistant(blocks []claudeBlock, reply bool) {
+	for _, b := range slices.Backward(blocks) {
+		switch {
+		case b.Type == "text" && b.Text != "":
+			c.since = append(c.since, claudeStep{message(b.Text), reply})
+		case b.Type == "tool_use":
+			s := call(b.Name, b.Input)
+			failed, done := c.failed[b.ID]
+			s.Failed, s.Open = failed, !done
+			c.since = append(c.since, claudeStep{Step: s})
+		}
+	}
+}
+
+// results keeps whether each tool result of a user entry reports an error,
+// for the tool's use, which comes before it.
+func (c *claudeTurns) results(e claudeEntry) {
+	blocks, _ := e.blocks()
+	for _, b := range blocks {
+		if b.Type == "tool_result" {
+			if c.failed == nil {
+				c.failed = map[string]bool{}
+			}
+			c.failed[b.ToolUseID] = b.IsError
+		}
+	}
 }
 
 // end gives the turn being read when the transcript holds no earlier line.
@@ -96,6 +174,8 @@ func (c *claudeTurns) end() (Turn, bool) { return c.finish() }
 // finish gives the turn read, unless it is no turn.
 func (c *claudeTurns) finish() (Turn, bool) {
 	t := c.turn
+	c.steps.into(&t)
+	c.failed = nil
 	if t.ID == "" || (len(t.Prompts) == 0 && !c.active) {
 		return Turn{}, false
 	}
@@ -112,31 +192,29 @@ type claudeReply struct {
 	ended bool     // an earlier message came after it
 }
 
-func (c *claudeReply) assistant(e claudeEntry) {
-	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}
-	if json.Unmarshal(e.Message.Content, &blocks) != nil {
-		return
-	}
+// assistant takes the blocks of an assistant entry of message id, and says
+// whether the reply took their text.
+func (c *claudeReply) assistant(id string, blocks []claudeBlock) bool {
 	var texts []string
-	for i := len(blocks) - 1; i >= 0; i-- {
-		if blocks[i].Type == "text" && blocks[i].Text != "" {
-			texts = append(texts, blocks[i].Text)
+	for _, b := range slices.Backward(blocks) {
+		if b.Type == "text" && b.Text != "" {
+			texts = append(texts, b.Text)
 		}
 	}
 	switch {
 	case c.ended:
 	case !c.have:
 		if len(texts) > 0 {
-			c.have, c.msg, c.text = true, e.Message.ID, texts
+			c.have, c.msg, c.text = true, id, texts
+			return true
 		}
-	case e.Message.ID == c.msg && c.msg != "":
+	case id == c.msg && c.msg != "":
 		c.text = append(c.text, texts...)
+		return true
 	default:
 		c.ended = true
 	}
+	return false
 }
 
 // words is the reply's text, its blocks in the order they were written.

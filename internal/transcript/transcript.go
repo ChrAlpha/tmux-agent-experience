@@ -14,7 +14,6 @@ import (
 	"os"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/contextio"
 )
@@ -49,6 +48,11 @@ type Turn struct {
 	// when it ended without one. While the turn runs it is what the
 	// transcript holds so far; Codex writes it when the turn ends.
 	Reply string `json:"reply"`
+	// Steps are, when a read asks for them, what the turn did on its way to
+	// its reply, in the order it did them: the last maxSteps of them, after
+	// Earlier others.
+	Steps   []Step `json:"steps,omitempty"`
+	Earlier int    `json:"earlier_steps,omitempty"`
 }
 
 // Prompt is a prompt a turn was given. From is who sent it when the
@@ -68,13 +72,13 @@ const (
 )
 
 // Turns returns the last n turns the transcript at path holds, oldest first,
-// as far as they are written: the last one may be running. Each keeps within
-// the bounds above.
-func Turns(ctx context.Context, path, format string, n int) ([]Turn, error) {
+// as far as they are written: the last one may be running. With steps, each
+// tells what it did too. Each keeps within the bounds above.
+func Turns(ctx context.Context, path, format string, n int, steps bool) ([]Turn, error) {
 	if n < 1 || n > MaxTurns {
 		return nil, fmt.Errorf("read 1 to %d turns", MaxTurns)
 	}
-	turns, err := read(ctx, path, format, n, maxLine)
+	turns, err := read(ctx, path, format, n, maxLine, steps)
 	for i := range turns {
 		turns[i] = bound(turns[i])
 	}
@@ -84,7 +88,7 @@ func Turns(ctx context.Context, path, format string, n int) ([]Turn, error) {
 // Last returns the last turn the transcript at path holds, as far as it is
 // written, its reply whole: what read --last prints once the turn ends.
 func Last(ctx context.Context, path, format string) (Turn, error) {
-	turns, err := read(ctx, path, format, 1, maxLine)
+	turns, err := read(ctx, path, format, 1, maxLine, false)
 	switch {
 	case err != nil:
 		return Turn{}, err
@@ -103,16 +107,16 @@ type turnReader interface {
 }
 
 // read returns the last n turns the transcript at path holds, oldest first,
-// reading lines of at most max bytes.
-func read(ctx context.Context, path, format string, n int, max int64) ([]Turn, error) {
+// reading lines of at most max bytes, and their steps when asked.
+func read(ctx context.Context, path, format string, n int, max int64, withSteps bool) ([]Turn, error) {
 	var r turnReader
 	switch format {
 	case ClaudeJSONL:
-		r = &claudeTurns{}
+		r = &claudeTurns{steps: steps{on: withSteps}}
 	case CodexRollout:
-		r = &codexTurns{}
+		r = &codexTurns{steps: steps{on: withSteps}}
 	case PiJSONL:
-		r = &piTurns{}
+		r = &piTurns{steps: steps{on: withSteps}}
 	default:
 		return nil, fmt.Errorf("unknown transcript format %q", format)
 	}
@@ -202,14 +206,4 @@ func bound(t Turn) Turn {
 }
 
 // cut ends s within maxText bytes, at a character's boundary.
-func cut(s string) string {
-	if len(s) <= maxText {
-		return s
-	}
-	const more = "…"
-	end := maxText - len(more)
-	for end > 0 && !utf8.RuneStart(s[end]) {
-		end--
-	}
-	return s[:end] + more
-}
+func cut(s string) string { return cutTo(s, maxText) }

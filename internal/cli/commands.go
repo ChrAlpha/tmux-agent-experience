@@ -345,6 +345,7 @@ func (a *app) cmdRead(args []string) int {
 	lines := fs.Int("lines", 100, "")
 	last := fs.Bool("last", false, "")
 	turns := fs.Int("turns", 0, "")
+	steps := fs.Bool("steps", false, "")
 	pos, err := parse(fs, args)
 	if err == nil && len(pos) != 1 {
 		err = errors.New("expected one target")
@@ -361,13 +362,16 @@ func (a *app) cmdRead(args []string) int {
 	if err == nil && *last && flagSet(fs, "lines") {
 		err = errors.New("--last reads the agent's reply, not lines of its pane; drop --lines")
 	}
+	if err == nil && *steps && !flagSet(fs, "turns") {
+		err = errors.New("--steps tells what the turns --turns reads did; add --turns N")
+	}
 	if err != nil {
 		return a.usageError("read", err)
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
 	if flagSet(fs, "turns") {
-		s, ts, err := query.Turns(ctx, a.store(), pos[0], *turns)
+		s, ts, err := query.Turns(ctx, a.store(), pos[0], *turns, *steps)
 		if err != nil {
 			return a.failOn("read", pos[0], err)
 		}
@@ -418,7 +422,8 @@ func (a *app) cmdRead(args []string) int {
 }
 
 // printTurns writes turns as a person reads them: each prompt quoted, with
-// its sender when not the person, then the reply; a blank line between turns.
+// its sender when not the person, then its steps indented, then the reply;
+// a blank line between turns.
 func printTurns(w io.Writer, turns []transcript.Turn) {
 	for i, t := range turns {
 		if i > 0 {
@@ -433,10 +438,43 @@ func printTurns(w io.Writer, turns []transcript.Turn) {
 				fmt.Fprintln(w, strings.TrimRight("> "+line, " "))
 			}
 		}
+		if t.Earlier > 0 {
+			fmt.Fprintf(w, "  … %d earlier steps\n", t.Earlier)
+		}
+		for _, s := range t.Steps {
+			printStep(w, s)
+		}
 		if reply := strings.TrimRight(t.Reply, "\n"); reply != "" {
 			fmt.Fprintln(w, reply)
 		}
 	}
+}
+
+// printStep writes a step on lines of its own, indented: a message as its
+// text, a command after $, another call after its tool's name or its kind,
+// and whether it failed or has no result yet.
+func printStep(w io.Writer, s transcript.Step) {
+	if s.Kind == transcript.StepMessage {
+		for line := range strings.SplitSeq(strings.TrimRight(s.Text, "\n"), "\n") {
+			fmt.Fprintln(w, strings.TrimRight("  "+line, " "))
+		}
+		return
+	}
+	what := s.Tool
+	switch {
+	case s.Kind == transcript.StepCommand:
+		what = "$"
+	case what == "":
+		what = s.Kind
+	}
+	line := strings.TrimRight("  "+what+" "+s.Subject, " ")
+	switch {
+	case s.Failed:
+		line += "  [failed]"
+	case s.Open:
+		line += "  [no result yet]"
+	}
+	fmt.Fprintln(w, line)
 }
 
 // flagSet reports whether the command line set the named flag.

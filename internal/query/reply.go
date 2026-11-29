@@ -74,10 +74,10 @@ func LastReply(ctx context.Context, store session.Store, target string) (Session
 }
 
 // Turns returns the last n turns of a session, in any state, as the agent's
-// transcript holds them: the last one may be running. A session whose
-// transcript is not written yet has none. tmag reads the transcript for this
-// and keeps nothing of it.
-func Turns(ctx context.Context, store session.Store, target string, n int) (Session, []transcript.Turn, error) {
+// transcript holds them, with their steps when asked: the last one may be
+// running. A session whose transcript is not written yet has none. tmag
+// reads the transcript for this and keeps nothing of it.
+func Turns(ctx context.Context, store session.Store, target string, n int, steps bool) (Session, []transcript.Turn, error) {
 	v, _, err := Load(ctx, store)
 	if err != nil {
 		return Session{}, nil, err
@@ -89,7 +89,7 @@ func Turns(ctx context.Context, store session.Store, target string, n int) (Sess
 	if s.Transcript == nil {
 		return s, nil, fmt.Errorf("%w: the hooks of %s did not say where its transcript is", ErrNoReply, s.ID)
 	}
-	turns, err := transcript.Turns(ctx, s.Transcript.Path, s.Transcript.Format, n)
+	turns, err := transcript.Turns(ctx, s.Transcript.Path, s.Transcript.Format, n, steps)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return s, []transcript.Turn{}, nil

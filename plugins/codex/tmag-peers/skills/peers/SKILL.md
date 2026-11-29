@@ -61,6 +61,7 @@ command again with the permissions it needs.
 | `tmag send ID --wait --timeout 8m -` | a turn of its own, then wait until it is idle or blocked |
 | `tmag start claude --reply -` | start an agent in a window beside yours, and prompt it as send does |
 | `tmag read ID --last` | the reply that ended its last turn, from its transcript |
+| `tmag read ID --turns 3 --steps` | its last turns: each prompt, the commands it ran, the files it changed, the other tools it called, and its reply |
 | `tmag reply ID -` | reply with stdin to an agent whose prompt asked for it |
 | `tmag wait ID --for idle --timeout 8m` | wait until it is idle |
 | `tmag wait --asked --all --timeout 8m` | wait until every agent you asked owes you nothing more, or needs the user |

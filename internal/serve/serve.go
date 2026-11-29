@@ -481,16 +481,19 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "usage", "target is required")
 		return
 	}
-	last, lines, turns := q.Get("last"), q.Get("lines"), q.Get("turns")
+	last, lines, turns, steps := q.Get("last"), q.Get("lines"), q.Get("turns"), q.Get("steps")
 	switch {
-	case last == "1" && lines == "" && turns == "":
+	case last == "1" && lines == "" && turns == "" && steps == "":
 		args = append(args, "--last")
-	case last == "" && turns == "" && count(lines, 2000) > 0:
+	case last == "" && turns == "" && steps == "" && count(lines, 2000) > 0:
 		args = append(args, "--lines", strconv.Itoa(count(lines, 2000)))
-	case last == "" && lines == "" && count(turns, transcript.MaxTurns) > 0:
+	case last == "" && lines == "" && count(turns, transcript.MaxTurns) > 0 && (steps == "" || steps == "1"):
 		args = append(args, "--turns", strconv.Itoa(count(turns, transcript.MaxTurns)))
+		if steps == "1" {
+			args = append(args, "--steps")
+		}
 	default:
-		fail(w, 400, "usage", fmt.Sprintf("read needs last=1, lines=1..2000 or turns=1..%d", transcript.MaxTurns))
+		fail(w, 400, "usage", fmt.Sprintf("read needs last=1, lines=1..2000 or turns=1..%d, and steps=1 only with turns", transcript.MaxTurns))
 		return
 	}
 	s.relay(w, r, append(args, "--", q.Get("target")), nil)

@@ -3,6 +3,7 @@ package transcript
 import (
 	"context"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -39,7 +40,7 @@ const (
 
 func turnsOf(t *testing.T, format string, n int, lines ...string) []Turn {
 	t.Helper()
-	got, err := Turns(context.Background(), write(t, lines...), format, n)
+	got, err := Turns(context.Background(), write(t, lines...), format, n, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +137,139 @@ func TestTurnsBounds(t *testing.T) {
 		t.Errorf("Last cut the reply to %d bytes, %v", len(whole.Reply), err)
 	}
 	for _, n := range []int{0, MaxTurns + 1} {
-		if _, err := Turns(context.Background(), write(t, claudeOther), ClaudeJSONL, n); err == nil {
+		if _, err := Turns(context.Background(), write(t, claudeOther), ClaudeJSONL, n, false); err == nil {
 			t.Errorf("%d turns read", n)
 		}
+	}
+}
+
+// Claude Code 2.1.332 writes each tool use as a block of its own, and its
+// result as a user entry of the turn's prompt, is_error when it failed.
+const (
+	claudeRun     = `{"type":"assistant","isSidechain":false,"message":{"id":"m7","role":"assistant","content":[{"type":"tool_use","id":"u2","name":"Bash","input":{"command":"go test ./...\ngo vet ./...","description":"Run the tests"},"caller":{"type":"direct"}}]}}`
+	claudeRunFail = `{"type":"user","promptId":"p2","isSidechain":false,"message":{"role":"user","content":[{"tool_use_id":"u2","type":"tool_result","content":"FAIL","is_error":true}]},"toolUseResult":{"stdout":"FAIL"}}`
+	claudeEdit    = `{"type":"assistant","isSidechain":false,"message":{"id":"m8","role":"assistant","content":[{"type":"tool_use","id":"u3","name":"Edit","input":{"file_path":"/w/a.go","old_string":"x","new_string":"y","replace_all":false}}]}}`
+	claudeEdited  = `{"type":"user","promptId":"p2","isSidechain":false,"message":{"role":"user","content":[{"tool_use_id":"u3","type":"tool_result","content":"ok","is_error":false}]}}`
+	claudeAsk     = `{"type":"assistant","isSidechain":false,"message":{"id":"m9","role":"assistant","content":[{"type":"tool_use","id":"u4","name":"Agent","input":{"description":"Find the callers","prompt":"Find every caller of Turns.","subagent_type":"Explore"}}]}}`
+	claudeSideRun = `{"type":"assistant","isSidechain":true,"message":{"id":"s2","role":"assistant","content":[{"type":"tool_use","id":"s9","name":"Grep","input":{"pattern":"Turns("}}]}}`
+)
+
+// Codex 0.172 completes an item for each message, command, change and tool
+// call of a turn; its final message is the turn's reply.
+const (
+	codexNote    = `{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","turn_id":"t2","item":{"type":"AgentMessage","id":"a1","content":[{"type":"Text","text":"Checking the tests."}],"phase":"commentary"}}}`
+	codexThought = `{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","turn_id":"t2","item":{"type":"Reasoning","id":"r1","summary_text":["hm"],"raw_content":[]}}}`
+	codexFailed  = `{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","turn_id":"t2","item":{"type":"CommandExecution","id":"c2","command":["/bin/bash","-lc","go test ./..."],"cwd":"/w","status":"failed","aggregated_output":"FAIL","exit_code":1}}}`
+	codexPatch   = `{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","turn_id":"t2","item":{"type":"FileChange","id":"f1","changes":{"/w/b.go":{"type":"update","unified_diff":"@@","move_path":null},"/w/a.go":{"type":"add","unified_diff":"@@","move_path":null}},"status":"completed"}}}`
+	codexMcp     = `{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","turn_id":"t2","item":{"type":"McpToolCall","id":"m1","server":"mem","tool":"search","arguments":{"query":"herdr"},"status":"completed","result":{"content":[],"isError":true}}}}`
+	codexFinal   = `{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","turn_id":"t2","item":{"type":"AgentMessage","id":"a2","content":[{"type":"Text","text":"All good."}],"phase":"final_answer"}}}`
+	codexDone2b  = `{"timestamp":"t","type":"event_msg","payload":{"type":"task_complete","turn_id":"t2","last_agent_message":"All good."}}`
+)
+
+// Pi 1.7.0 calls tools in an assistant message's blocks, and gives each
+// result a message of its own.
+const (
+	piEdit     = `{"type":"message","id":"a1b2c3d4","parentId":"c3d4e5f6","timestamp":"2026-11-10T08:07:05.500Z","message":{"role":"assistant","content":[{"type":"toolCall","id":"call_2","name":"edit","arguments":{"path":"/w/a.go","edits":[]}}],"stopReason":"toolUse","timestamp":1794298025500}}`
+	piEditFail = `{"type":"message","id":"b2c3d4e5","parentId":"a1b2c3d4","timestamp":"2026-11-10T08:07:05.600Z","message":{"role":"toolResult","toolCallId":"call_2","toolName":"edit","content":[{"type":"text","text":"no match"}],"isError":true,"timestamp":1794298025600}}`
+)
+
+func stepsOf(t *testing.T, format string, n int, lines ...string) []Turn {
+	t.Helper()
+	got, err := Turns(context.Background(), write(t, lines...), format, n, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestClaudeSteps(t *testing.T) {
+	got := stepsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudePrompt2, claudeThink, claudeLook, claudeTool, claudeResult,
+		claudeQueued, claudeRun, claudeSideRun, claudeRunFail, claudeEdit, claudeEdited, claudeFinalA, claudeFinalB)
+	want := []Turn{
+		{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"},
+		{ID: "p2", Prompts: []Prompt{{Text: "second"}, {Text: "also the year"}}, Reply: "Found it.\n\nIt is fine.", Steps: []Step{
+			{Kind: StepMessage, Text: "Let me look."},
+			{Kind: StepCommand, Tool: "Bash"},
+			{Kind: StepCommand, Tool: "Bash", Subject: "go test ./... …", Failed: true},
+			{Kind: StepEdit, Tool: "Edit", Subject: "/w/a.go"},
+		}},
+	}
+	same(t, "a turn's texts on the way and its tools, without the reply or a subagent's", got, want)
+
+	same(t, "a running turn: a tool without its result, after a text that is no reply yet",
+		stepsOf(t, ClaudeJSONL, 1, claudePrompt2, claudeLook, claudeRun, claudeRunFail, claudeAsk),
+		[]Turn{{ID: "p2", Prompts: []Prompt{{Text: "second"}}, Steps: []Step{
+			{Kind: StepMessage, Text: "Let me look."},
+			{Kind: StepCommand, Tool: "Bash", Subject: "go test ./... …", Failed: true},
+			{Kind: StepTool, Tool: "Agent", Subject: "Find the callers", Open: true},
+		}}})
+
+	if got := turnsOf(t, ClaudeJSONL, 1, claudePrompt2, claudeLook, claudeRun, claudeRunFail, claudeFinalA); got[0].Steps != nil {
+		t.Errorf("steps read when none were asked for: %+v", got[0].Steps)
+	}
+}
+
+func TestCodexSteps(t *testing.T) {
+	got := stepsOf(t, CodexRollout, 5, codexMeta, codexStarted1, codexAsk1, codexDone1,
+		codexStarted2, codexAsk2, codexNote, codexThought, codexRan, codexSteer, codexFailed, codexPatch, codexMcp, codexFinal, codexDone2b)
+	want := []Turn{
+		{ID: "t1", Prompts: []Prompt{{Text: "first"}}, Reply: "all done"},
+		{ID: "t2", Prompts: []Prompt{{Text: "second"}, {Text: "and quickly"}}, Reply: "All good.", Steps: []Step{
+			{Kind: StepMessage, Text: "Checking the tests."},
+			{Kind: StepCommand, Subject: "ls"},
+			{Kind: StepCommand, Subject: "go test ./...", Failed: true},
+			{Kind: StepEdit, Subject: "/w/a.go, /w/b.go"},
+			{Kind: StepTool, Tool: "mem.search", Subject: "herdr", Failed: true},
+		}},
+	}
+	same(t, "a turn's messages on the way, commands, changes and tools, without its reply or reasoning", got, want)
+	same(t, "a running turn shows what it completed",
+		stepsOf(t, CodexRollout, 1, codexMeta, codexStarted2, codexAsk2, codexNote, codexFailed),
+		[]Turn{{ID: "t2", Prompts: []Prompt{{Text: "second"}}, Steps: []Step{
+			{Kind: StepMessage, Text: "Checking the tests."},
+			{Kind: StepCommand, Subject: "go test ./...", Failed: true},
+		}}})
+}
+
+func TestPiSteps(t *testing.T) {
+	got := stepsOf(t, PiJSONL, 5, piHeader, piPrompt1, piReply1, piPrompt2, piCall, piResult, piEdit, piEditFail, piFinal, piCustom)
+	want := []Turn{
+		{ID: "73544b94", Prompts: []Prompt{{Text: "first"}}, Reply: "one"},
+		{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Reply: "Found it.\n\nIt is fine.", Steps: []Step{
+			{Kind: StepMessage, Text: "Let me look."},
+			{Kind: StepCommand, Tool: "bash", Subject: "ls"},
+			{Kind: StepEdit, Tool: "edit", Subject: "/w/a.go", Failed: true},
+		}},
+	}
+	same(t, "a turn's texts on the way and its tools", got, want)
+	same(t, "a running turn's call without its result, whose text is the reply so far",
+		stepsOf(t, PiJSONL, 1, piHeader, piPrompt2, piCall),
+		[]Turn{{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Reply: "Let me look.", Steps: []Step{
+			{Kind: StepCommand, Tool: "bash", Subject: "ls", Open: true},
+		}}})
+}
+
+// However much a turn did, its steps stay small: the last maxSteps of them,
+// the count of those before, a subject on one line and a message cut.
+func TestStepsBounds(t *testing.T) {
+	lines := []string{claudePrompt2}
+	for i := range maxSteps + 10 {
+		lines = append(lines, `{"type":"assistant","isSidechain":false,"message":{"id":"m`+strconv.Itoa(i)+`","role":"assistant","content":[{"type":"tool_use","id":"u`+strconv.Itoa(i)+`","name":"Read","input":{"file_path":"/w/`+strconv.Itoa(i)+`"}}]}}`)
+	}
+	long := strings.Repeat("é", maxStepText)
+	lines = append(lines,
+		`{"type":"assistant","isSidechain":false,"message":{"id":"mx","role":"assistant","content":[{"type":"text","text":"`+long+`"}]}}`,
+		`{"type":"assistant","isSidechain":false,"message":{"id":"my","role":"assistant","content":[{"type":"tool_use","id":"uy","name":"Bash","input":{"command":"`+long+`"}}]}}`,
+		`{"type":"assistant","isSidechain":false,"message":{"id":"mz","role":"assistant","content":[{"type":"text","text":"done"}]}}`)
+	got := stepsOf(t, ClaudeJSONL, 1, lines...)[0]
+	if len(got.Steps) != maxSteps || got.Earlier != 12 || got.Steps[0].Subject != "/w/12" || got.Reply != "done" {
+		t.Fatalf("%d steps after %d, the first %+v, the reply %q", len(got.Steps), got.Earlier, got.Steps[0], got.Reply)
+	}
+	text, cmd := got.Steps[maxSteps-2].Text, got.Steps[maxSteps-1].Subject
+	if len(cmd) > maxSubject || !utf8.ValidString(cmd) || !strings.HasSuffix(cmd, "…") {
+		t.Errorf("a subject of %d bytes, valid %v", len(cmd), utf8.ValidString(cmd))
+	}
+	if len(text) > maxStepText || !utf8.ValidString(text) || !strings.HasSuffix(text, "…") {
+		t.Errorf("a message of %d bytes, valid %v", len(text), utf8.ValidString(text))
 	}
 }

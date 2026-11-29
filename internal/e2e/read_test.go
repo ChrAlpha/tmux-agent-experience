@@ -49,6 +49,34 @@ func TestReadTurns(t *testing.T) {
 				t.Fatalf("read --turns 1: %d %q", r.code, r.out)
 			}
 
+			// --steps tells what each turn did: here, the tools it ran.
+			if r := h.tmag("tmag list\ntmag read nobody --last", "send", h.target(pane), "--wait", "-"); r.code != 0 {
+				t.Fatalf("send tools: %d %s", r.code, r.out)
+			}
+			r := h.tmag("", "read", sidA[:8], "--turns", "2", "--steps", "--json")
+			var doc struct {
+				Turns []transcript.Turn `json:"turns"`
+			}
+			if r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil || len(doc.Turns) != 2 {
+				t.Fatalf("read --steps: %d %s", r.code, r.out)
+			}
+			tool := "Bash"
+			switch agent {
+			case "codex":
+				tool = ""
+			case "pi":
+				tool = "bash"
+			}
+			if got, want := doc.Turns[1].Steps, []transcript.Step{{Kind: transcript.StepCommand, Tool: tool, Subject: "tmag read nobody --last", Failed: true}}; doc.Turns[0].Steps != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("steps: %+v, then %+v; want none, then %+v", doc.Turns[0].Steps, got, want)
+			}
+			if r := h.tmag("", "read", sidA[:8], "--turns", "1", "--steps"); r.code != 0 || !strings.Contains(r.out, "\n  $ tmag read nobody --last  [failed]\nanswered: tmag read nobody --last\n") {
+				t.Fatalf("read --steps: %d %q", r.code, r.out)
+			}
+			if r := h.tmag("", "read", sidA[:8], "--steps"); r.code != 2 || !strings.Contains(r.out, "--turns") {
+				t.Fatalf("--steps without --turns: %d %s", r.code, r.out)
+			}
+
 			// A turn that runs until the test ends: a timed one may end
 			// before a slow runner reads it.
 			if r := h.tmag("", "send", sidA[:8], "sleep"); r.code != 0 {

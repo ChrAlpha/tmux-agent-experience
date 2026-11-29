@@ -37,8 +37,9 @@ Usage:
   tmag list     [--mine] [--json]              agents in all tmux panes, or those tied to you
   tmag inspect  <target> [--json] [--events N] one agent, its open requests and recent events
   tmag watch    [--since SEQ]                  JSON lines: snapshot, then events
-  tmag read     <target> [--lines N | --last | --turns N] [--json]
-                                               recent pane output, the agent's last reply, or its last turns
+  tmag read     <target> [--lines N | --last | --turns N [--steps]] [--json]
+                                               recent pane output, the agent's last reply, or its last
+                                               turns, with what each did on the way
   tmag changes  <target> [--file PATH] [--json]
                                                what the agent's directory changed against HEAD, or a file's patch
   tmag dirs     [DIR] [--json]                 where an agent may start: recent directories and

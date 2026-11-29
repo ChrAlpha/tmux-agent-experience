@@ -332,6 +332,7 @@ func main() {
 		hook(ev.toolStart, call)
 		code, out := tool(agent, session, strings.Fields(command)[1:])
 		record(fmt.Sprintf("tool %d %s", code, strings.Join(strings.Fields(out), " ")))
+		writeCall(agent, transcript, turn, call["tool_use_id"].(string), command, code != 0)
 		hook(ev.toolEnd, call)
 		ends = time.After(time.Duration(turnMS) * time.Millisecond)
 	}
@@ -541,6 +542,30 @@ func writeTurn(agent, session, path, turn, prompt, answer string) {
 		entry = map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_complete", "turn_id": turn, "last_agent_message": answer}}
 	}
 	appendLine(path, entry)
+}
+
+// writeCall appends a call of the shell tool that ran command, and its
+// result, to the transcript, in the agent's format.
+func writeCall(agent, path, turn, id, command string, failed bool) {
+	switch {
+	case piLike(agent):
+		appendLine(path, map[string]any{"type": "message", "id": "c" + id, "parentId": turn, "message": map[string]any{"role": "assistant",
+			"content": []map[string]any{{"type": "toolCall", "id": id, "name": "bash", "arguments": map[string]string{"command": command}}}, "stopReason": "toolUse"}})
+		appendLine(path, map[string]any{"type": "message", "id": "o" + id, "parentId": "c" + id, "message": map[string]any{"role": "toolResult",
+			"toolCallId": id, "toolName": "bash", "content": []map[string]string{{"type": "text", "text": ""}}, "isError": failed}})
+	case agent == "claude":
+		appendLine(path, map[string]any{"type": "assistant", "isSidechain": false, "message": map[string]any{"id": "msg-" + id, "role": "assistant",
+			"content": []map[string]any{{"type": "tool_use", "id": id, "name": "Bash", "input": map[string]string{"command": command}}}}})
+		appendLine(path, map[string]any{"type": "user", "promptId": turn, "isSidechain": false, "message": map[string]any{"role": "user",
+			"content": []map[string]any{{"type": "tool_result", "tool_use_id": id, "content": "", "is_error": failed}}}})
+	default:
+		exit, status := 0, "completed"
+		if failed {
+			exit, status = 1, "failed"
+		}
+		appendLine(path, map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": turn,
+			"item": map[string]any{"type": "CommandExecution", "id": id, "command": []string{"/bin/bash", "-lc", command}, "status": status, "exit_code": exit}}})
+	}
 }
 
 // appendLine appends entry to the transcript at path as a JSON line.

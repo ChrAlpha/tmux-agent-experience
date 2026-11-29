@@ -156,7 +156,7 @@ promise is documented in the package, and changes with it.
 | `internal/codexsvc` | One-command client of the Codex daemon's control socket (JSON-RPC over WebSocket) |
 | `internal/inbox` | The socket a session's agent serves for messages and interrupts: dial, proof, Claude Code's envelope and the extension framing |
 | `internal/answer` | The answer hook's socket, under `/tmp/tmag-<uid>`, its protocol, and the decision it prints for Claude Code |
-| `internal/transcript` | A session's turns, their prompts and replies, read backward from Claude Code's JSONL transcript, Codex's rollout or Pi's session file |
+| `internal/transcript` | A session's turns, their prompts, replies and steps, read backward from Claude Code's JSONL transcript, Codex's rollout or Pi's session file |
 | `internal/eventlog` | Append-only, sequence-numbered event log, and tails that know when they missed events |
 | `internal/tmux` | tmux CLI wrapper; sanitises every free-text field |
 | `internal/proc` | Process table, agent clients and services, hook hosts |
@@ -370,9 +370,14 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   (`task_started`, a `UserMessage` item for each prompt, and `task_complete`
   with `turn_id` and `last_agent_message`), and Pi 1.5.0's and oh-my-pi
   18.18.6's session files (an entry per message, a user message's entry id
-  naming its turn). Before changing it, run turns and check that `tmag read
-  ID --last` and the last of `tmag read ID --turns N` name the turn `tmag
-  list --json` reports.
+  naming its turn). A turn's steps are Claude Code 2.1.332's `tool_use`
+  blocks with the `tool_result` entries that follow, Codex 0.172's
+  completed items (`AgentMessage` in its `commentary` phase,
+  `CommandExecution`, `FileChange`, `McpToolCall` and the like), and Pi
+  1.7.0's `toolCall` blocks with their `toolResult` messages. Before
+  changing it, run turns and check that `tmag read ID --last` and the last
+  of `tmag read ID --turns N` name the turn `tmag list --json` reports, and
+  that `--steps` names the tools the agent ran.
 - Clean up afterwards: test threads (`codex delete --force <id>`), session
   transcripts, Pi's and oh-my-pi's scratch homes, scratch servers and
   directories.
