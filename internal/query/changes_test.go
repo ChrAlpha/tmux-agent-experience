@@ -19,15 +19,15 @@ import (
 // Only complete status records are files, and a list cut short says so: a
 // record cut in the middle is no file git reported.
 func TestStatusKeepsOnlyCompleteRecords(t *testing.T) {
-	files, truncated := statusRecords(" M a.go\x00D  gone.go\x00?? notes.md\x00 M partial-na", true)
+	files, truncated := statusRecords(" M a.go\x00D  gone.go\x00?? notes.md\x00 M partial-na", true, maxChanged)
 	if !truncated || len(files) != 3 || files[0] != (Changed{Path: "a.go", Status: " M"}) ||
 		files[1] != (Changed{Path: "gone.go", Status: "D "}) || files[2] != (Changed{Path: "notes.md", Status: "??"}) {
 		t.Fatalf("files = %+v, truncated %v", files, truncated)
 	}
-	if files, truncated := statusRecords(" M a.go\x00", false); truncated || len(files) != 1 {
+	if files, truncated := statusRecords(" M a.go\x00", false, maxChanged); truncated || len(files) != 1 {
 		t.Fatalf("a whole list: %+v %v", files, truncated)
 	}
-	if files, truncated := statusRecords(strings.Repeat("?? f\x00", maxChanged+1), false); !truncated || len(files) != maxChanged {
+	if files, truncated := statusRecords(strings.Repeat("?? f\x00", maxChanged+1), false, maxChanged); !truncated || len(files) != maxChanged {
 		t.Fatalf("a list past its bound: %d files, truncated %v", len(files), truncated)
 	}
 }
@@ -565,6 +565,60 @@ func TestChangesSinceABase(t *testing.T) {
 	}
 }
 
+// Against HEAD itself as the base, a list is the plain one with how each
+// file differs from the base, two records of one path included; a file tmag
+// does not compare still says it was added since.
+func TestABaseThatIsHEAD(t *testing.T) {
+	ctx := context.Background()
+	dir := repo(t, "-b", "main")
+	writeIn(t, dir, "a", "one\n")
+	writeIn(t, dir, "p", "kept\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "init")
+	git(t, dir, "switch", "-q", "-c", "work")
+	writeIn(t, dir, ".gitattributes", "*.dat filter=lfs\n")
+	writeIn(t, dir, "big.dat", "stored through a filter\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "add a filtered file")
+	writeIn(t, dir, "a", "two\n")
+	writeIn(t, dir, "u", "untracked\n")
+	git(t, dir, "rm", "-q", "--cached", "p")
+
+	plain, err := changesIn(ctx, dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head := "HEAD"
+	c, err := changesIn(ctx, dir, &head)
+	if err != nil || len(c.Files) != len(plain.Files) {
+		t.Fatalf("since HEAD: %+v, %v; plain %+v", c.Files, err, plain.Files)
+	}
+	got := map[string]bool{}
+	for i, f := range c.Files {
+		if f.Status != plain.Files[i].Status || f.Path != plain.Files[i].Path {
+			t.Errorf("since HEAD %q %s, plain %q %s", f.Status, f.Path, plain.Files[i].Status, plain.Files[i].Path)
+		}
+		got[f.Since+"|"+f.Status+"|"+f.Path] = true
+	}
+	// p left the index but not the work tree, which holds what the base
+	// does: two records, and no difference from the base.
+	for _, want := range []string{"M| M|a", "A|??|u", "|D |p", "|??|p"} {
+		if !got[want] {
+			t.Errorf("since HEAD lacks %s: %v", want, got)
+		}
+	}
+	main := "main"
+	c, err = changesIn(ctx, dir, &main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range c.Files {
+		if f.Path == "big.dat" && (f.Since != "A" || f.Status != "  " || !f.Filtered) {
+			t.Errorf("a filtered file added since main: %+v", f)
+		}
+	}
+}
+
 // A shallow clone's history stops where it was cut: a base within it still
 // meets HEAD's.
 func TestABaseInAShallowClone(t *testing.T) {
@@ -632,5 +686,24 @@ func TestABaseListsItsLastCommits(t *testing.T) {
 	}
 	if s := commits[0].Subject; len(s) > maxSubject || !strings.HasPrefix(s, "one two three [2Jé") || strings.ContainsFunc(s, unicode.IsControl) {
 		t.Errorf("the newest subject: %q", s)
+	}
+
+	// Marks that take no column are past what git cuts: the commits are all
+	// listed still, a subject tmag could not read within its bound empty.
+	if err := os.WriteFile(msg, []byte("x"+strings.Repeat("\u0301", 1<<20)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", msg)
+	k, err := openView(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer k.close()
+	if err := k.against(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	commits, earlier, err = k.commits(ctx)
+	if err != nil || len(commits) != maxCommits || earlier != 7 || len(commits[0].Subject) > maxSubject {
+		t.Fatalf("%d commits, %d earlier, the newest subject of %d bytes, %v", len(commits), earlier, len(commits[0].Subject), err)
 	}
 }

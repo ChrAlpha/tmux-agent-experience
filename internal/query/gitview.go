@@ -34,10 +34,12 @@ import (
 // not compared, and said to have one.
 type gitView struct {
 	top      string // the work tree
+	common   string // the repository's git directory its worktrees share
 	dir      string // the view's git directory
 	index    string // the repository's index
 	head     string // HEAD's commit, or the empty tree before a first commit
 	base     string // what the view compares the work tree against: head, or a base's commit
+	compared bool   // a base was named
 	empty    string // the empty tree
 	filemode bool   // whether git counts a file's executable bit
 	symlinks bool   // whether the work tree holds symbolic links as links
@@ -74,7 +76,7 @@ func openView(ctx context.Context, dir string) (*gitView, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &gitView{top: top, index: index, head: empty, base: empty, empty: empty, filemode: values["filemode"] != "false", symlinks: values["symlinks"] != "false"}
+	g := &gitView{top: top, common: common, index: index, head: empty, base: empty, empty: empty, filemode: values["filemode"] != "false", symlinks: values["symlinks"] != "false"}
 	head := "ref: refs/heads/tmag\n"
 	if out, err := repoGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err == nil {
 		g.head = strings.TrimSpace(out)
@@ -93,10 +95,9 @@ func openView(ctx context.Context, dir string) (*gitView, error) {
 
 // lay writes the view's git directory: its HEAD, its configuration, the
 // repository's objects as its alternate, and the repository's own files of
-// ignored names and of attributes, whose rules the view must keep, and of
-// the commits a shallow clone's history stops at: one that is there and
-// cannot be read whole fails the view. A split index finds its shared part
-// there too.
+// ignored names and of attributes, whose rules the view must keep: one that
+// is there and cannot be read whole fails the view. A split index finds its
+// shared part there too.
 func (g *gitView) lay(gitDir, common, head, config string) error {
 	for _, d := range []string{"objects/info", "refs", "info"} {
 		if err := os.MkdirAll(filepath.Join(g.dir, d), 0o700); err != nil {
@@ -108,7 +109,7 @@ func (g *gitView) lay(gitDir, common, head, config string) error {
 		"config":                  config,
 		"objects/info/alternates": filepath.Join(common, "objects") + "\n",
 	}
-	for _, name := range []string{"info/exclude", "info/attributes", "shallow"} {
+	for _, name := range []string{"info/exclude", "info/attributes"} {
 		b, err := readMetadata(filepath.Join(common, name))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -140,7 +141,9 @@ func (g *gitView) close() { _ = os.RemoveAll(g.dir) }
 // against makes the view compare the work tree with where HEAD's history
 // meets that of the commit ref names in the repository, instead of with
 // HEAD: that commit becomes the view's HEAD, which git status, the trees
-// the view makes and their counts all start from.
+// the view makes and their counts all start from. The view walks history
+// where a shallow clone's stops, as the repository's own list of those
+// commits says.
 func (g *gitView) against(ctx context.Context, ref string) error {
 	switch {
 	case ref == "" || strings.HasPrefix(ref, "-"):
@@ -152,6 +155,9 @@ func (g *gitView) against(ctx context.Context, ref string) error {
 	if err != nil {
 		return fmt.Errorf("%w: %q names no commit in %s", ErrNoBase, ref, g.top)
 	}
+	if err := os.Symlink(filepath.Join(g.common, "shallow"), filepath.Join(g.dir, "shallow")); err != nil {
+		return err
+	}
 	met, _, err := g.run(ctx, g.index, nil, "merge-base", strings.TrimSpace(out), g.head)
 	switch {
 	case exitCode(err) == 1:
@@ -159,18 +165,43 @@ func (g *gitView) against(ctx context.Context, ref string) error {
 	case err != nil:
 		return err
 	}
-	g.base = strings.TrimSpace(met)
-	return os.WriteFile(filepath.Join(g.dir, "HEAD"), []byte(g.base+"\n"), 0o600)
+	g.base, g.compared = strings.TrimSpace(met), true
+	return g.point(g.base)
+}
+
+// point makes commit the view's HEAD.
+func (g *gitView) point(commit string) error {
+	return os.WriteFile(filepath.Join(g.dir, "HEAD"), []byte(commit+"\n"), 0o600)
+}
+
+// statusAt is git status of paths with commit for the view's HEAD, every
+// record of it, or an error when git said more than tmag reads.
+func (g *gitView) statusAt(ctx context.Context, commit string, paths []string) ([]Changed, error) {
+	if err := g.point(commit); err != nil {
+		return nil, err
+	}
+	out, cut, err := g.run(ctx, g.index, nil, append([]string{"status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty", "--"}, paths...)...)
+	if err == nil && cut {
+		err = fmt.Errorf("git status printed more than %d bytes", maxGitOutput)
+	}
+	if err = errors.Join(err, g.point(g.base)); err != nil {
+		return nil, err
+	}
+	files, _ := statusRecords(out, false, -1)
+	return files, nil
 }
 
 // commits are the commits HEAD has and the base the view compares with
 // has not, newest first: at most maxCommits of them, and how many more.
-// Git cuts each subject to maxSubject columns, so that all of them fit
-// what tmag reads of it.
+// Their ids and times come first, whole; then their subjects, which git
+// cuts to maxSubject columns, as many as fit what tmag reads: one that
+// does not is "".
 func (g *gitView) commits(ctx context.Context) ([]Commit, int, error) {
 	since := g.base + ".." + g.head
-	format := fmt.Sprintf("--format=%%H %%ct %%<(%d,trunc)%%s", maxSubject)
-	out, cut, err := g.run(ctx, g.index, nil, "log", "-z", "--no-decorate", "--no-show-signature", format, "--max-count="+strconv.Itoa(maxCommits), since)
+	log := func(format string) (string, bool, error) {
+		return g.run(ctx, g.index, nil, "log", "-z", "--no-decorate", "--no-show-signature", "--format="+format, "--max-count="+strconv.Itoa(maxCommits), since)
+	}
+	out, cut, err := log("%H %ct")
 	if err == nil && cut {
 		err = fmt.Errorf("git log printed more than %d bytes", maxGitOutput)
 	}
@@ -179,13 +210,28 @@ func (g *gitView) commits(ctx context.Context) ([]Commit, int, error) {
 	}
 	commits := []Commit{}
 	for rec := range strings.SplitSeq(out, "\x00") {
-		id, rest, _ := strings.Cut(rec, " ")
-		at, subject, ok := strings.Cut(rest, " ")
+		id, at, _ := strings.Cut(rec, " ")
 		sec, err := strconv.ParseInt(at, 10, 64)
-		if !ok || err != nil {
+		if err != nil {
 			continue
 		}
-		commits = append(commits, Commit{ID: id, Subject: subjectOf(subject), At: time.Unix(sec, 0).UTC()})
+		commits = append(commits, Commit{ID: id, At: time.Unix(sec, 0).UTC()})
+	}
+	out, cut, err = log(fmt.Sprintf("%%H %%<(%d,trunc)%%s", maxSubject))
+	if err != nil {
+		return nil, 0, err
+	}
+	recs := strings.Split(out, "\x00")
+	if cut {
+		recs = recs[:len(recs)-1] // the last is cut short
+	}
+	subjects := map[string]string{}
+	for _, rec := range recs {
+		id, subject, _ := strings.Cut(rec, " ")
+		subjects[id] = subjectOf(subject)
+	}
+	for i := range commits {
+		commits[i].Subject = subjects[commits[i].ID]
 	}
 	if len(commits) < maxCommits {
 		return commits, 0, nil
@@ -429,18 +475,18 @@ func (g *gitView) status(ctx context.Context, paths ...string) ([]Changed, bool,
 	if err != nil {
 		return nil, false, err
 	}
-	files, truncated := statusRecords(out, cut)
+	files, truncated := statusRecords(out, cut, maxChanged)
 	return files, truncated, nil
 }
 
 // statusRecords reads git status --porcelain=v1 -z --no-renames, of which a
-// reader kept only a part when cut: complete records only, at most
-// maxChanged, and whether any were left out.
-func statusRecords(out string, cut bool) ([]Changed, bool) {
+// reader kept only a part when cut: complete records only, at most most
+// unless most is negative, and whether any were left out.
+func statusRecords(out string, cut bool, most int) ([]Changed, bool) {
 	truncated := cut
 	files := []Changed{}
 	for _, r := range records(out) {
-		if len(files) == maxChanged {
+		if len(files) == most {
 			truncated = true
 			break
 		}

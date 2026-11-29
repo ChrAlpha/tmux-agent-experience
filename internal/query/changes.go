@@ -17,11 +17,12 @@ import (
 // (git's two status letters, staged then unstaged, "??" for an untracked
 // file, "  " for one HEAD holds as the work tree does, which only a base
 // lists), how it differs from the base (A added, M modified, D deleted, T
-// of another type, "" for no difference left), and the lines added and
-// removed between HEAD, or the base, and what the work tree holds, when
-// tmag counted them: not for a binary file, a submodule, a file larger than maxFile or
-// past maxRead in all, and not for a file whose attributes name a filter,
-// which tmag does not run and says so.
+// of another type, "" for no difference left; for a file tmag does not
+// compare, M unless the base lacks it or git deleted it), and the lines
+// added and removed between HEAD, or the base, and what the work tree
+// holds, when tmag counted them: not for a binary file, a submodule, a file
+// larger than maxFile or past maxRead in all, and not for a file whose
+// attributes name a filter, which tmag does not run and says so.
 type Changed struct {
 	Path     string `json:"path"`
 	Status   string `json:"status"`
@@ -130,43 +131,60 @@ func changesIn(ctx context.Context, dir string, base *string) (Changes, error) {
 		}
 		return c, nil
 	}
-	// The files come from a view against the base, and their status from
-	// this one, against HEAD.
-	b, err := openView(ctx, dir)
+	// The files, their counts and how they differ from the base come from
+	// git status against the base; then each takes its status against HEAD.
+	if err := g.against(ctx, *base); err != nil {
+		return Changes{}, err
+	}
+	commits, earlier, err := g.commits(ctx)
 	if err != nil {
 		return Changes{}, err
 	}
-	defer b.close()
-	if err := b.against(ctx, *base); err != nil {
+	c.Base = &Base{Ref: *base, Commit: g.base, Commits: commits, Earlier: earlier}
+	if c.Files, c.Truncated, err = g.status(ctx); err != nil {
 		return Changes{}, err
 	}
-	commits, earlier, err := b.commits(ctx)
-	if err != nil {
+	if err := g.count(ctx, c.Files); err != nil {
 		return Changes{}, err
 	}
-	c.Base = &Base{Ref: *base, Commit: b.base, Commits: commits, Earlier: earlier}
-	if c.Files, c.Truncated, err = b.status(ctx); err != nil || len(c.Files) == 0 {
-		return c, err
-	}
-	paths := make([]string, len(c.Files))
-	for i, f := range c.Files {
-		paths[i] = f.Path
-	}
-	now, _, err := g.status(ctx, paths...)
-	if err != nil {
-		return Changes{}, err
-	}
-	status := map[string]string{}
-	for _, f := range now {
-		status[f.Path] = f.Status
-	}
-	for i := range c.Files {
-		c.Files[i].Status = cmp.Or(status[c.Files[i].Path], "  ")
-	}
-	if err := b.count(ctx, c.Files); err != nil {
+	if err := g.headStatus(ctx, c.Files); err != nil {
 		return Changes{}, err
 	}
 	return c, nil
+}
+
+// headStatus gives files, which a view against a base listed, their status
+// against HEAD: an untracked file's is that, and a tracked one's what git
+// status says of its path against HEAD, or "  " when it says nothing, as
+// for a file HEAD holds as the work tree does.
+func (g *gitView) headStatus(ctx context.Context, files []Changed) error {
+	if len(files) == 0 {
+		return nil
+	}
+	var paths []string
+	for _, f := range files {
+		if f.Status != "??" && !slices.Contains(paths, f.Path) {
+			paths = append(paths, f.Path)
+		}
+	}
+	tracked := map[string]string{}
+	if len(paths) > 0 {
+		now, err := g.statusAt(ctx, g.head, paths)
+		if err != nil {
+			return err
+		}
+		for _, f := range now {
+			if f.Status != "??" {
+				tracked[f.Path] = f.Status
+			}
+		}
+	}
+	for i := range files {
+		if files[i].Status != "??" {
+			files[i].Status = cmp.Or(tracked[files[i].Path], "  ")
+		}
+	}
+	return nil
 }
 
 // count gives files the lines added and removed between HEAD and what the
@@ -195,16 +213,26 @@ func (g *gitView) count(ctx context.Context, files []Changed) error {
 	if err != nil {
 		return err
 	}
-	var since map[string]string
-	if g.base != g.head {
-		if since, err = g.kinds(ctx, g.base, tree, paths); err != nil {
+	var kinds map[string]string
+	if g.compared {
+		if kinds, err = g.kinds(ctx, g.base, tree, paths); err != nil {
 			return err
 		}
 	}
 	for i := range files {
 		f := &files[i]
 		s := sides[f.Path]
-		f.Since = since[f.Path]
+		switch {
+		case !g.compared:
+		case s.compared:
+			f.Since = kinds[f.Path]
+		case s.head.mode == "":
+			f.Since = "A"
+		case f.Status != "??" && strings.ContainsRune(f.Status, 'D'):
+			f.Since = "D"
+		default:
+			f.Since = "M"
+		}
 		c, counted := n[f.Path]
 		switch {
 		case s.filter != "":
