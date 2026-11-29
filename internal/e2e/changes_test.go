@@ -61,7 +61,7 @@ func TestChangesShowWhatAnAgentsDirectoryChanged(t *testing.T) {
 		t.Fatalf("changes after a commit: %d %q", r.code, r.out)
 	}
 	r := h.tmag("", "changes", sidA[:8], "--base", "start")
-	if lines := strings.Split(r.out, "\n"); r.code != 0 || len(lines) != 6 || !strings.HasPrefix(lines[1], "since start at ") || !strings.HasSuffix(lines[1], ", 1 commits:") ||
+	if lines := strings.Split(r.out, "\n"); r.code != 0 || len(lines) != 6 || !strings.HasPrefix(lines[1], "since start at ") || !strings.HasSuffix(lines[1], ", 1 commit:") ||
 		!strings.HasSuffix(lines[2], " parse: add Parse") || lines[3] != "M    parse.go (+2 -0)" || lines[4] != "A ?? notes.md (+1 -0)" {
 		t.Fatalf("changes since a base: %d %q", r.code, r.out)
 	}

@@ -640,7 +640,11 @@ func (a *app) cmdChanges(args []string) int {
 	}
 	fmt.Fprintln(a.stdout, c.Top)
 	if b := c.Base; b != nil {
-		fmt.Fprintf(a.stdout, "since %s at %.12s, %d commits:\n", b.Ref, b.Commit, len(b.Commits)+b.Earlier)
+		commits := "commits"
+		if len(b.Commits)+b.Earlier == 1 {
+			commits = "commit"
+		}
+		fmt.Fprintf(a.stdout, "since %s at %.12s, %d %s:\n", b.Ref, b.Commit, len(b.Commits)+b.Earlier, commits)
 		for _, cm := range b.Commits {
 			fmt.Fprintf(a.stdout, "  %.12s %s\n", cm.ID, cm.Subject)
 		}
