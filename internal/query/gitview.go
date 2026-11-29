@@ -16,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/helper"
@@ -92,9 +93,10 @@ func openView(ctx context.Context, dir string) (*gitView, error) {
 
 // lay writes the view's git directory: its HEAD, its configuration, the
 // repository's objects as its alternate, and the repository's own files of
-// ignored names and of attributes, whose rules the view must keep: one that
-// is there and cannot be read whole fails the view. A split index finds its
-// shared part there too.
+// ignored names and of attributes, whose rules the view must keep, and of
+// the commits a shallow clone's history stops at: one that is there and
+// cannot be read whole fails the view. A split index finds its shared part
+// there too.
 func (g *gitView) lay(gitDir, common, head, config string) error {
 	for _, d := range []string{"objects/info", "refs", "info"} {
 		if err := os.MkdirAll(filepath.Join(g.dir, d), 0o700); err != nil {
@@ -106,7 +108,7 @@ func (g *gitView) lay(gitDir, common, head, config string) error {
 		"config":                  config,
 		"objects/info/alternates": filepath.Join(common, "objects") + "\n",
 	}
-	for _, name := range []string{"info/exclude", "info/attributes"} {
+	for _, name := range []string{"info/exclude", "info/attributes", "shallow"} {
 		b, err := readMetadata(filepath.Join(common, name))
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -138,9 +140,7 @@ func (g *gitView) close() { _ = os.RemoveAll(g.dir) }
 // against makes the view compare the work tree with where HEAD's history
 // meets that of the commit ref names in the repository, instead of with
 // HEAD: that commit becomes the view's HEAD, which git status, the trees
-// the view makes and their counts all start from. Git status then says, in
-// its first letter, what the index holds that the base does not, committed
-// since or staged, and in its second what the work tree changed besides.
+// the view makes and their counts all start from.
 func (g *gitView) against(ctx context.Context, ref string) error {
 	switch {
 	case ref == "" || strings.HasPrefix(ref, "-"):
@@ -153,8 +153,11 @@ func (g *gitView) against(ctx context.Context, ref string) error {
 		return fmt.Errorf("%w: %q names no commit in %s", ErrNoBase, ref, g.top)
 	}
 	met, _, err := g.run(ctx, g.index, nil, "merge-base", strings.TrimSpace(out), g.head)
-	if err != nil {
+	switch {
+	case exitCode(err) == 1:
 		return fmt.Errorf("%w: the history of %q and HEAD meet nowhere in %s", ErrNoBase, ref, g.top)
+	case err != nil:
+		return err
 	}
 	g.base = strings.TrimSpace(met)
 	return os.WriteFile(filepath.Join(g.dir, "HEAD"), []byte(g.base+"\n"), 0o600)
@@ -162,9 +165,15 @@ func (g *gitView) against(ctx context.Context, ref string) error {
 
 // commits are the commits HEAD has and the base the view compares with
 // has not, newest first: at most maxCommits of them, and how many more.
+// Git cuts each subject to maxSubject columns, so that all of them fit
+// what tmag reads of it.
 func (g *gitView) commits(ctx context.Context) ([]Commit, int, error) {
 	since := g.base + ".." + g.head
-	out, _, err := g.run(ctx, g.index, nil, "log", "-z", "--no-decorate", "--no-show-signature", "--format=%H %ct %s", "--max-count="+strconv.Itoa(maxCommits), since)
+	format := fmt.Sprintf("--format=%%H %%ct %%<(%d,trunc)%%s", maxSubject)
+	out, cut, err := g.run(ctx, g.index, nil, "log", "-z", "--no-decorate", "--no-show-signature", format, "--max-count="+strconv.Itoa(maxCommits), since)
+	if err == nil && cut {
+		err = fmt.Errorf("git log printed more than %d bytes", maxGitOutput)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
@@ -193,9 +202,15 @@ func (g *gitView) commits(ctx context.Context) ([]Commit, int, error) {
 }
 
 // subjectOf is a commit's subject as one line of valid UTF-8, within
-// maxSubject bytes.
+// maxSubject bytes: a control character, a line's end included, which a
+// terminal would take for a command, is a space.
 func subjectOf(s string) string {
-	s = strings.ToValidUTF8(strings.TrimSpace(s), "\uFFFD")
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, "\uFFFD")))
 	if len(s) <= maxSubject {
 		return s
 	}
@@ -681,6 +696,21 @@ func (g *gitView) counts(ctx context.Context, from, to string, paths []string) (
 		return nil, err
 	}
 	return numstatRecords(out), nil
+}
+
+// kinds is how each of paths differs between two trees, as git names it: A,
+// M, D or T. A path git printed nothing for did not change.
+func (g *gitView) kinds(ctx context.Context, from, to string, paths []string) (map[string]string, error) {
+	out, err := g.complete(ctx, g.index, paths, "diff-tree", "-r", "-z", "--name-status", "--no-renames", from, to)
+	if err != nil {
+		return nil, err
+	}
+	kinds := map[string]string{}
+	r := records(out)
+	for i := 0; i+1 < len(r); i += 2 {
+		kinds[r[i+1]] = r[i]
+	}
+	return kinds, nil
 }
 
 // numstatRecords reads git diff-tree --numstat -z: complete records only.

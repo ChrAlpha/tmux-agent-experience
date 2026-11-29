@@ -1,6 +1,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -14,13 +15,17 @@ import (
 // Changed is a file the work tree of an agent's directory changed against
 // HEAD, or a base (see Base): its path from the repository's top, how
 // (git's two status letters, staged then unstaged, "??" for an untracked
-// file), and the lines added and removed between HEAD and what the work
-// tree holds, when tmag counted them: not for a binary file, a submodule, a file larger than maxFile or
+// file, "  " for one HEAD holds as the work tree does, which only a base
+// lists), how it differs from the base (A added, M modified, D deleted, T
+// of another type, "" for no difference left), and the lines added and
+// removed between HEAD, or the base, and what the work tree holds, when
+// tmag counted them: not for a binary file, a submodule, a file larger than maxFile or
 // past maxRead in all, and not for a file whose attributes name a filter,
 // which tmag does not run and says so.
 type Changed struct {
 	Path     string `json:"path"`
 	Status   string `json:"status"`
+	Since    string `json:"since,omitempty"`
 	Added    *int   `json:"added,omitempty"`
 	Removed  *int   `json:"removed,omitempty"`
 	Binary   bool   `json:"binary,omitempty"`
@@ -41,9 +46,9 @@ type Changes struct {
 // Base is what a read named to compare the work tree with instead of HEAD:
 // the ref, the commit where HEAD's history meets its, and the commits HEAD
 // has since, newest first, the last maxCommits of them after Earlier
-// others. A file's lines added and removed are then between that commit and
-// the work tree, and its status letters are as git status gives them with
-// that commit for HEAD.
+// others. The files are then those the work tree holds otherwise than that
+// commit, each with git's status against HEAD and how it differs from the
+// base, and its lines added and removed between the base and the work tree.
 type Base struct {
 	Ref     string   `json:"ref"`
 	Commit  string   `json:"commit"`
@@ -97,34 +102,68 @@ func dirOf(ctx context.Context, v View, target string) (string, error) {
 }
 
 // ListChanges lists what the work tree of target's directory changed
-// against HEAD, or since it left base when base names a ref, untracked
-// files included, as git status reports it, with the lines each added and
-// removed as far as tmag counted them.
-func ListChanges(ctx context.Context, v View, target, base string) (Changes, error) {
+// against HEAD, or since it left the ref base names, untracked files
+// included, as git status reports it, with the lines each added and removed
+// as far as tmag counted them.
+func ListChanges(ctx context.Context, v View, target string, base *string) (Changes, error) {
 	dir, err := dirOf(ctx, v, target)
 	if err != nil {
 		return Changes{}, err
 	}
+	return changesIn(ctx, dir, base)
+}
+
+// changesIn lists what the work tree of dir changed, as ListChanges does.
+func changesIn(ctx context.Context, dir string, base *string) (Changes, error) {
 	g, err := openView(ctx, dir)
 	if err != nil {
 		return Changes{}, err
 	}
 	defer g.close()
 	c := Changes{Dir: dir, Top: g.top}
-	if base != "" {
-		if err := g.against(ctx, base); err != nil {
+	if base == nil {
+		if c.Files, c.Truncated, err = g.status(ctx); err != nil {
 			return Changes{}, err
 		}
-		commits, earlier, err := g.commits(ctx)
-		if err != nil {
+		if err := g.count(ctx, c.Files); err != nil {
 			return Changes{}, err
 		}
-		c.Base = &Base{Ref: base, Commit: g.base, Commits: commits, Earlier: earlier}
+		return c, nil
 	}
-	if c.Files, c.Truncated, err = g.status(ctx); err != nil {
+	// The files come from a view against the base, and their status from
+	// this one, against HEAD.
+	b, err := openView(ctx, dir)
+	if err != nil {
 		return Changes{}, err
 	}
-	if err := g.count(ctx, c.Files); err != nil {
+	defer b.close()
+	if err := b.against(ctx, *base); err != nil {
+		return Changes{}, err
+	}
+	commits, earlier, err := b.commits(ctx)
+	if err != nil {
+		return Changes{}, err
+	}
+	c.Base = &Base{Ref: *base, Commit: b.base, Commits: commits, Earlier: earlier}
+	if c.Files, c.Truncated, err = b.status(ctx); err != nil || len(c.Files) == 0 {
+		return c, err
+	}
+	paths := make([]string, len(c.Files))
+	for i, f := range c.Files {
+		paths[i] = f.Path
+	}
+	now, _, err := g.status(ctx, paths...)
+	if err != nil {
+		return Changes{}, err
+	}
+	status := map[string]string{}
+	for _, f := range now {
+		status[f.Path] = f.Status
+	}
+	for i := range c.Files {
+		c.Files[i].Status = cmp.Or(status[c.Files[i].Path], "  ")
+	}
+	if err := b.count(ctx, c.Files); err != nil {
 		return Changes{}, err
 	}
 	return c, nil
@@ -156,9 +195,16 @@ func (g *gitView) count(ctx context.Context, files []Changed) error {
 	if err != nil {
 		return err
 	}
+	var since map[string]string
+	if g.base != g.head {
+		if since, err = g.kinds(ctx, g.base, tree, paths); err != nil {
+			return err
+		}
+	}
 	for i := range files {
 		f := &files[i]
 		s := sides[f.Path]
+		f.Since = since[f.Path]
 		c, counted := n[f.Path]
 		switch {
 		case s.filter != "":
@@ -286,12 +332,12 @@ func (g *gitView) sides(ctx context.Context, files []Changed, budget int64) (map
 }
 
 // Diff is the patch of one changed file of target's directory, between
-// HEAD, or where it left base when base names a ref, and what the work tree
-// holds, cut at maxPatch: a file git status reports, named by its path from
-// the repository's top, compared as ListChanges compares it and alone, so a
+// HEAD, or where it left the ref base names, and what the work tree holds,
+// cut at maxPatch: a file git status reports, named by its path from the
+// repository's top, compared as ListChanges compares it and alone, so a
 // patch shows no other path, nothing outside the repository and no file git
 // ignores.
-func Diff(ctx context.Context, v View, target, file, base string) (string, error) {
+func Diff(ctx context.Context, v View, target, file string, base *string) (string, error) {
 	dir, err := dirOf(ctx, v, target)
 	if err != nil {
 		return "", err
@@ -301,8 +347,8 @@ func Diff(ctx context.Context, v View, target, file, base string) (string, error
 		return "", err
 	}
 	defer g.close()
-	if base != "" {
-		if err := g.against(ctx, base); err != nil {
+	if base != nil {
+		if err := g.against(ctx, *base); err != nil {
 			return "", err
 		}
 	}

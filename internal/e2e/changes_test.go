@@ -62,11 +62,15 @@ func TestChangesShowWhatAnAgentsDirectoryChanged(t *testing.T) {
 	}
 	r := h.tmag("", "changes", sidA[:8], "--base", "start")
 	if lines := strings.Split(r.out, "\n"); r.code != 0 || len(lines) != 6 || !strings.HasPrefix(lines[1], "since start at ") || !strings.HasSuffix(lines[1], ", 1 commits:") ||
-		!strings.HasSuffix(lines[2], " parse: add Parse") || lines[3] != "M  parse.go (+2 -0)" || lines[4] != "?? notes.md (+1 -0)" {
+		!strings.HasSuffix(lines[2], " parse: add Parse") || lines[3] != "M    parse.go (+2 -0)" || lines[4] != "A ?? notes.md (+1 -0)" {
 		t.Fatalf("changes since a base: %d %q", r.code, r.out)
 	}
-	if r := h.tmag("", "changes", sidA[:8], "--base", "start", "--json"); r.code != 0 || !strings.Contains(r.out, `"ref":"start"`) || !strings.Contains(r.out, `"subject":"parse: add Parse"`) {
+	if r := h.tmag("", "changes", sidA[:8], "--base", "start", "--json"); r.code != 0 || !strings.Contains(r.out, `"ref":"start"`) || !strings.Contains(r.out, `"subject":"parse: add Parse"`) ||
+		!strings.Contains(r.out, `{"path":"parse.go","status":"  ","since":"M","added":2,"removed":0}`) {
 		t.Fatalf("changes --base --json: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--base="); r.code != 2 || !strings.Contains(r.out, "--base names a branch") {
+		t.Fatalf("changes with an empty base: %d %s", r.code, r.out)
 	}
 	if r := h.tmag("", "changes", sidA[:8], "--base", "start", "--file", "parse.go"); r.code != 0 || !strings.Contains(r.out, "+func Parse() {}") {
 		t.Fatalf("a committed file's patch: %d %s", r.code, r.out)

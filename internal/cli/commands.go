@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -601,8 +602,15 @@ func (a *app) cmdChanges(args []string) int {
 	if err == nil && len(pos) != 1 {
 		err = errors.New("expected one target")
 	}
+	if err == nil && flagSet(fs, "base") && *base == "" {
+		err = errors.New("--base names a branch, tag or commit")
+	}
 	if err != nil {
 		return a.usageError("changes", err)
+	}
+	var since *string
+	if flagSet(fs, "base") {
+		since = base
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
@@ -611,7 +619,7 @@ func (a *app) cmdChanges(args []string) int {
 		return a.failOn("changes", pos[0], err)
 	}
 	if *file != "" {
-		patch, err := query.Diff(ctx, v, pos[0], *file, *base)
+		patch, err := query.Diff(ctx, v, pos[0], *file, since)
 		if err != nil {
 			return a.failOn("changes", pos[0], err)
 		}
@@ -622,7 +630,7 @@ func (a *app) cmdChanges(args []string) int {
 		}
 		return ExitOK
 	}
-	c, err := query.ListChanges(ctx, v, pos[0], *base)
+	c, err := query.ListChanges(ctx, v, pos[0], since)
 	if err != nil {
 		return a.failOn("changes", pos[0], err)
 	}
@@ -650,7 +658,11 @@ func (a *app) cmdChanges(args []string) int {
 		case f.Filtered:
 			lines = " (filtered)"
 		}
-		fmt.Fprintf(a.stdout, "%-2s %s%s\n", f.Status, f.Path, lines)
+		how := f.Status
+		if c.Base != nil {
+			how = cmp.Or(f.Since, " ") + " " + f.Status
+		}
+		fmt.Fprintf(a.stdout, "%-2s %s%s\n", how, f.Path, lines)
 	}
 	if c.Truncated {
 		fmt.Fprintln(a.stdout, "(and more)")

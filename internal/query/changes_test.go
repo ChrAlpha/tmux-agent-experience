@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -489,10 +490,11 @@ func TestRulesTheViewCannotKeepFailIt(t *testing.T) {
 	}
 }
 
-// Against a base, the list and a patch take the commit where HEAD's history
-// meets the base's for HEAD: what the branch committed since it left the
-// base counts with what its work tree changed besides, and what the base
-// committed since does not; the commits are HEAD's since, newest first.
+// Against a base, the list and a patch compare the work tree with the
+// commit where HEAD's history meets the base's: what the branch committed
+// since it left the base counts with what its work tree changed besides,
+// each file with its status against HEAD, and what the base committed
+// since does not; the commits are HEAD's since, newest first.
 func TestChangesSinceABase(t *testing.T) {
 	ctx := context.Background()
 	dir := repo(t, "-b", "main")
@@ -514,6 +516,28 @@ func TestChangesSinceABase(t *testing.T) {
 	writeIn(t, dir, "c", "new\nand more\n")
 	writeIn(t, dir, "d", "untracked\n")
 
+	main := "main"
+	c, err := changesIn(ctx, dir, &main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.TrimSpace(git(t, dir, "merge-base", "main", "HEAD")); c.Base == nil || c.Base.Commit != want || c.Base.Ref != "main" {
+		t.Fatalf("base %+v, want %s", c.Base, want)
+	}
+	if cs := c.Base.Commits; c.Base.Earlier != 0 || len(cs) != 1 || cs[0].Subject != "change a, add c, drop b" || cs[0].At.IsZero() {
+		t.Fatalf("commits %+v, %d earlier", cs, c.Base.Earlier)
+	}
+	got := map[string]string{}
+	for _, f := range c.Files {
+		got[f.Since+"|"+f.Status+"|"+f.Path] = counted(f)
+	}
+	want := map[string]string{"M|  |a": "+1 -1", "D|  |b": "+0 -1", "A| M|c": "+2 -0", "A|??|d": "+1 -0"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("since main: %v, want %v", got, want)
+	}
+	if head, err := changesIn(ctx, dir, nil); err != nil || head.Base != nil || len(head.Files) != 2 || head.Files[0].Since != "" {
+		t.Fatalf("against HEAD: %+v, %v", head, err)
+	}
 	g, err := openView(ctx, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -521,28 +545,6 @@ func TestChangesSinceABase(t *testing.T) {
 	defer g.close()
 	if err := g.against(ctx, "main"); err != nil {
 		t.Fatal(err)
-	}
-	if want := strings.TrimSpace(git(t, dir, "merge-base", "main", "HEAD")); g.base != want {
-		t.Fatalf("base %s, want %s", g.base, want)
-	}
-	commits, earlier, err := g.commits(ctx)
-	if err != nil || earlier != 0 || len(commits) != 1 || commits[0].Subject != "change a, add c, drop b" || commits[0].At.IsZero() {
-		t.Fatalf("commits %+v, %d earlier, %v", commits, earlier, err)
-	}
-	files, _, err := g.status(ctx)
-	if err == nil {
-		err = g.count(ctx, files)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := map[string]string{}
-	for _, f := range files {
-		got[f.Status+" "+f.Path] = counted(f)
-	}
-	want := map[string]string{"M  a": "+1 -1", "D  b": "+0 -1", "AM c": "+2 -0", "?? d": "+1 -0"}
-	if !maps.Equal(got, want) {
-		t.Fatalf("since main: %v, want %v", got, want)
 	}
 	patch, err := g.patch(ctx, "c")
 	if err != nil || !strings.Contains(patch, "new file mode") || !strings.Contains(patch, "+and more") {
@@ -556,15 +558,31 @@ func TestChangesSinceABase(t *testing.T) {
 	git(t, dir, "commit", "-q", "-m", "keep the work")
 	git(t, dir, "switch", "-q", "--orphan", "alone")
 	git(t, dir, "commit", "-q", "--allow-empty", "-m", "alone")
-	for _, ref := range []string{"nothing", "-p", "HEAD..main", "work"} {
-		h, err := openView(ctx, dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := h.against(ctx, ref); !errors.Is(err, ErrNoBase) {
+	for _, ref := range []string{"", "nothing", "-p", "HEAD..main", "work"} {
+		if _, err := changesIn(ctx, dir, &ref); !errors.Is(err, ErrNoBase) {
 			t.Errorf("against %q: %v", ref, err)
 		}
-		h.close()
+	}
+}
+
+// A shallow clone's history stops where it was cut: a base within it still
+// meets HEAD's.
+func TestABaseInAShallowClone(t *testing.T) {
+	ctx := context.Background()
+	src := repo(t, "-b", "main")
+	for _, m := range []string{"root", "middle"} {
+		git(t, src, "commit", "-q", "--allow-empty", "-m", m)
+	}
+	git(t, src, "switch", "-q", "-c", "work")
+	git(t, src, "commit", "-q", "--allow-empty", "-m", "work")
+	git(t, src, "switch", "-q", "main")
+	git(t, src, "commit", "-q", "--allow-empty", "-m", "main")
+	clone := filepath.Join(t.TempDir(), "clone")
+	git(t, src, "clone", "-q", "--depth=2", "--no-single-branch", "-b", "work", "file://"+src, clone)
+	base := "origin/main"
+	c, err := changesIn(ctx, clone, &base)
+	if want := strings.TrimSpace(git(t, clone, "merge-base", "origin/main", "HEAD")); err != nil || c.Base.Commit != want || len(c.Base.Commits) != 1 {
+		t.Fatalf("since origin/main in a shallow clone: %+v, %v; git says %s", c.Base, err, want)
 	}
 }
 
@@ -587,9 +605,32 @@ func TestABaseListsItsLastCommits(t *testing.T) {
 	}
 	commits, earlier, err := g.commits(ctx)
 	if err != nil || len(commits) != maxCommits || earlier != 5 || !strings.HasPrefix(commits[0].Subject, fmt.Sprintf("step %d ", maxCommits+4)) {
-		t.Fatalf("%d commits, %d earlier, the newest %q, %v", len(commits), earlier, commits[0].Subject, err)
+		t.Fatalf("%d commits, %d earlier, %v", len(commits), earlier, err)
 	}
-	if s := commits[0].Subject; len(s) > maxSubject || !utf8.ValidString(s) || !strings.HasSuffix(s, "…") {
+	if s := commits[0].Subject; len(s) > maxSubject || !utf8.ValidString(s) {
 		t.Errorf("a subject of %d bytes", len(s))
+	}
+
+	// A subject of a mebibyte, of other lines and of a terminal's commands
+	// still leaves room for every commit listed, each on one line.
+	msg := filepath.Join(t.TempDir(), "msg")
+	if err := os.WriteFile(msg, []byte("one\rtwo\u2028three\x1b[2J"+strings.Repeat("é", 1<<20)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, dir, "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", msg)
+	h, err := openView(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.close()
+	if err := h.against(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	commits, earlier, err = h.commits(ctx)
+	if err != nil || len(commits) != maxCommits || earlier != 6 {
+		t.Fatalf("%d commits, %d earlier, %v", len(commits), earlier, err)
+	}
+	if s := commits[0].Subject; len(s) > maxSubject || !strings.HasPrefix(s, "one two three [2Jé") || strings.ContainsFunc(s, unicode.IsControl) {
+		t.Errorf("the newest subject: %q", s)
 	}
 }
