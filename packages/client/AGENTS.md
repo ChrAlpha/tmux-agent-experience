@@ -57,14 +57,15 @@ and how to set it up.
 | `src/contract.ts` | The documents the page reads and writes |
 | `src/api.ts` | Requests, pairing, and the event stream, at a computer's path |
 | `src/view.ts` | The view rebuilt from watch documents, how a session reads, what the person saw, and how sessions tie |
-| `src/computer.ts` | A computer: its credential, its watch's lifecycle, what a session of it shows, what the person saw of it |
+| `src/computer.ts` | A computer: its credential, its watch's lifecycle, what a session of it shows and the base its changes are compared with, the devices it admits, what the person saw of it |
 | `src/route.ts` | The routes the address's hash names |
 | `src/store.ts` | Signals the screens read across computers: the computers, pairing, the route and the way back, one inbox, its projects |
 | `src/places.ts` | Where a directory is: its project, branch and place in it; paths from `~`; a reply as a line of text |
+| `src/devices.ts` | The devices a computer admits: who paired whom, and what revoking one takes with it |
 | `src/markdown.ts` | Markdown to HTML that holds only Markdown's tags |
 | `src/ansi.ts` | A terminal's SGR escapes read into runs of styled text |
 | `src/patch.ts` | A file's patch read into numbered lines, and comments on them written as a prompt |
-| `src/ui/` | Screens: pairing, the inbox and projects, a session with its turns, screen and keys, requests and composer, a pane, the start sheet with its directories, the computers |
+| `src/ui/` | Screens: pairing, the inbox and projects, a session with its turns, screen and keys, requests, changes and composer, a pane, the start sheet with its directories, the computers and their devices |
 | `src/app.css` | Styles, light and dark, for phones first |
 | `src/*.test.ts` | Vitest tests of the modules that need no browser |
 | `e2e/` | Playwright tests against two computers' tmag and fake agents in a private tmux server |

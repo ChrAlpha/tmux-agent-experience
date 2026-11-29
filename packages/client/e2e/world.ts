@@ -85,20 +85,41 @@ export function person(command: string, at: At = ''): string {
 /** A pairing code of a computer, as `tmag auth pair` prints it. */
 export const pairingCode = (at: At = ''): string => JSON.parse(person('tmag auth pair e2e --json', at)).pairing.code
 
-/** A credential of its own on a computer, redeemed as the page would. */
-export async function credential(at: At = ''): Promise<Credential> {
+/** A credential of its own on a computer, redeemed from a code as another device would. */
+export async function redeem(code: string, at: At = ''): Promise<Credential> {
   const res = await fetch(`${origin}${at ? `/${at}` : ''}/v2/pair`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code: pairingCode(at) }),
+    body: JSON.stringify({ code }),
   })
   if (!res.ok) throw new Error(`pairing failed: HTTP ${res.status} ${await res.text()}`)
   const { id, label, token } = (await res.json()).credential
   return { id, label, token }
 }
 
+/** A credential of its own on a computer, redeemed as the page would. */
+export const credential = (at: At = '') => redeem(pairingCode(at), at)
+
+/** A credential paired through an invitation another credential made, as a device the page pairs is. */
+export async function credentialBy(by: Credential, label: string, at: At = ''): Promise<Credential> {
+  const res = await fetch(`${origin}${at ? `/${at}` : ''}/v2/credentials/pair`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${by.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ label }),
+  })
+  if (!res.ok) throw new Error(`inviting failed: HTTP ${res.status} ${await res.text()}`)
+  return redeem((await res.json()).pairing.code, at)
+}
+
+/** The ids of the credentials a computer admits. */
+export const admitted = (at: At = ''): string[] =>
+  JSON.parse(person('tmag auth list --json', at)).credentials.map((c: { id: string }) => c.id)
+
 /** Whether the first computer's tmag serves an operation. */
 export const serves = (operation: string) => (process.env.TMAG_E2E_OPERATIONS ?? '').split(',').includes(operation)
+
+/** Whether the first computer's tmag compares a directory's changes with a base. */
+export const compares = () => process.env.TMAG_E2E_BASE === '1'
 
 /** What an agent was given and how its dialogs were answered, line by line. */
 export const said = (a: Agent): string[] =>
@@ -260,6 +281,14 @@ export default async function setup() {
   const { token } = await credential()
   const info = await (await fetch(`${origin}/v2/info`, { headers: { Authorization: `Bearer ${token}` } })).json()
   process.env.TMAG_E2E_OPERATIONS = (info.operations ?? []).join(',')
+  // Whether it compares with a base, which its usage names: no operation says so.
+  let usage = ''
+  try {
+    usage = execFileSync('tmag', ['help'], { env: env(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (e) {
+    usage = String((e as { stdout?: string }).stdout ?? '')
+  }
+  process.env.TMAG_E2E_BASE = usage.includes('--base') ? '1' : ''
 
   return async () => {
     await server.close()

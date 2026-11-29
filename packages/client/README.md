@@ -37,7 +37,9 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
     terminal's colours, with keys to answer what it asks there (a trust
     dialog, a login, a menu): tmag types them only while the pane still
     shows the screen you read;
-  - Changes, what its directory changed against HEAD, file by file, each
+  - Changes, what its branch changed since it left `main` (else `master`,
+    or a branch, tag or commit you name), committed or not, with the
+    commits it made, or only what it has not committed; file by file, each
     file's patch with its lines numbered; a comment on a line stays with
     that line as the agent changes the file, and goes into the message to
     the agent as `path:LINE: comment` with the line quoted;
@@ -50,12 +52,15 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
   a window beside `tmag serve`'s. One that shows no session in time, at a
   trust dialog say, opens on its pane's screen, with its keys.
 - **Computers**: those the page works with, how each answers, and the
-  credential this device holds on each, to forget; and the way to add one.
+  devices each admits: pair another device there with a code the page
+  shows, or revoke one you lost, with the devices it paired. Forgetting a
+  computer revokes this device there. And the way to add one.
 
 Start, keys, changes, and an agent's asks need a tmag newer than 0.7.0, and
-the directories, repositories and templates the page offers one newer than
-0.8.0; on an older one the page leaves them out, and takes a directory as a
-path, among those its sessions run in.
+the directories, repositories and templates the page offers, changes since a
+branch and the devices, one newer than 0.8.0; on an older one the page leaves
+them out, compares with HEAD, takes a directory as a path, among those its
+sessions run in, and leaves devices to `tmag auth` on the computer.
 
 ## Set up with Tailscale
 
@@ -112,8 +117,9 @@ with the computer's name in your tailnet: `Self.DNSName` in
 
    then open `https://box.tail1234.ts.net` on the phone and enter the code it
    printed. A code works once, for ten minutes, and gives the phone a credential
-   of its own. The page names it under Computers; `tmag auth revoke ID` on the
-   computer takes it back.
+   of its own. The page lists it under Computers, where it pairs other devices
+   and revokes any of them; `tmag auth revoke ID` on the computer revokes one
+   too.
 
    The page keeps the credential in the browser's storage. On iOS, Safari and a
    Home Screen web app each have their own, and links from notifications open in

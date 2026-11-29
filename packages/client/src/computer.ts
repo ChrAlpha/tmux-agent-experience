@@ -1,10 +1,11 @@
 // A computer the page works with: its credential, the view its watch keeps
 // current, what a session of it shows (its turns, its screen, its requests,
-// its directory's changes) and where its agents may start (the places its
-// sessions ran in, with their repositories, and its directories), read when
-// shown, what the page sent it until its turns show it, and what the person
-// has seen of it. Of all that, the page keeps only the
-// credential and what was seen, in this browser's storage.
+// its directory's changes since the base they are compared with), where its
+// agents may start (the places its sessions ran in, with their repositories,
+// and its directories) and the devices it admits, read when shown, what the
+// page sent it until its turns show it, and what the person has seen of it.
+// Of all that, the page keeps only the credential and what was seen, in this
+// browser's storage.
 
 import { batch, computed, effect, type Signal, signal } from '@preact/signals'
 import * as api from './api'
@@ -12,14 +13,18 @@ import {
   type Action,
   type ChangesDoc,
   type Credential,
+  type Device,
+  type DevicesDoc,
   type DirDoc,
   type InfoDoc,
+  type InvitationDoc,
   minimum,
   older,
   type PatchDoc,
   type PlacesDoc,
   type Repo,
   type RequestDoc,
+  type RevokedDoc,
   type ScreenDoc,
   type Turn,
   type TurnsDoc,
@@ -65,6 +70,22 @@ export interface Read<T> {
   began?: number
 }
 
+/**
+ * The base a session's changes are compared with: a ref the person named,
+ * or one the page found.
+ */
+export interface Compared {
+  ref: string
+  named: boolean
+}
+
+// The refs the page compares a session's changes with until the person
+// names one: the first of them that names a commit. A repository whose HEAD
+// names none yet is compared with HEAD's work tree, as before bases.
+const tried = ['main', 'master', 'HEAD']
+
+const noBase = (e: unknown) => e instanceof api.Failure && e.code === 'no_base'
+
 /** What the store does as a computer learns of itself. */
 export interface Hooks {
   /** What the page keeps of it changed. */
@@ -98,6 +119,8 @@ export class Computer {
   readonly answered = signal<ReadonlySet<string>>(new Set())
   /** Where its agents may start, and the repositories of its sessions' directories. */
   readonly places = signal<Read<PlacesDoc['places']>>({})
+  /** The credentials it admits: this device's, and every other's. */
+  readonly devices = signal<Read<Device[]>>({})
 
   /** Its version, when it is older than the page needs. */
   readonly outdated = computed(() => {
@@ -128,6 +151,7 @@ export class Computer {
   readonly #screens = new Map<string, Signal<Read<ScreenDoc>>>()
   readonly #requests = new Map<string, Signal<Read<RequestDoc>>>()
   readonly #changes = new Map<string, Signal<Read<ChangesDoc['changes']>>>()
+  readonly #bases = new Map<string, Signal<Compared | null>>()
   readonly #patches = new Map<string, Signal<Read<string>>>()
   readonly #last = new Map<string, Signal<Read<Turn | null>>>()
   readonly #lastAt = new Map<string, string>()
@@ -386,7 +410,16 @@ export class Computer {
   screenOf = (id: string) => this.#slot(this.#screens, id)
   requestOf = (id: string) => this.#slot(this.#requests, id)
   changesOf = (id: string) => this.#slot(this.#changes, id)
-  patchOf = (id: string, file: string) => this.#slot(this.#patches, `${id}\u0000${file}`)
+  /** A file's patch, since a base or against HEAD. */
+  patchOf = (id: string, file: string, base?: string) =>
+    this.#slot(this.#patches, `${id}\u0000${base ?? ''}\u0000${file}`)
+
+  /** The base a session's changes are compared with, until the page is reloaded: none until one is known. */
+  baseOf(id: string): Signal<Compared | null> {
+    const s = this.#bases.get(id) ?? signal<Compared | null>(null)
+    this.#bases.set(id, s)
+    return s
+  }
   /** A session's last turn, read for the lists. */
   lastOf = (id: string) => this.#slot(this.#last, id)
   /** A directory's subdirectories and repository. */
@@ -563,18 +596,89 @@ export class Computer {
     this.#read(this.screenOf(target), (t) => api.get<ScreenDoc>(this.base, t, 'read', { target, lines: 120 }))
   }
 
+  async #changesSince(token: string, id: string, base?: string) {
+    const params: Record<string, string> = base === undefined ? { target: id } : { target: id, base }
+    return (await api.get<ChangesDoc>(this.base, token, 'changes', params)).changes
+  }
+
+  // loadChanges reads what a session's directory changed since its base: the
+  // one the person named, or else the first ref tried that names a commit,
+  // which is kept until it no longer does. A tmag that compares only with
+  // HEAD answers without a base, and is asked again the same way.
   loadChanges(id: string) {
+    const compared = this.baseOf(id)
+    this.#read(this.changesOf(id), async (t) => {
+      // What the person names meanwhile is theirs: the page settles nothing over it.
+      let at = compared.value
+      const settle = (v: Compared | null) => {
+        if (compared.value !== at) return
+        compared.value = v
+        at = v
+      }
+      if (at) {
+        try {
+          return await this.#changesSince(t, id, at.ref)
+        } catch (e) {
+          if (at.named || !noBase(e)) throw e
+          settle(null)
+        }
+      }
+      for (const ref of tried) {
+        try {
+          const changes = await this.#changesSince(t, id, ref)
+          if (changes.base) settle({ ref, named: false })
+          return changes
+        } catch (e) {
+          if (!noBase(e)) throw e
+        }
+      }
+      return this.#changesSince(t, id)
+    })
+  }
+
+  /**
+   * Compares a session's changes with a ref the person names, from now on,
+   * once it was read: one that names no commit, or a tmag that compares only
+   * with HEAD, fails here and keeps the base before.
+   */
+  async compare(id: string, ref: string): Promise<void> {
+    const changes = await this.#authorized((t) => this.#changesSince(t, id, ref))
+    if (this.#gone) return
+    if (!changes.base) throw new Error('tmag on this computer compares a directory only with HEAD.')
+    const into = this.changesOf(id)
+    batch(() => {
+      this.baseOf(id).value = { ref, named: true }
+      into.value = { value: changes, began: ++this.#begun }
+    })
+    // A read in flight began with the base before: it reads once more, with this one.
+    if (this.#running.has(into)) this.loadChanges(id)
+  }
+
+  loadPatch(id: string, file: string, base?: string) {
+    const params: Record<string, string> = base === undefined ? { target: id, file } : { target: id, file, base }
     this.#read(
-      this.changesOf(id),
-      async (t) => (await api.get<ChangesDoc>(this.base, t, 'changes', { target: id })).changes,
+      this.patchOf(id, file, base),
+      async (t) => (await api.get<PatchDoc>(this.base, t, 'changes', params)).patch,
     )
   }
 
-  loadPatch(id: string, file: string) {
-    this.#read(
-      this.patchOf(id, file),
-      async (t) => (await api.get<PatchDoc>(this.base, t, 'changes', { target: id, file })).patch,
+  loadDevices() {
+    this.#read(this.devices, async (t) => (await api.get<DevicesDoc>(this.base, t, 'credentials', {})).credentials)
+  }
+
+  /** Makes an invitation to pair another device, which this device's credential then pairs. */
+  async invite(label: string): Promise<InvitationDoc['pairing']> {
+    const doc = await this.#authorized((t) => api.post<InvitationDoc>(this.base, t, 'credentials/pair', { label }))
+    return doc.pairing
+  }
+
+  /** Revokes a credential, this device's included, with those it paired; the devices are read again unless this one went. */
+  async revoke(id: string): Promise<RevokedDoc> {
+    const doc = await this.#authorized((t) =>
+      api.post<RevokedDoc>(this.base, t, 'credentials/revoke', { credential: id }),
     )
+    if (doc.revoked !== this.credential.id && !doc.paired.includes(this.credential.id)) this.loadDevices()
+    return doc
   }
 
   // loadLast reads a session's last turn for the lists, once for each state

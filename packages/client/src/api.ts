@@ -48,8 +48,8 @@ async function request(path: string, init: RequestInit): Promise<Response> {
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` })
 const json = { 'Content-Type': 'application/json' }
 
-// get reads a resource (info, list, inspect, request, read or changes) of the
-// computer at base, with its parameters.
+// get reads a resource (info, list, inspect, request, read, changes, dirs or
+// credentials) of the computer at base, with its parameters.
 export async function get<T>(
   base: string,
   token: string,
@@ -83,6 +83,19 @@ export async function act<T = unknown>(base: string, token: string, action: Acti
     if (matchesVerb) return doc as T
   }
   throw new Failure(res.status, 'receipt', 'the computer answered without a readable tmag receipt')
+}
+
+// post asks the computer at base to change its credentials (pair another
+// device, or revoke one), on behalf of the request's credential. A lost
+// answer is an unknown outcome, which the caller reads the credentials
+// again to learn, and never tries again by itself.
+export async function post<T>(base: string, token: string, resource: string, body: unknown): Promise<T> {
+  const res = await request(`${base}/v2/${resource}`, {
+    method: 'POST',
+    headers: { ...bearer(token), ...json },
+    body: JSON.stringify(body),
+  })
+  return res.json()
 }
 
 // pair redeems a code from `tmag auth pair` on the computer at base, for a

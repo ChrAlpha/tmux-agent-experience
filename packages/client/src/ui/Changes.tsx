@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { Computer } from '../computer'
-import type { Changed, Session } from '../contract'
+import type { Base, Changed, Session } from '../contract'
 import { anchor, type Comment, commentable, lines, prompt, where } from '../patch'
+import { now } from '../store'
+import { ago } from '../view'
 import { cls, explain } from './explain'
 
-// Changes shows what a session's directory changed against HEAD, each file's
-// patch on request, and what the person says of its lines, which goes into
-// the session's message as `path:LINE: comment` lines, each with the line
-// it is about quoted. The person writes one comment at a time; it is kept
-// in the tab until it is added or cancelled, whatever becomes of its file.
+// Changes shows what a session's directory changed since its base, where
+// its computer compares with one, else against HEAD; each file's patch on
+// request, and what the person says of its lines, which goes into the
+// session's message as `path:LINE: comment` lines, each with the line it is
+// about quoted. The person writes one comment at a time; it is kept in the
+// tab until it is added or cancelled, whatever becomes of its file.
 export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session | undefined; put: () => void }) {
   const read = c.changesOf(id).value
   const comments = c.commentsOf(id)
@@ -21,7 +24,7 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
       </p>
     )
   }
-  const { top, files, truncated } = read.value
+  const { top, files, truncated, base } = read.value
   const said = comments.value
   // A comment being written shows on its line where its file's patch is
   // open, and here otherwise.
@@ -29,25 +32,34 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
   return (
     <div class="changes">
       {read.error && <Stale error={read.error} again={() => c.loadChanges(id)} />}
+      {base && <Since c={c} id={id} base={base} />}
       <p class="muted top">{top}</p>
       {apart && <Writing c={c} id={id} w={writing} />}
-      {!files.length && <p class="empty">Nothing changed against HEAD.</p>}
+      {!files.length && (
+        <p class="empty">
+          {!base || base.ref === 'HEAD' ? 'Nothing changed against HEAD.' : `Nothing changed since ${base.ref}.`}
+        </p>
+      )}
       <ul class="files">
-        {files.map((f) => (
-          <li key={`${f.status}/${f.path}`}>
-            <button
-              class="file"
-              type="button"
-              aria-expanded={open === f.path}
-              onClick={() => setOpen(open === f.path ? null : f.path)}
-            >
-              <span class={cls('status', kind(f.status))}>{f.status}</span>
-              <span class="path">{f.path}</span>
-              <span class="count">{count(f)}</span>
-            </button>
-            {open === f.path && <Patch c={c} id={id} s={s} file={f.path} />}
-          </li>
-        ))}
+        {files.map((f) => {
+          const t = tag(f, base)
+          return (
+            <li key={`${f.status}/${f.path}`}>
+              <button
+                class="file"
+                type="button"
+                aria-expanded={open === f.path}
+                onClick={() => setOpen(open === f.path ? null : f.path)}
+              >
+                <span class={cls('status', kind(f, base))}>{letter(f, base)}</span>
+                <span class="path">{f.path}</span>
+                {t && <span class="tag">{t}</span>}
+                <span class="count">{count(f)}</span>
+              </button>
+              {open === f.path && <Patch c={c} id={id} s={s} file={f.path} base={base?.ref} />}
+            </li>
+          )
+        })}
       </ul>
       {truncated && <p class="muted">tmag lists no more of them.</p>}
       {said.length > 0 && (
@@ -63,7 +75,7 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
             type="button"
             onClick={() => {
               const draft = c.draftOf(id)
-              const rowsOf = (file: string) => lines(c.patchOf(id, file).value.value ?? '')
+              const rowsOf = (file: string) => lines(c.patchOf(id, file, base?.ref).value.value ?? '')
               const note = prompt(said, rowsOf)
               draft.value = draft.value ? `${draft.value}\n\n${note}` : note
               comments.value = []
@@ -78,13 +90,127 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
   )
 }
 
-// kind is how git says a file changed: added, deleted, not known to it, or
-// otherwise modified.
-function kind(status: string): string {
-  if (status.includes('?')) return 'untracked'
-  if (status.includes('A')) return 'added'
-  if (status.includes('D')) return 'deleted'
+// letter is how git says a file changed: since the base, where there is one,
+// = when nothing of it is left; else its two status letters against HEAD.
+const letter = (f: Changed, base: Base | undefined) => (base ? f.since || '=' : f.status)
+
+// kind is how a file changed, as its letter says: added, deleted, the same
+// as the base, not known to git, or otherwise modified.
+function kind(f: Changed, base: Base | undefined): string {
+  if (base) return f.since === 'A' ? 'added' : f.since === 'D' ? 'deleted' : f.since ? 'modified' : 'same'
+  if (f.status.includes('?')) return 'untracked'
+  if (f.status.includes('A')) return 'added'
+  if (f.status.includes('D')) return 'deleted'
   return 'modified'
+}
+
+// tag says, of a file compared with a base, what HEAD has not committed of
+// it: a file git does not know, and, once HEAD made commits since the base,
+// any other with changes of its own.
+function tag(f: Changed, base: Base | undefined): string {
+  if (!base) return ''
+  if (f.status === '??') return 'untracked'
+  return base.commits.length && f.status.trim() ? 'uncommitted' : ''
+}
+
+// Since names the base the files are compared with and the commits HEAD made
+// since it, which the person opens; and takes another base: a ref they name,
+// or HEAD for what is not committed. One that names no commit is refused
+// here, and the base before stays.
+function Since({ c, id, base }: { c: Computer; id: string; base: Base }) {
+  const [shown, setShown] = useState(false)
+  const [changing, setChanging] = useState(false)
+  const [ref, setRef] = useState(base.ref)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const made = base.commits.length + (base.earlier_commits ?? 0)
+  const compare = async (to: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      await c.compare(id, to)
+      setChanging(false)
+      setShown(false)
+    } catch (e) {
+      setError(explain(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div class="since">
+      <p class="since-head">
+        <span class="against">
+          {base.ref === 'HEAD' ? (
+            'Uncommitted'
+          ) : (
+            <>
+              Since <span class="ref">{base.ref}</span>
+            </>
+          )}
+        </span>
+        {made > 0 && (
+          <button class="link" type="button" aria-expanded={shown} onClick={() => setShown(!shown)}>
+            {made} commit{made === 1 ? '' : 's'}
+          </button>
+        )}
+        <button
+          class="link"
+          type="button"
+          aria-expanded={changing}
+          onClick={() => {
+            setRef(base.ref)
+            setError('')
+            setChanging(!changing)
+          }}
+        >
+          Compare with…
+        </button>
+      </p>
+      {shown && (
+        <ol class="commits">
+          {base.commits.map((k) => (
+            <li key={k.id} class="commit">
+              <span class="subject">{k.subject || k.id.slice(0, 12)}</span>
+              <span class="sha">{k.id.slice(0, 7)}</span>
+              <span class="when">{ago(k.at, now.value)}</span>
+            </li>
+          ))}
+          {!!base.earlier_commits && <li class="commit muted">and {base.earlier_commits} before them</li>}
+        </ol>
+      )}
+      {changing && (
+        <form
+          class="base"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (ref.trim()) void compare(ref.trim())
+          }}
+        >
+          <input
+            aria-label="Base"
+            placeholder="A branch, tag or commit"
+            autocapitalize="none"
+            autocomplete="off"
+            spellcheck={false}
+            value={ref}
+            onInput={(e) => setRef(e.currentTarget.value)}
+          />
+          <button class="primary" type="submit" disabled={busy || !ref.trim()}>
+            Compare
+          </button>
+          <button type="button" disabled={busy} onClick={() => void compare('HEAD')}>
+            Uncommitted only
+          </button>
+        </form>
+      )}
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
 }
 
 // count says how a file changed: its lines added and removed, or why tmag
@@ -107,16 +233,29 @@ function Stale({ error, again }: { error: Error; again: () => void }) {
   )
 }
 
-// Patch is one file's patch, read when it opens and again whenever the watch
-// reports the session, with the comments said of its lines. A comment stays
+// Patch is one file's patch, since the base the files are compared with, read
+// when it opens and again whenever the watch reports the session, with the
+// comments said of its lines. A comment stays
 // with the line it is about as the patch changes under it; one whose line
 // cannot be told apart in it any more shows at the patch's end, with the
 // line quoted. While a comment is being written, and while the patch could
 // not be read again, no other is begun.
-function Patch({ c, id, s, file }: { c: Computer; id: string; s: Session | undefined; file: string }) {
+function Patch({
+  c,
+  id,
+  s,
+  file,
+  base,
+}: {
+  c: Computer
+  id: string
+  s: Session | undefined
+  file: string
+  base: string | undefined
+}) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: each report of the session reads the patch again
-  useEffect(() => c.loadPatch(id, file), [c, id, file, s])
-  const read = c.patchOf(id, file).value
+  useEffect(() => c.loadPatch(id, file, base), [c, id, file, base, s])
+  const read = c.patchOf(id, file, base).value
   const comments = c.commentsOf(id)
   const writing = c.writingOf(id)
   const mine = writing.value?.file === file ? writing.value : null
@@ -141,7 +280,7 @@ function Patch({ c, id, s, file }: { c: Computer; id: string; s: Session | undef
   const begins = !writing.value && !read.error
   return (
     <div class="patch">
-      {read.error && <Stale error={read.error} again={() => c.loadPatch(id, file)} />}
+      {read.error && <Stale error={read.error} again={() => c.loadPatch(id, file, base)} />}
       {rows.map((l, i) => {
         const a = begins ? anchor(rows, i) : undefined
         const numbered = commentable(l)

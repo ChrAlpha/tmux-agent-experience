@@ -273,7 +273,7 @@ export const projects = computed<Project[]>(() => {
 // The credential is kept at once: the code is spent. The computer then shows
 // nothing until it said which instance it is; one the page already works
 // with, at another name, is not added twice, and the credential just made is
-// the person's to revoke.
+// revoked there where it serves its credentials, else the person's to revoke.
 export async function add(name: string, code: string): Promise<Computer> {
   if (named(name)) throw new Error(`The page already works with ${name || 'this address'}.`)
   const base = name ? `/${name}` : ''
@@ -289,8 +289,14 @@ export async function add(name: string, code: string): Promise<Computer> {
   const info = await c.ask(AbortSignal.timeout(5_000))
   const same = info && twin(c, info.instance)
   if (same) {
+    const revoked =
+      !!info.operations?.includes('credentials') &&
+      (await c.revoke(credential.id).then(
+        () => true,
+        () => false,
+      ))
     forget(c)
-    throw new Error(twice(c, same))
+    throw new Error(revoked ? `That is ${title(same)}, which the page already works with.` : twice(c, same))
   }
   if (info) c.learn(info)
   void c.connect()

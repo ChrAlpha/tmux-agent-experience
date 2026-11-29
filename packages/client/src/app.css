@@ -1348,7 +1348,8 @@ p.empty,
 }
 /* The name of a group of choices, in the small capitals Windows puts over one. */
 .choices legend,
-.choices .legend {
+.choices .legend,
+.computer .legend {
   padding: 0;
   margin: 0 0 8px;
   color: var(--muted);
@@ -1596,6 +1597,63 @@ p.empty,
 .confirm code {
   font: 13px var(--mono);
 }
+/* The devices a computer admits, and the code that pairs another. */
+.computer .legend {
+  margin: 10px 0 0;
+}
+.devices {
+  list-style: none;
+  width: 100%;
+  margin: 4px 0;
+  padding: 0;
+}
+.device {
+  padding: 6px 0 6px 12px;
+  border-left: 3px solid var(--rule);
+}
+.device .line1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.device .label {
+  font-size: 16px;
+}
+.device .line1 .link {
+  margin-left: auto;
+}
+.device .muted {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.computer .said {
+  font-size: 14px;
+}
+.invite {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+}
+.invite input {
+  width: 100%;
+}
+.invite .actions {
+  align-self: stretch;
+  margin-top: 0;
+}
+.invite .code {
+  margin: 0 0 4px;
+  font: 600 26px / 1.2 var(--mono);
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+.invite > .muted {
+  font-size: 14px;
+}
 .about {
   margin-top: 28px;
   font-size: 13px;
@@ -1766,6 +1824,63 @@ p.empty,
   word-break: break-all;
   margin-bottom: 10px;
 }
+/* The base the files are compared with, the commits made since, and the
+   way to compare with another. */
+.since {
+  margin-bottom: 6px;
+}
+.since-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 16px;
+}
+.since-head .against {
+  flex: 1 1 auto;
+  font-size: 17px;
+  font-weight: 300;
+}
+.since-head .ref {
+  font: 15px var(--mono);
+  word-break: break-all;
+}
+.commits {
+  list-style: none;
+  margin: 2px 0 8px;
+  padding: 0 0 0 12px;
+  border-left: 3px solid var(--rule);
+}
+.commit {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 14px;
+}
+.commit .subject {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.commit .sha,
+.commit .when {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.commit .sha {
+  font-family: var(--mono);
+}
+.changes form.base {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+}
+.changes form.base input {
+  flex: 1 1 100%;
+  font-family: var(--mono);
+}
 .files {
   list-style: none;
   margin: 0;
@@ -1792,8 +1907,8 @@ p.empty,
     border-color: transparent;
   }
 }
-/* How a file changed, as a square of colour: added, deleted, modified, or
-   not known to git. */
+/* How a file changed, as a square of colour: added, deleted, modified, not
+   known to git, or the same as the base. */
 .file .status {
   display: grid;
   place-items: center;
@@ -1811,13 +1926,19 @@ p.empty,
 .file .status.deleted {
   background: var(--danger);
 }
-.file .status.untracked {
+.file .status.untracked,
+.file .status.same {
   background: var(--idle);
 }
 .file .path {
   flex: 1;
   font: 13px / 1.35 var(--mono);
   word-break: break-all;
+}
+.file .tag {
+  margin: 0;
+  font-family: var(--sans);
+  white-space: nowrap;
 }
 .file .count {
   font-size: 12px;
