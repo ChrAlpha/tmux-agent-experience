@@ -324,6 +324,12 @@ func TestStepsHeldWhileReading(t *testing.T) {
 			t.Fatalf("%d steps held after %d", len(c.since), i+1)
 		}
 	}
+	for i := range 3 * maxSteps {
+		c.line([]byte(`{"type":"assistant","isSidechain":false,"message":{"id":"mt","role":"assistant","content":[{"type":"text","text":"t` + strconv.Itoa(i) + `"}]}}`))
+		if len(c.since) > 2*maxSteps {
+			t.Fatalf("%d steps held after %d texts", len(c.since), i+1)
+		}
+	}
 	c.line([]byte(claudePrompt2))
 	got, _ := c.end()
 	if len(got.Steps) != maxSteps || got.Earlier != 2*maxSteps {

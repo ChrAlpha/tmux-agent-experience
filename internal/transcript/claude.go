@@ -74,9 +74,9 @@ type claudeTurns struct {
 	reply    claudeReply
 	prompts  []Prompt
 	answered bool
-	since    []claudeStep // last first: the texts the reply took, and at most maxSteps others
-	held     int          // the others
-	over     int          // the steps read since that since cannot hold
+	since    []claudeStep // last first, at most maxSteps of the reply's texts and maxSteps others
+	held     [2]int       // since's others, and its texts the reply took
+	over     [2]int       // the same, read since and beyond what since holds
 }
 
 // claudeStep is a step read since the last user entry; a text the reply
@@ -88,17 +88,19 @@ type claudeStep struct {
 }
 
 // pending keeps a step read since the last user entry: one beyond what a
-// turn keeps is counted only.
+// turn keeps is counted only, and a text the reply took apart from the
+// others, which are steps whatever that entry is.
 func (c *claudeTurns) pending(s claudeStep) {
-	switch {
-	case s.reply:
-		c.since = append(c.since, s)
-	case c.held < maxSteps:
-		c.since = append(c.since, s)
-		c.held++
-	default:
-		c.over++
+	i := 0
+	if s.reply {
+		i = 1
 	}
+	if c.held[i] == maxSteps {
+		c.over[i]++
+		return
+	}
+	c.since = append(c.since, s)
+	c.held[i]++
 }
 
 func (c *claudeTurns) line(b []byte) (Turn, bool) {
@@ -147,11 +149,14 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 			c.steps.add(s.Step)
 		}
 	}
-	c.steps.earlier += c.over
+	c.steps.earlier += c.over[0]
+	if !last {
+		c.steps.earlier += c.over[1]
+	}
 	if c.steps.on {
 		c.results(e)
 	}
-	c.reply, c.prompts, c.answered, c.since, c.held, c.over = claudeReply{}, nil, false, nil, 0, 0
+	c.reply, c.prompts, c.answered, c.since, c.held, c.over = claudeReply{}, nil, false, nil, [2]int{}, [2]int{}
 	return done, ended
 }
 
