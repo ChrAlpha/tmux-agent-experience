@@ -876,46 +876,41 @@ test('keeps a credential just issued while the computer has not said which it is
   await expect(row(page, ops)).toBeVisible({ timeout: 20_000 })
 })
 
-test('revokes the credential it made at another address of a computer, though it was left meanwhile', async ({
+test('keeps no credential it made at another address of a computer, and names the one it could not revoke', async ({
   page,
 }) => {
   test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
-  const [c] = await paired(page)
+  await paired(page)
   const before = admitted()
-  // The page's first revocation of it never arrives, and a proxy answers
-  // the second without tmag.
-  let lost = 0
+  // The page's revocation of it never arrives.
   await page.route(
     (url) => url.pathname === '/again/v2/credentials/revoke',
-    (route) =>
-      ++lost === 1
-        ? route.abort()
-        : lost === 2
-          ? route.fulfill({ status: 404, contentType: 'text/html', body: '<h1>Not Found</h1>' })
-          : route.continue(),
+    (route) => route.abort(),
   )
   await page.goto('/#/add')
   await page.getByRole('checkbox').check()
   await page.getByRole('textbox', { name: 'Name' }).fill('again')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page.getByRole('alert')).toHaveText('That is localhost, which the page already works with.')
-  await expect.poll(() => lost).toBe(1)
-  expect(admitted()).toHaveLength(before.length + 1)
-  // The person forgets the computer it kept, and the page reloads: the
-  // other address works with nothing, and its credential is revoked.
+  await expect(page.getByRole('alert')).toContainText('Revoke the credential just made, ')
+  const made = admitted().filter((id) => !before.includes(id))
+  expect(made).toHaveLength(1)
+  await expect(page.getByRole('alert')).toHaveText(
+    `That is localhost, which the page already works with. Revoke the credential just made, ${made[0]}, among its devices under Computers.`,
+  )
+  // No one holds it: the page kept no token of it.
+  const kept = await page.evaluate(() => localStorage.getItem('tmag.computers') ?? '')
+  expect(kept).not.toContain(made[0])
+  // The person revokes it among the devices of the computer the page kept.
   await page.goto('/')
-  await (await computers(page)).getByRole('button', { name: 'Forget this computer' }).click()
-  await page.getByRole('button', { name: 'Forget', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
-  // What the proxy answered keeps the credential to revoke: the page tries
-  // again, when it shows again or starts, and tmag revokes it.
-  await expect.poll(() => lost).toBeGreaterThanOrEqual(2)
-  await page.reload()
-  await expect.poll(() => admitted()).toEqual(before.filter((id) => id !== c?.id))
-  expect(lost).toBeGreaterThanOrEqual(3)
+  const it = (await computers(page)).first()
+  await it
+    .locator('.device', { hasText: made[0] })
+    .getByRole('button', { name: /^Revoke/ })
+    .click()
+  await it.locator('.confirm').getByRole('button', { name: 'Revoke' }).click()
+  await expect(it.locator('.said')).toContainText('Revoked')
+  expect(admitted()).toEqual(before)
 })
 
 test('works once with a computer it kept twice', async ({ page }) => {

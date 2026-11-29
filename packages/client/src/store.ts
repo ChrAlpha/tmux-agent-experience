@@ -2,13 +2,12 @@
 // screens read: the computers, the route and the way back, one inbox of
 // their sessions and the same sessions by project, and the clock. Each
 // computer keeps what it knows of itself (computer.ts); the page keeps the
-// computers, with their credentials, in this browser's storage, and the
-// credentials it revokes until tmag says they are gone.
+// computers, with their credentials, in this browser's storage.
 
 import { batch, computed, effect, signal } from '@preact/signals'
 import * as api from './api'
 import { Computer, type Hooks, type Saved } from './computer'
-import type { Credential, InfoDoc, RevokedDoc, Session } from './contract'
+import type { InfoDoc, Session } from './contract'
 import { type Where, where } from './places'
 import { type Home, hash, parse, type Route } from './route'
 import { done, sessions } from './view'
@@ -36,81 +35,31 @@ function saved(): Saved[] {
 
 const keep = () => localStorage.setItem(stored, JSON.stringify(computers.value.map((c) => c.saved())))
 
-const revoking = 'tmag.revoking'
-
-/** A credential the page made at an address it found to be another of a computer it works with. */
-interface Revoking {
-  name: string
-  credential: Credential
-}
-
-// toRevoke is the credentials the page keeps to revoke.
-function toRevoke(): Revoking[] {
-  try {
-    const all: unknown = JSON.parse(localStorage.getItem(revoking) ?? '[]')
-    return Array.isArray(all)
-      ? all.filter((r) => typeof r?.name === 'string' && typeof r.credential?.token === 'string')
-      : []
-  } catch {
-    return []
-  }
-}
-
-/** The credentials being revoked now, by id. */
-const settling = new Set<string>()
-
-// revokeAll revokes each credential the page keeps to revoke, one request
-// for each at a time, and keeps no more one that tmag revoked or says it no
-// longer admits or knows; one whose answer was lost, or that tmag did not
-// answer for, as a proxy's error, it revokes again when the page starts or
-// shows again.
-function revokeAll() {
-  for (const r of toRevoke()) {
-    const id = r.credential.id
-    if (settling.has(id)) continue
-    settling.add(id)
-    void api
-      .post<RevokedDoc>(
-        r.name ? `/${r.name}` : '',
-        r.credential.token,
-        'credentials/revoke',
-        { credential: id },
-        (d) => d.revoked === id && Array.isArray(d.paired),
-      )
-      .then(
-        () => true,
-        // Gone only as tmag itself says: no longer admitted, or unknown to it.
-        (e) =>
-          e instanceof api.Failure &&
-          ((e.status === 401 && e.code === 'unauthorized') || (e.status === 404 && e.code === 'not_found')),
-      )
-      .then((gone) => {
-        settling.delete(id)
-        if (gone) localStorage.setItem(revoking, JSON.stringify(toRevoke().filter((x) => x.credential.id !== id)))
-      })
-  }
-}
-
 // twin is another computer the page works with that is this instance.
 const twin = (c: Computer, instance = c.instance) =>
   computers.value.find((x) => x !== c && !!instance && x.instance === instance)
 
-const twice = (c: Computer, same: Computer) =>
-  `That is ${title(same)}, which the page already works with. On it, revoke the credential just made: tmag auth revoke ${c.credential.id}`
+const twice = (c: Computer, same: Computer, manages: boolean) =>
+  manages
+    ? `That is ${title(same)}, which the page already works with. Revoke the credential just made, ${c.credential.id}, among its devices under Computers.`
+    : `That is ${title(same)}, which the page already works with. On it, revoke the credential just made: tmag auth revoke ${c.credential.id}`
 
 // dropTwin forgets a computer that is another address of one the page works
-// with, and says what became of the credential the page made there: where
-// the instance serves its credentials, as info says, the page keeps it to
-// revoke before it forgets the computer, and revokes it; elsewhere the
-// person revokes it.
-function dropTwin(c: Computer, same: Computer, info: InfoDoc | null | undefined): string {
-  const manages = !!info?.operations?.includes('credentials')
-  if (manages)
-    localStorage.setItem(revoking, JSON.stringify([...toRevoke(), { name: c.name, credential: c.credential }]))
+// with, at once, so that the page holds its credential no more, then revokes
+// that credential there, where the instance serves its credentials, as info
+// says, and says what became of it. One it could not revoke admits nobody,
+// since no one holds its token, and shows among the devices of the computer
+// the page kept, where the person revokes it.
+async function dropTwin(c: Computer, same: Computer, info: InfoDoc | null | undefined): Promise<string> {
   forget(c)
-  if (!manages) return twice(c, same)
-  revokeAll()
-  return `That is ${title(same)}, which the page already works with.`
+  const manages = !!info?.operations?.includes('credentials')
+  const revoked =
+    manages &&
+    (await c.revoke(c.credential.id).then(
+      () => true,
+      () => false,
+    ))
+  return revoked ? `That is ${title(same)}, which the page already works with.` : twice(c, same, manages)
 }
 
 const hooks: Hooks = {
@@ -129,14 +78,18 @@ const hooks: Hooks = {
     aliases.set(later.name, kept.name)
     const r = route.value
     const moved = 'at' in r && r.at === later.name ? { ...r, at: kept.name } : undefined
+    let dropped: Promise<string> | undefined
     batch(() => {
       // The route moves with the computer, so that no screen shows the
       // forgotten address in between; what the person wrote is the
       // instance's, at either address.
       if (moved) route.value = moved
-      notice.value = dropTwin(later, kept, c.info.value)
+      dropped = dropTwin(later, kept, c.info.value)
     })
     if (moved) go(moved, { replace: true })
+    void dropped?.then((why) => {
+      notice.value = why
+    })
   },
 }
 
@@ -360,7 +313,7 @@ export async function add(name: string, code: string): Promise<Computer> {
   keep()
   const info = await c.ask(AbortSignal.timeout(5_000))
   const same = info && twin(c, info.instance)
-  if (same) throw new Error(dropTwin(c, same, info))
+  if (same) throw new Error(await dropTwin(c, same, info))
   if (info) c.learn(info)
   void c.connect()
   return c
@@ -381,7 +334,6 @@ function wake() {
   if (document.hidden) return
   now.value = Date.now()
   for (const c of computers.value) c.wake()
-  revokeAll()
 }
 
 // start follows the route, the watches and the clock while the page is open.
@@ -397,5 +349,4 @@ export function start() {
     document.title = `${waiting.value ? `(${waiting.value}) ` : ''}tmag`
   })
   for (const c of computers.value) void c.connect()
-  revokeAll()
 }
