@@ -129,6 +129,11 @@ func read(ctx context.Context, path, format string, n int, max int64, withSteps 
 	if err != nil {
 		return nil, err
 	}
+	if c, ok := r.(*codexTurns); ok {
+		if c.picked, err = codexPick(ctx, f, info.Size(), max, n); err != nil {
+			return nil, err
+		}
+	}
 	// The file is read as it was when this started; a line being written
 	// then comes incomplete, so it does not decode.
 	var turns []Turn

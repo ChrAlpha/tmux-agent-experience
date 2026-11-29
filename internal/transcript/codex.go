@@ -2,11 +2,15 @@ package transcript
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/ChrAlpha/tmux-agent-experience/internal/contextio"
 )
 
 // codexTurns reads Codex's rollout: task_started starts a turn, each prompt
@@ -14,27 +18,43 @@ import (
 // last message. Its steps are its other items: the agent's messages on the
 // way, the commands it ran, the files it changed, and the tools it called.
 // Every line names its turn, and the turns' lines may interleave: a command
-// of a turn that was interrupted can complete while the next one runs. A
-// turn is read whole when its start is: until then it is open.
+// of a turn that was interrupted can complete while the next one runs. So
+// the read first picks the turns it gives, by their starts, and then reads
+// each of those whole, its lines wherever they are, until its start.
 type codexTurns struct {
-	open  map[string]*codexTurn
-	read  int  // the lines read that named a turn
-	steps bool // the read asked for steps
+	picked map[string]bool       // the turns the read gives
+	open   map[string]*codexTurn // those of them read but not to their start yet
+	steps  bool                  // the read asked for steps
 }
 
-// codexTurn is a turn being read: its prompts last first, and its steps,
-// and the last of the lines read that named it.
+// codexTurn is a turn being read: its prompts last first, and its steps.
 type codexTurn struct {
 	turn  Turn
 	steps steps
-	last  int
 }
 
-// maxOpen bounds the turns being read at once. A line of one more puts away
-// the turn whose lines were read longest ago: the turn being read is the
-// one its lines keep naming, and what is put away is at most a few lines a
-// turn left behind among the next one's.
-const maxOpen = 16
+// codexPick picks the turns a read of n gives in the rollout r holds, of
+// size bytes and lines of at most max: the last n whose start it holds.
+func codexPick(ctx context.Context, r io.ReaderAt, size, max int64, n int) (map[string]bool, error) {
+	picked := map[string]bool{}
+	err := contextio.Backward(ctx, r, size, max, func(b []byte, _ int64) bool {
+		if !bytes.Contains(b, []byte(`"task_started"`)) {
+			return false // a line too long to hold, nil, starts no turn either
+		}
+		var e struct {
+			Type    string `json:"type"`
+			Payload struct {
+				Type   string `json:"type"`
+				TurnID string `json:"turn_id"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(b, &e) == nil && e.Type == "event_msg" && e.Payload.Type == "task_started" && e.Payload.TurnID != "" {
+			picked[e.Payload.TurnID] = true
+		}
+		return len(picked) == n
+	})
+	return picked, err
+}
 
 // codexItem is an item a rollout says a turn completed, as far as tmag
 // reads it.
@@ -78,25 +98,17 @@ func (c *codexTurns) line(b []byte) (Turn, bool) {
 		return Turn{}, false
 	}
 	id := e.Payload.TurnID
+	if !c.picked[id] {
+		return Turn{}, false
+	}
 	t, ok := c.open[id]
 	if !ok {
-		if len(c.open) == maxOpen {
-			oldest := ""
-			for o, ot := range c.open {
-				if oldest == "" || ot.last < c.open[oldest].last {
-					oldest = o
-				}
-			}
-			delete(c.open, oldest)
-		}
 		if c.open == nil {
 			c.open = map[string]*codexTurn{}
 		}
 		t = &codexTurn{turn: Turn{ID: id}, steps: steps{on: c.steps}}
 		c.open[id] = t
 	}
-	c.read++
-	t.last = c.read
 	switch e.Payload.Type {
 	case "task_complete":
 		if e.Payload.LastAgentMessage != nil {
