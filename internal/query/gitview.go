@@ -175,19 +175,33 @@ func (g *gitView) point(commit string) error {
 }
 
 // statusAt is git status of paths with commit for the view's HEAD, every
-// record of it, or an error when git said more than tmag reads.
+// record of it, as many paths at a time as fit a command line, or an error
+// when git said more than tmag reads.
 func (g *gitView) statusAt(ctx context.Context, commit string, paths []string) ([]Changed, error) {
 	if err := g.point(commit); err != nil {
 		return nil, err
 	}
-	out, cut, err := g.run(ctx, g.index, nil, append([]string{"status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty", "--"}, paths...)...)
-	if err == nil && cut {
-		err = fmt.Errorf("git status printed more than %d bytes", maxGitOutput)
+	var files []Changed
+	var err error
+	for len(paths) > 0 && err == nil {
+		n, size := 0, 0
+		for n < len(paths) && (n == 0 || size+len(paths[n]) < 64<<10) {
+			size += len(paths[n]) + 1
+			n++
+		}
+		var out string
+		var cut bool
+		out, cut, err = g.run(ctx, g.index, nil, append([]string{"status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=dirty", "--"}, paths[:n]...)...)
+		if err == nil && cut {
+			err = fmt.Errorf("git status printed more than %d bytes", maxGitOutput)
+		}
+		got, _ := statusRecords(out, false, -1)
+		files = append(files, got...)
+		paths = paths[n:]
 	}
 	if err = errors.Join(err, g.point(g.base)); err != nil {
 		return nil, err
 	}
-	files, _ := statusRecords(out, false, -1)
 	return files, nil
 }
 

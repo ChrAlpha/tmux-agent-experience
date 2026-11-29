@@ -18,7 +18,8 @@ import (
 // file, "  " for one HEAD holds as the work tree does, which only a base
 // lists), how it differs from the base (A added, M modified, D deleted, T
 // of another type, "" for no difference left; for a file tmag does not
-// compare, M unless the base lacks it or git deleted it), and the lines
+// compare, D when git deleted it, which the base held, "" when the base
+// did not, A when only the base lacks it, M otherwise), and the lines
 // added and removed between HEAD, or the base, and what the work tree
 // holds, when tmag counted them: not for a binary file, a submodule, a file
 // larger than maxFile or past maxRead in all, and not for a file whose
@@ -226,10 +227,12 @@ func (g *gitView) count(ctx context.Context, files []Changed) error {
 		case !g.compared:
 		case s.compared:
 			f.Since = kinds[f.Path]
-		case s.head.mode == "":
-			f.Since = "A"
+		case f.Status != "??" && strings.ContainsRune(f.Status, 'D') && s.head.mode == "":
+			// added, then deleted: neither the base nor the work tree holds it
 		case f.Status != "??" && strings.ContainsRune(f.Status, 'D'):
 			f.Since = "D"
+		case s.head.mode == "":
+			f.Since = "A"
 		default:
 			f.Since = "M"
 		}

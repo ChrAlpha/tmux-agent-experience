@@ -607,15 +607,43 @@ func TestABaseThatIsHEAD(t *testing.T) {
 			t.Errorf("since HEAD lacks %s: %v", want, got)
 		}
 	}
+	// A filtered file staged, then deleted, is neither the base's nor the
+	// work tree's.
+	writeIn(t, dir, "gone.dat", "staged, then deleted\n")
+	git(t, dir, "add", "gone.dat")
+	if err := os.Remove(filepath.Join(dir, "gone.dat")); err != nil {
+		t.Fatal(err)
+	}
 	main := "main"
 	c, err = changesIn(ctx, dir, &main)
 	if err != nil {
 		t.Fatal(err)
 	}
+	seen := 0
 	for _, f := range c.Files {
-		if f.Path == "big.dat" && (f.Since != "A" || f.Status != "  " || !f.Filtered) {
+		switch {
+		case f.Path == "big.dat" && (f.Since != "A" || f.Status != "  " || !f.Filtered):
 			t.Errorf("a filtered file added since main: %+v", f)
+		case f.Path == "gone.dat" && (f.Since != "" || f.Status != "AD"):
+			t.Errorf("a filtered file staged, then deleted: %+v", f)
+		case f.Path == "big.dat" || f.Path == "gone.dat":
+			seen++
 		}
+	}
+	if seen != 2 {
+		t.Errorf("since main: %+v", c.Files)
+	}
+
+	// The status of many long paths is read as many at a time as fit a
+	// command line.
+	long := strings.Repeat("d", 200) + "/" + strings.Repeat("e", 100)
+	for i := range 400 {
+		writeIn(t, dir, fmt.Sprintf("%s%03d", long, i), "x\n")
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "many")
+	if c, err = changesIn(ctx, dir, &main); err != nil || len(c.Files) < 400 {
+		t.Fatalf("since main, with many long paths: %d files, %v", len(c.Files), err)
 	}
 }
 
