@@ -20,13 +20,15 @@ checks are browser/deployment restrictions, not proof of the owner.
 
 Every data request carries `Authorization: Bearer <token>`. All credentials
 represent the owner, with the same authority and all the common operation gates.
-Local `tmag auth` management issues invitations or revokes credentials;
-proven agent tools are refused credential mutations and retain agent authority.
+Local `tmag auth` management issues invitations or revokes credentials, and so
+does a credential through `/v2/credentials`; proven agent tools are refused
+credential mutations and retain agent authority.
 Bearer tokens and pairing codes are secrets; clients protect them in transit
 and storage. Tokens are delivered only at issuance and are never put in URLs.
 
 - Missing, expired or revoked credential: 401 with a Bearer challenge.
 - Disallowed host or origin: 403 `forbidden`, whose message says which.
+- A credential to revoke that the store does not hold: 404 `not_found`.
 - Unreadable authorization store: 503, distinct from invalid credentials.
 - Body errors: 400; a non-JSON content type: 415.
 - Control refusal: 409, with the original `tmag/v2` refusal code.
@@ -49,7 +51,10 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 | GET /v2/read | target and one of last=1, lines=1..2000 or turns=1..20 | `read --json`; with lines, `ansi` and `cursor` show the screen and `screen` names it for keys |
 | GET /v2/watch | optional since cursor, otherwise Last-Event-ID | event stream |
 | POST /v2/act | JSON action | send, interrupt, answer, start or keys result |
-| POST /v2/pair | JSON `{code}`; no bearer needed | `{schema,credential:{id,label,created,expires?,token}}` |
+| POST /v2/pair | JSON `{code}`; no bearer needed | `{schema,credential:{id,label,created,expires?,paired_by?,token}}` |
+| GET /v2/credentials | none | `{schema,instance,credentials:[{id,label,created,expires?,paired_by?}]}`, as `auth list --json` lists them |
+| POST /v2/credentials/pair | JSON `{label}` | `{schema,pairing:{code,expires}}`: an invitation, as `auth pair LABEL` makes, on behalf of the request's credential |
+| POST /v2/credentials/revoke | JSON `{credential}` | `{schema,revoked,paired}`: the credential revoked, the request's own included, and the ids of those revoked with it |
 
 A successful action returns its `tmag/v2` CLI document, whose `schema` names the
 contract and whose `seq` is the sequence number at which tmag logged the action.
@@ -84,9 +89,17 @@ cannot retain revoked or expired authority. Targets after the CLI's `--` remain 
 
 A local `tmag auth pair LABEL` invitation expires after ten minutes and can be
 redeemed once. Its optional `--ttl` controls the issued credential's lifetime.
-Invalid, consumed or expired invitations return 403 `pairing`. Issuance returns
+There is one invitation at a time: a new one replaces it. One that
+`/v2/credentials/pair` makes pairs the device that redeems it by the request's
+credential, as `paired_by` names it; its credential lives until revoked.
+Revoking a credential revokes those it paired, and those they paired, and its
+open invitation, so a device whose token was taken keeps none of what that
+token paired. Invalid, consumed or expired invitations, and those whose
+credential is no longer admitted, return 403 `pairing`. Issuance returns
 the secret exactly once; listing returns only metadata. CLI issuance/listing
-use the `tmag/v2` CLI envelope; the HTTP pairing envelope is HTTP v2.
+use the `tmag/v2` CLI envelope; the HTTP credential envelopes are HTTP v2.
+The store checks, under its lock, that a credential that pairs or revokes is
+still admitted.
 
 ## Streaming and cancellation
 

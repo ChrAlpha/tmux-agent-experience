@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,7 +43,7 @@ func TestCredentialsPersistAndRevokeIndependently(t *testing.T) {
 	if err != nil || instance == "" || len(list) != 2 {
 		t.Fatal("missing instance or credentials")
 	}
-	if err = store.Revoke(ctx, a.ID, false); err != nil {
+	if _, err = store.Revoke(ctx, a.ID, false, Grant{}); err != nil {
 		t.Fatal(err)
 	}
 	if reopened.Active(ctx, g) {
@@ -64,7 +65,7 @@ func TestCredentialsPersistAndRevokeIndependently(t *testing.T) {
 func TestPairingIsSingleUseAcrossProcesses(t *testing.T) {
 	ctx := context.Background()
 	s := Store{Dir: t.TempDir()}
-	p, err := s.Pair(ctx, "phone", time.Hour)
+	p, err := s.Pair(ctx, "phone", time.Hour, Grant{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,11 +107,11 @@ func TestExpiryAndRevokeAll(t *testing.T) {
 	if _, err = s.Authenticate(ctx, c.Token); !errors.Is(err, ErrUnauthorized) {
 		t.Fatal("expired credential admitted")
 	}
-	p, err := s.Pair(ctx, "pending", 0)
+	p, err := s.Pair(ctx, "pending", 0, Grant{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Revoke(ctx, "", true); err != nil {
+	if _, err = s.Revoke(ctx, "", true, Grant{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.Redeem(ctx, p.Code); !errors.Is(err, ErrUnauthorized) {
@@ -129,5 +130,80 @@ func TestAuthorizationDirectoryIsIndependentOfRealm(t *testing.T) {
 	t.Setenv("TMAG_AUTH_DIR", override)
 	if DefaultDir() != override {
 		t.Fatal("explicit instance directory ignored")
+	}
+}
+
+// A credential pairs a device on its own account: revoking it revokes what
+// it paired, and what that paired, and its open invitation, and a
+// credential revoked or expired pairs and revokes nothing more.
+func TestRevokingRevokesWhatItPaired(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	grant := func(c Issued) Grant {
+		t.Helper()
+		g, err := s.Authenticate(ctx, c.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	pair := func(label string, by Grant) Issued {
+		t.Helper()
+		p, err := s.Pair(ctx, label, 0, by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := s.Redeem(ctx, p.Code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	desk, err := s.Issue(ctx, "desk", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone := pair("phone", grant(desk))
+	tablet := pair("tablet", grant(phone))
+	laptop := pair("laptop", Grant{})
+	if phone.PairedBy != desk.ID || tablet.PairedBy != phone.ID || laptop.PairedBy != "" {
+		t.Fatalf("paired by %q, %q, %q", phone.PairedBy, tablet.PairedBy, laptop.PairedBy)
+	}
+	open, err := s.Pair(ctx, "watch", 0, grant(tablet))
+	if err != nil {
+		t.Fatal(err)
+	}
+	paired, err := s.Revoke(ctx, desk.ID, false, Grant{})
+	if err != nil || !slices.Equal(paired, []string{phone.ID, tablet.ID}) {
+		t.Fatalf("revoked with desk: %v, %v", paired, err)
+	}
+	_, list, _ := s.List(ctx)
+	if len(list) != 1 || list[0].ID != laptop.ID {
+		t.Fatalf("left %+v", list)
+	}
+	if _, err := s.Redeem(ctx, open.Code); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("an invitation of a revoked credential redeemed: %v", err)
+	}
+	if _, err := s.Pair(ctx, "again", 0, Grant{id: phone.ID}); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("a revoked credential paired: %v", err)
+	}
+	if _, err := s.Revoke(ctx, laptop.ID, false, Grant{id: phone.ID}); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("a revoked credential revoked: %v", err)
+	}
+	if _, err := s.Revoke(ctx, "0123456789abcdef", false, Grant{}); !errors.Is(err, ErrNoCredential) {
+		t.Fatalf("revoked no credential: %v", err)
+	}
+
+	brief, err := s.Issue(ctx, "brief", 50*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Pair(ctx, "later", 0, grant(brief))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(60 * time.Millisecond)
+	if _, err := s.Redeem(ctx, p.Code); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("an invitation of an expired credential redeemed: %v", err)
 	}
 }

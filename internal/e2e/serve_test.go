@@ -203,13 +203,38 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 		t.Fatalf("no Keys event on the credential: %+v", h.events(sidA))
 	}
 
-	// A separate CLI process revokes admission. Existing gates still refused
-	// the stale request above; authority does not bypass session state checks.
-	if r := h.tmag("", "auth", "revoke", issued.ID); r.code != 0 {
-		t.Fatalf("revoke: %d", r.code)
+	// The client pairs another device on its own account.
+	code, body := call(http.MethodPost, "/v2/credentials/pair", `{"label":"tablet"}`)
+	var invited struct{ Pairing auth.Invitation }
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &invited) != nil {
+		t.Fatalf("pair a device: %d %s", code, body)
+	}
+	res, err = client.Post(base+"/v2/pair", "application/json", strings.NewReader(`{"code":"`+invited.Pairing.Code+`"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tablet struct{ Credential auth.Issued }
+	err = json.NewDecoder(res.Body).Decode(&tablet)
+	res.Body.Close()
+	if err != nil || tablet.Credential.PairedBy != issued.ID {
+		t.Fatalf("redeem: %+v, %v", tablet, err)
+	}
+	if r := h.tmag("", "auth", "list"); r.code != 0 || !strings.Contains(r.out, "\tpaired by "+issued.ID+"\n") {
+		t.Fatalf("auth list: %d %s", r.code, r.out)
+	}
+
+	// A separate CLI process revokes admission, with what the credential
+	// paired. Existing gates still refused the stale request above;
+	// authority does not bypass session state checks.
+	if r := h.tmag("", "auth", "revoke", issued.ID); r.code != 0 || !strings.Contains(r.out, "Also revoked what it paired: "+tablet.Credential.ID) {
+		t.Fatalf("revoke: %d %s", r.code, r.out)
 	}
 	if code, _ := call(http.MethodGet, "/v2/list", ""); code != http.StatusUnauthorized {
 		t.Fatalf("revoked client: %d", code)
+	}
+	token = tablet.Credential.Token
+	if code, _ := call(http.MethodGet, "/v2/list", ""); code != http.StatusUnauthorized {
+		t.Fatalf("the device it paired: %d", code)
 	}
 	// Closing the window stops it, and the page's address goes with it.
 	h.tmux("kill-window", "-t", window)

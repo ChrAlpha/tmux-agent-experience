@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/auth"
@@ -57,7 +58,7 @@ func (a *app) cmdAuth(args []string) int {
 				fmt.Fprintf(a.stderr, "Issued %s (%s). Save the token now; only its digest is stored.\n", c.ID, c.Label)
 			}
 		} else {
-			p, err := store.Pair(ctx, pos[0], *ttl)
+			p, err := store.Pair(ctx, pos[0], *ttl, auth.Grant{})
 			if err != nil {
 				return a.fail("auth", err)
 			}
@@ -84,7 +85,11 @@ func (a *app) cmdAuth(args []string) int {
 				if c.Expires != nil {
 					expiry = c.Expires.Format(time.RFC3339)
 				}
-				fmt.Fprintf(a.stdout, "%s\t%q\t%s\n", c.ID, c.Label, expiry)
+				paired := ""
+				if c.PairedBy != "" {
+					paired = "\tpaired by " + c.PairedBy
+				}
+				fmt.Fprintf(a.stdout, "%s\t%q\t%s%s\n", c.ID, c.Label, expiry, paired)
 			}
 		}
 	case "revoke":
@@ -95,13 +100,17 @@ func (a *app) cmdAuth(args []string) int {
 		if len(pos) == 1 {
 			id = pos[0]
 		}
-		if err := store.Revoke(ctx, id, *all); err != nil {
+		paired, err := store.Revoke(ctx, id, *all, auth.Grant{})
+		if err != nil {
 			return a.fail("auth", err)
 		}
 		if a.json {
-			a.emit(map[string]any{"revoked": id, "all": *all})
+			a.emit(map[string]any{"revoked": id, "all": *all, "paired": paired})
 		} else {
 			fmt.Fprintln(a.stdout, "Authorization revoked.")
+			if len(paired) > 0 {
+				fmt.Fprintf(a.stdout, "Also revoked what it paired: %s\n", strings.Join(paired, ", "))
+			}
 		}
 	default:
 		return a.usageError("auth", errors.New("expected issue, pair, list or revoke"))

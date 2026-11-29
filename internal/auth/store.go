@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +23,9 @@ import (
 )
 
 var ErrUnauthorized = errors.New("credential is invalid, expired or revoked")
+
+// ErrLabel reports a label a credential cannot have.
+var ErrLabel = errors.New("a credential needs a label of 1 to 128 characters")
 
 // DefaultDir persists across boots. Deployments sharing a home can select
 // separate authorization stores with TMAG_AUTH_DIR, independently of state.
@@ -38,6 +42,10 @@ type Credential struct {
 	Label   string     `json:"label"`
 	Created time.Time  `json:"created"`
 	Expires *time.Time `json:"expires,omitempty"`
+	// PairedBy is the credential whose invitation this one redeemed; ""
+	// when the person issued or paired it from the terminal. Revoking that
+	// credential revokes this one.
+	PairedBy string `json:"paired_by,omitempty"`
 }
 type record struct {
 	Credential
@@ -48,6 +56,7 @@ type invitation struct {
 	Label   string        `json:"label"`
 	Expires time.Time     `json:"expires"`
 	TTL     time.Duration `json:"ttl"`
+	By      string        `json:"by,omitempty"` // the credential that made it, "" from the terminal
 }
 type database struct {
 	Version     int         `json:"version"`
@@ -127,18 +136,23 @@ func (s Store) with(ctx context.Context, write bool, fn func(*database) error) e
 }
 
 func valid(r record, now time.Time) bool { return r.Expires == nil || now.Before(*r.Expires) }
+
+// admitted reports whether d holds the credential id names, unexpired.
+func (d *database) admitted(id string) bool {
+	return slices.ContainsFunc(d.Credentials, func(r record) bool { return r.ID == id && valid(r, time.Now()) })
+}
 func labelOK(label string, ttl time.Duration) error {
 	if strings.TrimSpace(label) == "" || len(label) > 128 || strings.ContainsAny(label, "\r\n\x00") {
-		return errors.New("a credential needs a label of 1 to 128 characters")
+		return ErrLabel
 	}
 	if ttl < 0 {
 		return errors.New("credential lifetime must be positive")
 	}
 	return nil
 }
-func issue(d *database, label string, ttl time.Duration) Issued {
+func issue(d *database, label string, ttl time.Duration, by string) Issued {
 	now := time.Now().UTC()
-	c := Credential{ID: random(8), Label: label, Created: now}
+	c := Credential{ID: random(8), Label: label, Created: now, PairedBy: by}
 	if ttl > 0 {
 		t := now.Add(ttl)
 		c.Expires = &t
@@ -152,7 +166,7 @@ func (s Store) Issue(ctx context.Context, label string, ttl time.Duration) (Issu
 	if err := labelOK(label, ttl); err != nil {
 		return out, err
 	}
-	err := s.with(ctx, true, func(d *database) error { out = issue(d, label, ttl); return nil })
+	err := s.with(ctx, true, func(d *database) error { out = issue(d, label, ttl, ""); return nil })
 	return out, err
 }
 func (s Store) List(ctx context.Context) (string, []Credential, error) {
@@ -199,23 +213,53 @@ func (s Store) Validate(ctx context.Context, g Grant) error {
 	})
 }
 func (s Store) Active(ctx context.Context, g Grant) bool { return s.Validate(ctx, g) == nil }
-func (s Store) Revoke(ctx context.Context, id string, all bool) error {
-	return s.with(ctx, true, func(d *database) error {
+
+// ErrNoCredential reports a credential the store does not hold.
+var ErrNoCredential = errors.New("no such credential")
+
+// Revoke revokes the credential id names, or all with all, and returns the
+// others it revoked with it: those it paired, and those they paired. An
+// invitation one of them made goes too. A device whose token was taken so
+// keeps no credential that token paired once it is revoked. The person
+// revokes from the terminal with the zero Grant; a credential does only
+// while it is still admitted.
+func (s Store) Revoke(ctx context.Context, id string, all bool, by Grant) ([]string, error) {
+	var paired []string
+	err := s.with(ctx, true, func(d *database) error {
+		if by.id != "" && !d.admitted(by.id) {
+			return ErrUnauthorized
+		}
 		if all {
 			d.Credentials = []record{}
 			d.Pair = nil
 			return nil
 		}
-		for i, r := range d.Credentials {
-			if r.ID == id {
-				d.Credentials = append(d.Credentials[:i], d.Credentials[i+1:]...)
-				return nil
+		if !slices.ContainsFunc(d.Credentials, func(r record) bool { return r.ID == id }) {
+			return ErrNoCredential
+		}
+		gone := map[string]bool{id: true}
+		for grew := true; grew; {
+			grew = false
+			for _, r := range d.Credentials {
+				if !gone[r.ID] && gone[r.PairedBy] {
+					gone[r.ID], grew = true, true
+					paired = append(paired, r.ID)
+				}
 			}
 		}
-		return errors.New("no such credential")
+		d.Credentials = slices.DeleteFunc(d.Credentials, func(r record) bool { return gone[r.ID] })
+		if d.Pair != nil && gone[d.Pair.By] {
+			d.Pair = nil
+		}
+		return nil
 	})
+	return paired, err
 }
-func (s Store) Pair(ctx context.Context, label string, ttl time.Duration) (Invitation, error) {
+
+// Pair makes the one invitation to pair a device, replacing any before it:
+// the person's from the terminal, with the zero Grant, or one a credential
+// still admitted makes, which then pairs what redeems it.
+func (s Store) Pair(ctx context.Context, label string, ttl time.Duration, by Grant) (Invitation, error) {
 	var out Invitation
 	if err := labelOK(label, ttl); err != nil {
 		return out, err
@@ -224,7 +268,10 @@ func (s Store) Pair(ctx context.Context, label string, ttl time.Duration) (Invit
 	_, _ = rand.Read(b)
 	out = Invitation{Code: base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b), Expires: time.Now().UTC().Add(10 * time.Minute)}
 	err := s.with(ctx, true, func(d *database) error {
-		d.Pair = &invitation{Digest: digest(out.Code), Label: label, Expires: out.Expires, TTL: ttl}
+		if by.id != "" && !d.admitted(by.id) {
+			return ErrUnauthorized
+		}
+		d.Pair = &invitation{Digest: digest(out.Code), Label: label, Expires: out.Expires, TTL: ttl, By: by.id}
 		return nil
 	})
 	return out, err
@@ -234,10 +281,10 @@ func (s Store) Redeem(ctx context.Context, code string) (Issued, error) {
 	code = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(code))
 	err := s.with(ctx, true, func(d *database) error {
 		p := d.Pair
-		if p == nil || !time.Now().Before(p.Expires) || !equal(p.Digest, digest(code)) {
+		if p == nil || !time.Now().Before(p.Expires) || !equal(p.Digest, digest(code)) || (p.By != "" && !d.admitted(p.By)) {
 			return ErrUnauthorized
 		}
-		out = issue(d, p.Label, p.TTL)
+		out = issue(d, p.Label, p.TTL, p.By)
 		d.Pair = nil
 		return nil
 	})

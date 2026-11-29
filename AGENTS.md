@@ -128,7 +128,8 @@ promise is documented in the package, and changes with it.
   and owner authority keeps every gate.
 - **Authorization survives realms.** `TMAG_AUTH_DIR` (default
   `$XDG_STATE_HOME/tmag/auth`) keeps credentials as digests and metadata;
-  each is revocable, and invitations expire and redeem once.
+  each is revocable, with those it paired, and invitations expire and
+  redeem once.
 - **Nothing edits user configuration.** Install and uninstall go through each
   host's own mechanism (`claude plugin`, `codex plugin`, `pi install`,
   `omp plugin`, TPM).
