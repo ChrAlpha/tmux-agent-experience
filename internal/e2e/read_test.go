@@ -13,7 +13,7 @@ import (
 // read --turns gives a session's turns from the agent's own transcript in
 // any state, oldest first: each prompt and the reply read --last gives.
 func TestReadTurns(t *testing.T) {
-	for _, agent := range []string{"claude", "codex", "pi"} {
+	for _, agent := range []string{"claude", "codex", "pi", "omp"} {
 		t.Run(agent, func(t *testing.T) {
 			h := start(t)
 			pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1", "FAKE_TURN_MS": "300"}, filepath.Join(bin, agent))
@@ -64,7 +64,7 @@ func TestReadTurns(t *testing.T) {
 			switch agent {
 			case "codex":
 				tool = ""
-			case "pi":
+			case "pi", "omp":
 				tool = "bash"
 			}
 			if got, want := doc.Turns[1].Steps, []transcript.Step{{Kind: transcript.StepCommand, Tool: tool, Subject: "tmag read nobody --last", Failed: true}}; doc.Turns[0].Steps != nil || !reflect.DeepEqual(got, want) {

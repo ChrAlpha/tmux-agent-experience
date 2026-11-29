@@ -481,15 +481,16 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "usage", "target is required")
 		return
 	}
-	last, lines, turns, steps := q.Get("last"), q.Get("lines"), q.Get("turns"), q.Get("steps")
+	// steps is present, even empty, or absent.
+	last, lines, turns, steps := q.Get("last"), q.Get("lines"), q.Get("turns"), q.Has("steps")
 	switch {
-	case last == "1" && lines == "" && turns == "" && steps == "":
+	case last == "1" && lines == "" && turns == "" && !steps:
 		args = append(args, "--last")
-	case last == "" && turns == "" && steps == "" && count(lines, 2000) > 0:
+	case last == "" && turns == "" && !steps && count(lines, 2000) > 0:
 		args = append(args, "--lines", strconv.Itoa(count(lines, 2000)))
-	case last == "" && lines == "" && count(turns, transcript.MaxTurns) > 0 && (steps == "" || steps == "1"):
+	case last == "" && lines == "" && count(turns, transcript.MaxTurns) > 0 && (!steps || q.Get("steps") == "1"):
 		args = append(args, "--turns", strconv.Itoa(count(turns, transcript.MaxTurns)))
-		if steps == "1" {
+		if steps {
 			args = append(args, "--steps")
 		}
 	default:

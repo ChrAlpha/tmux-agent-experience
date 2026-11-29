@@ -36,10 +36,12 @@ const (
 	StepTool    = "tool"
 )
 
-// Bounds of a turn's steps: the last maxSteps of them, a subject cut to one
-// line of maxSubject bytes, a message to maxStepText.
+// Bounds of a turn's steps: the last maxSteps of them, a tool's name cut to
+// maxTool bytes, a subject to one line of maxSubject, a message to
+// maxStepText.
 const (
 	maxSteps    = 50
+	maxTool     = 128
 	maxSubject  = 256
 	maxStepText = 4 << 10
 )
@@ -78,7 +80,7 @@ func message(text string) Step {
 
 // call is a step of a call of the named tool with these arguments.
 func call(tool string, args json.RawMessage) Step {
-	return Step{Kind: kindOf(tool), Tool: tool, Subject: subject(args)}
+	return Step{Kind: kindOf(tool), Tool: cutTo(tool, maxTool), Subject: subject(args)}
 }
 
 // kindOf is the kind of step a call of the named tool is, in the names
@@ -114,15 +116,23 @@ func subject(args json.RawMessage) string {
 }
 
 // line is the first line of s that holds anything, within maxSubject bytes,
-// with "…" when s holds more.
+// with "…" when s holds more. Any character that ends a line ends it.
 func line(s string) string {
 	s = strings.TrimSpace(s)
-	first, rest, _ := strings.Cut(s, "\n")
-	first = strings.TrimSpace(first)
-	if rest != "" {
-		first += " …"
+	if i := strings.IndexFunc(s, breaks); i >= 0 {
+		s = strings.TrimSpace(s[:i]) + " …"
 	}
-	return cutTo(first, maxSubject)
+	return cutTo(s, maxSubject)
+}
+
+// breaks reports whether r ends a line: a line feed, a carriage return, a
+// vertical tab, a form feed, a next line, or a line or paragraph separator.
+func breaks(r rune) bool {
+	switch r {
+	case '\n', '\r', '\v', '\f', '\u0085', '\u2028', '\u2029':
+		return true
+	}
+	return false
 }
 
 // cutTo ends s within most bytes, at a character's boundary.

@@ -114,7 +114,7 @@ func read(ctx context.Context, path, format string, n int, max int64, withSteps 
 	case ClaudeJSONL:
 		r = &claudeTurns{steps: steps{on: withSteps}}
 	case CodexRollout:
-		r = &codexTurns{steps: steps{on: withSteps}}
+		r = &codexTurns{steps: withSteps}
 	case PiJSONL:
 		r = &piTurns{steps: steps{on: withSteps}}
 	default:

@@ -74,7 +74,9 @@ type claudeTurns struct {
 	reply    claudeReply
 	prompts  []Prompt
 	answered bool
-	since    []claudeStep // last first
+	since    []claudeStep // last first: the texts the reply took, and at most maxSteps others
+	held     int          // the others
+	over     int          // the steps read since that since cannot hold
 }
 
 // claudeStep is a step read since the last user entry; a text the reply
@@ -83,6 +85,20 @@ type claudeTurns struct {
 type claudeStep struct {
 	Step
 	reply bool
+}
+
+// pending keeps a step read since the last user entry: one beyond what a
+// turn keeps is counted only.
+func (c *claudeTurns) pending(s claudeStep) {
+	switch {
+	case s.reply:
+		c.since = append(c.since, s)
+	case c.held < maxSteps:
+		c.since = append(c.since, s)
+		c.held++
+	default:
+		c.over++
+	}
 }
 
 func (c *claudeTurns) line(b []byte) (Turn, bool) {
@@ -131,10 +147,11 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 			c.steps.add(s.Step)
 		}
 	}
+	c.steps.earlier += c.over
 	if c.steps.on {
 		c.results(e)
 	}
-	c.reply, c.prompts, c.answered, c.since = claudeReply{}, nil, false, nil
+	c.reply, c.prompts, c.answered, c.since, c.held, c.over = claudeReply{}, nil, false, nil, 0, 0
 	return done, ended
 }
 
@@ -144,12 +161,13 @@ func (c *claudeTurns) assistant(blocks []claudeBlock, reply bool) {
 	for _, b := range slices.Backward(blocks) {
 		switch {
 		case b.Type == "text" && b.Text != "":
-			c.since = append(c.since, claudeStep{message(b.Text), reply})
+			c.pending(claudeStep{message(b.Text), reply})
 		case b.Type == "tool_use":
 			s := call(b.Name, b.Input)
 			failed, done := c.failed[b.ID]
+			delete(c.failed, b.ID)
 			s.Failed, s.Open = failed, !done
-			c.since = append(c.since, claudeStep{Step: s})
+			c.pending(claudeStep{Step: s})
 		}
 	}
 }

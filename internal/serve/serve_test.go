@@ -140,7 +140,7 @@ func TestReadTakesOneOfLastLinesOrTurns(t *testing.T) {
 		}
 	}
 	for _, query := range []string{"", "last=1&turns=2", "lines=5&turns=2", "turns=0", "turns=21", "turns=x", "lines=2001",
-		"steps=1", "last=1&steps=1", "lines=5&steps=1", "turns=2&steps=yes"} {
+		"steps=1", "last=1&steps=1", "lines=5&steps=1", "turns=2&steps=yes", "turns=2&steps=", "last=1&steps=", "lines=5&steps"} {
 		got = nil
 		if r := call(s, "GET", "/v2/read?target=a&"+query, "", c.Token, "", ""); r.Code != 400 || got != nil {
 			t.Errorf("%q: %d, ran %q", query, r.Code, got)

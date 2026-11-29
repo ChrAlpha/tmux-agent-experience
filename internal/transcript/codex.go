@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -12,10 +13,23 @@ import (
 // is a UserMessage item of it, and task_complete ends it with the agent's
 // last message. Its steps are its other items: the agent's messages on the
 // way, the commands it ran, the files it changed, and the tools it called.
+// Every line names its turn, and the turns' lines may interleave: a command
+// of a turn that was interrupted can complete while the next one runs. A
+// turn is read whole when its start is: until then it is open.
 type codexTurns struct {
-	turn  Turn // the turn being read, its prompts last first
+	open  map[string]*codexTurn
+	steps bool // the read asked for steps
+}
+
+// codexTurn is a turn being read: its prompts last first, and its steps.
+type codexTurn struct {
+	turn  Turn
 	steps steps
 }
+
+// maxOpen bounds the turns being read at once; a line of one more is left
+// out.
+const maxOpen = 16
 
 // codexItem is an item a rollout says a turn completed, as far as tmag
 // reads it.
@@ -39,7 +53,7 @@ type codexItem struct {
 
 func (c *codexTurns) line(b []byte) (Turn, bool) {
 	items := []byte(`"UserMessage"`)
-	if c.steps.on {
+	if c.steps {
 		items = []byte(`"item_completed"`)
 	}
 	if !bytes.Contains(b, []byte(`"task_started"`)) && !bytes.Contains(b, []byte(`"task_complete"`)) &&
@@ -59,52 +73,60 @@ func (c *codexTurns) line(b []byte) (Turn, bool) {
 		return Turn{}, false
 	}
 	id := e.Payload.TurnID
-	if c.turn.ID != id {
-		c.turn = Turn{ID: id} // a turn whose start the transcript did not hold is left out
-		c.steps = steps{on: c.steps.on}
+	t, ok := c.open[id]
+	switch {
+	case ok:
+	case len(c.open) == maxOpen:
+		return Turn{}, false
+	default:
+		if c.open == nil {
+			c.open = map[string]*codexTurn{}
+		}
+		t = &codexTurn{turn: Turn{ID: id}, steps: steps{on: c.steps}}
+		c.open[id] = t
 	}
 	switch e.Payload.Type {
 	case "task_complete":
 		if e.Payload.LastAgentMessage != nil {
-			c.turn.Reply = *e.Payload.LastAgentMessage
+			t.turn.Reply = *e.Payload.LastAgentMessage
 		}
 	case "item_completed":
 		if e.Payload.Item.Type == "UserMessage" {
-			c.turn.Prompts = append(c.turn.Prompts, Prompt{Text: words(e.Payload.Item.Content)})
-		} else if s, ok := c.step(e.Payload.Item); ok {
-			c.steps.add(s)
+			t.turn.Prompts = append(t.turn.Prompts, Prompt{Text: words(e.Payload.Item.Content)})
+		} else if s, ok := t.step(e.Payload.Item); ok {
+			t.steps.add(s)
 		}
 	case "task_started":
-		t := c.turn
-		t.Prompts = reversed(t.Prompts)
-		c.steps.into(&t)
-		c.turn = Turn{}
-		return t, true
+		delete(c.open, id)
+		done := t.turn
+		done.Prompts = reversed(done.Prompts)
+		t.steps.into(&done)
+		return done, true
 	}
 	return Turn{}, false
 }
 
 // step is the step an item is, if it is one: the turn's final message is its
 // reply, and reasoning, compaction and the like are none.
-func (c *codexTurns) step(it codexItem) (Step, bool) {
+func (t *codexTurn) step(it codexItem) (Step, bool) {
 	failed := it.Status == "failed" || it.Status == "declined"
 	switch it.Type {
 	case "AgentMessage":
 		text := codexText(it.Content)
-		if it.Phase == "final_answer" || (it.Phase == "" && text == c.turn.Reply) || text == "" {
+		if it.Phase == "final_answer" || (it.Phase == "" && text == t.turn.Reply) || text == "" {
 			return Step{}, false
 		}
 		return message(text), true
 	case "CommandExecution":
 		return Step{Kind: StepCommand, Subject: codexCommand(it.Command), Failed: failed || (it.ExitCode != nil && *it.ExitCode != 0)}, true
 	case "FileChange":
-		return Step{Kind: StepEdit, Subject: line(strings.Join(slices.Sorted(maps.Keys(it.Changes)), ", ")), Failed: failed}, true
+		return Step{Kind: StepEdit, Subject: codexFiles(it.Changes), Failed: failed}, true
 	case "McpToolCall":
 		var result struct {
 			IsError bool `json:"isError"`
 		}
 		_ = json.Unmarshal(it.Result, &result)
-		return Step{Kind: StepTool, Tool: it.Server + "." + it.Tool, Subject: subject(it.Arguments), Failed: failed || result.IsError}, true
+		return Step{Kind: StepTool, Tool: cutTo(it.Server+"."+it.Tool, maxTool), Subject: subject(it.Arguments), Failed: failed || result.IsError}, true
 	case "WebSearch":
 		return Step{Kind: StepTool, Tool: "web_search", Subject: line(it.Query), Failed: failed}, true
 	case "ImageView":
@@ -134,6 +156,26 @@ func codexText(raw json.RawMessage) string {
 	return strings.Join(texts, "\n\n")
 }
 
+// codexFiles are the files a change changed, as one line: each by its path,
+// and the path it moved to after it.
+func codexFiles(changes map[string]json.RawMessage) string {
+	var files []string
+	for _, path := range slices.Sorted(maps.Keys(changes)) {
+		var c struct {
+			MovePath string `json:"move_path"`
+		}
+		_ = json.Unmarshal(changes[path], &c)
+		if c.MovePath != "" {
+			path += " → " + c.MovePath
+		}
+		files = append(files, path)
+	}
+	return line(strings.Join(files, ", "))
+}
+
+// shells are the programs whose -c or -lc script is the command Codex ran.
+var shells = []string{"bash", "sh", "zsh", "dash", "ksh"}
+
 // codexCommand is the command an item ran, as one line: the script a shell
 // was given with -c or -lc, or else its words.
 func codexCommand(raw json.RawMessage) string {
@@ -143,11 +185,11 @@ func codexCommand(raw json.RawMessage) string {
 		_ = json.Unmarshal(raw, &s)
 		return line(s)
 	}
-	if len(words) == 3 && (words[1] == "-lc" || words[1] == "-c") {
+	if len(words) == 3 && slices.Contains(shells, filepath.Base(words[0])) && (words[1] == "-lc" || words[1] == "-c") {
 		return line(words[2])
 	}
 	return line(strings.Join(words, " "))
 }
 
-// end leaves out a turn whose start the transcript does not hold.
+// end leaves out the turns whose start the transcript does not hold.
 func (c *codexTurns) end() (Turn, bool) { return Turn{}, false }

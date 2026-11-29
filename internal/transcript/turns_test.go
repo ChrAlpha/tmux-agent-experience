@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"strconv"
 	"strings"
@@ -223,6 +224,19 @@ func TestCodexSteps(t *testing.T) {
 		}},
 	}
 	same(t, "a turn's messages on the way, commands, changes and tools, without its reply or reasoning", got, want)
+	// A command of an interrupted turn completes while the next runs, and an
+	// item names a turn whose start the rollout does not hold.
+	late := strings.ReplaceAll(codexRan, `"turn_id":"t2"`, `"turn_id":"t1"`)
+	stray := strings.ReplaceAll(codexRan, `"turn_id":"t2"`, `"turn_id":"t0"`)
+	interleaved := []string{codexMeta, codexStarted1, codexAsk1, codexStarted2, codexAsk2, late, stray, codexFailed, codexDone2b}
+	same(t, "interleaved turns, each read whole", stepsOf(t, CodexRollout, 5, interleaved...), []Turn{
+		{ID: "t1", Prompts: []Prompt{{Text: "first"}}, Steps: []Step{{Kind: StepCommand, Subject: "ls"}}},
+		{ID: "t2", Prompts: []Prompt{{Text: "second"}}, Reply: "All good.", Steps: []Step{{Kind: StepCommand, Subject: "go test ./...", Failed: true}}},
+	})
+	same(t, "interleaved turns, read without steps", turnsOf(t, CodexRollout, 5, interleaved...), []Turn{
+		{ID: "t1", Prompts: []Prompt{{Text: "first"}}},
+		{ID: "t2", Prompts: []Prompt{{Text: "second"}}, Reply: "All good."},
+	})
 	same(t, "a running turn shows what it completed",
 		stepsOf(t, CodexRollout, 1, codexMeta, codexStarted2, codexAsk2, codexNote, codexFailed),
 		[]Turn{{ID: "t2", Prompts: []Prompt{{Text: "second"}}, Steps: []Step{
@@ -247,6 +261,60 @@ func TestPiSteps(t *testing.T) {
 		[]Turn{{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Reply: "Let me look.", Steps: []Step{
 			{Kind: StepCommand, Tool: "bash", Subject: "ls", Open: true},
 		}}})
+}
+
+// A subject is one line whatever ends it; a command is a shell's script, or
+// another program's words; a change names where a file moved; a tool's name
+// is bounded too.
+func TestStepSubjects(t *testing.T) {
+	for in, want := range map[string]string{
+		"first\rsecond":   "first …",
+		"first\u2028next": "first …",
+		"\n\n  ls -la  ":   "ls -la",
+		"one\vtwo":        "one …",
+	} {
+		if got := line(in); got != want {
+			t.Errorf("line(%q) = %q, want %q", in, got, want)
+		}
+	}
+	for raw, want := range map[string]string{
+		`["/bin/zsh","-lc","make test"]`: "make test",
+		`["python3","-c","print(1)"]`:    "python3 -c print(1)",
+		`"git status"`:                   "git status",
+	} {
+		if got := codexCommand(json.RawMessage(raw)); got != want {
+			t.Errorf("codexCommand(%s) = %q, want %q", raw, got, want)
+		}
+	}
+	moved := map[string]json.RawMessage{"/w/old.go": json.RawMessage(`{"type":"update","move_path":"/w/new.go"}`), "/w/a.go": json.RawMessage(`{"type":"add","move_path":null}`)}
+	if got := codexFiles(moved); got != "/w/a.go, /w/old.go → /w/new.go" {
+		t.Errorf("codexFiles = %q", got)
+	}
+	long := strings.Repeat("é", maxTool)
+	if s := call(long, nil); len(s.Tool) > maxTool || !utf8.ValidString(s.Tool) {
+		t.Errorf("a tool's name of %d bytes", len(s.Tool))
+	}
+	var mcp codexTurn
+	if s, _ := mcp.step(codexItem{Type: "McpToolCall", Server: long, Tool: long}); len(s.Tool) > maxTool || !utf8.ValidString(s.Tool) {
+		t.Errorf("an MCP tool's name of %d bytes", len(s.Tool))
+	}
+}
+
+// A reader holds no more of a turn's steps than it keeps, however many come
+// between two of its user entries.
+func TestStepsHeldWhileReading(t *testing.T) {
+	c := claudeTurns{steps: steps{on: true}}
+	for i := range 3 * maxSteps {
+		c.line([]byte(`{"type":"assistant","isSidechain":false,"message":{"id":"m` + strconv.Itoa(i) + `","role":"assistant","content":[{"type":"tool_use","id":"u` + strconv.Itoa(i) + `","name":"Read","input":{}}]}}`))
+		if len(c.since) > maxSteps {
+			t.Fatalf("%d steps held after %d", len(c.since), i+1)
+		}
+	}
+	c.line([]byte(claudePrompt2))
+	got, _ := c.end()
+	if len(got.Steps) != maxSteps || got.Earlier != 2*maxSteps {
+		t.Fatalf("%d steps after %d", len(got.Steps), got.Earlier)
+	}
 }
 
 // However much a turn did, its steps stay small: the last maxSteps of them,

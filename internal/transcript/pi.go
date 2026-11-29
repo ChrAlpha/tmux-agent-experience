@@ -80,6 +80,7 @@ func (p *piTurns) assistant(content json.RawMessage, reply bool) {
 		case b.Type == "toolCall":
 			s := call(b.Name, b.Arguments)
 			failed, done := p.failed[b.ID]
+			delete(p.failed, b.ID)
 			s.Failed, s.Open = failed, !done
 			p.steps.add(s)
 		}
