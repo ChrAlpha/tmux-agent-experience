@@ -270,7 +270,7 @@ func TestStepSubjects(t *testing.T) {
 	for in, want := range map[string]string{
 		"first\rsecond":   "first …",
 		"first\u2028next": "first …",
-		"\n\n  ls -la  ":   "ls -la",
+		"\n\n  ls -la  ":  "ls -la",
 		"one\vtwo":        "one …",
 	} {
 		if got := line(in); got != want {
