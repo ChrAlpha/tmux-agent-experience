@@ -892,11 +892,11 @@ test('keeps no credential it made at another address of a computer, and names th
   await page.getByRole('textbox', { name: 'Name' }).fill('again')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page.getByRole('alert')).toContainText('Revoke the credential just made, ')
+  await expect(page.getByRole('alert')).toContainText('still list the credential just made, ')
   const made = admitted().filter((id) => !before.includes(id))
   expect(made).toHaveLength(1)
   await expect(page.getByRole('alert')).toHaveText(
-    `That is localhost, which the page already works with. Revoke the credential just made, ${made[0]}, among its devices under Computers.`,
+    `That is localhost, which the page already works with. If its devices under Computers still list the credential just made, ${made[0]}, revoke it there.`,
   )
   // No one holds it: the page kept no token of it.
   const kept = await page.evaluate(() => localStorage.getItem('tmag.computers') ?? '')
@@ -911,6 +911,43 @@ test('keeps no credential it made at another address of a computer, and names th
   await it.locator('.confirm').getByRole('button', { name: 'Revoke' }).click()
   await expect(it.locator('.said')).toContainText('Revoked')
   expect(admitted()).toEqual(before)
+})
+
+test('tells what became of the credential made at another address of a computer, though the person left', async ({
+  page,
+}) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  await paired(page)
+  let answer: () => void = () => {}
+  const held = new Promise<void>((go) => {
+    answer = go
+  })
+  await page.route(
+    (url) => url.pathname === '/again/v2/credentials/revoke',
+    async (route) => {
+      await held
+      await route.fulfill({
+        status: 503,
+        json: { schema: 'tmag/http/v2', error: { code: 'authorization_unavailable', message: 'not now' } },
+      })
+    },
+  )
+  await page.goto('/')
+  await computers(page)
+  await page.getByRole('link', { name: 'Add a computer' }).click()
+  await page.getByRole('checkbox').check()
+  await page.getByRole('textbox', { name: 'Name' }).fill('again')
+  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
+  const revoking = page.waitForRequest((r) => new URL(r.url()).pathname === '/again/v2/credentials/revoke')
+  await page.getByRole('button', { name: 'Pair' }).click()
+  await revoking
+  // The person leaves while the revocation is on its way.
+  await back(page)
+  await expect(page.getByRole('heading', { name: 'Computers' })).toBeVisible()
+  answer()
+  await expect(page.getByRole('alert')).toContainText(
+    'That is localhost, which the page already works with. If its devices under Computers still list the credential just made, ',
+  )
 })
 
 test('works once with a computer it kept twice', async ({ page }) => {

@@ -41,8 +41,11 @@ const twin = (c: Computer, instance = c.instance) =>
 
 const twice = (c: Computer, same: Computer, manages: boolean) =>
   manages
-    ? `That is ${title(same)}, which the page already works with. Revoke the credential just made, ${c.credential.id}, among its devices under Computers.`
+    ? `That is ${title(same)}, which the page already works with. If its devices under Computers still list the credential just made, ${c.credential.id}, revoke it there.`
     : `That is ${title(same)}, which the page already works with. On it, revoke the credential just made: tmag auth revoke ${c.credential.id}`
+
+/** What became of a computer added at an address of one the page already works with. */
+export class Twin extends Error {}
 
 // dropTwin forgets a computer that is another address of one the page works
 // with, at once, so that the page holds its credential no more, then revokes
@@ -313,7 +316,7 @@ export async function add(name: string, code: string): Promise<Computer> {
   keep()
   const info = await c.ask(AbortSignal.timeout(5_000))
   const same = info && twin(c, info.instance)
-  if (same) throw new Error(await dropTwin(c, same, info))
+  if (same) throw new Twin(await dropTwin(c, same, info))
   if (info) c.learn(info)
   void c.connect()
   return c

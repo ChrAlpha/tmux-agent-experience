@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Failure } from '../api'
 import { nameable, parse } from '../route'
-import { add, back, go, linked, named, notice } from '../store'
+import { add, back, go, linked, named, notice, Twin } from '../store'
 import { explain } from './explain'
 import { useFrame } from './frame'
 import { Header } from './Header'
@@ -49,7 +49,12 @@ export function Pair({ adding = false }: { adding?: boolean }) {
       if (then?.name === at) go(parse(then.hash), { replace: true })
       else if (adding) back()
     } catch (e) {
-      if (!v.shown()) return
+      // What became of an address of a computer the page works with is the
+      // person's to know wherever they went meanwhile.
+      if (!v.shown()) {
+        if (e instanceof Twin) notice.value = e.message
+        return
+      }
       setError(
         e instanceof Failure && e.code === 'pairing' ? 'That code is wrong, used or expired: get another.' : explain(e),
       )
