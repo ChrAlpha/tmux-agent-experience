@@ -58,6 +58,11 @@ type invitation struct {
 	TTL     time.Duration `json:"ttl"`
 	By      string        `json:"by,omitempty"` // the credential that made it, "" from the terminal
 }
+
+// A database of version 2 holds which credential paired which. An older
+// tmag reads version 1 only: it would drop that, and revoking a credential
+// would then leave what it paired, so it refuses the database instead. A
+// database without it stays version 1.
 type database struct {
 	Version     int         `json:"version"`
 	Instance    string      `json:"instance"`
@@ -105,7 +110,7 @@ func (s Store) with(ctx context.Context, write bool, fn func(*database) error) e
 			if err = json.Unmarshal(b, &d); err != nil {
 				return fmt.Errorf("read authorization store: %w", err)
 			}
-			if d.Version != 1 || d.Instance == "" {
+			if (d.Version != 1 && d.Version != 2) || d.Instance == "" {
 				return errors.New("unsupported authorization store")
 			}
 		}
@@ -114,6 +119,10 @@ func (s Store) with(ctx context.Context, write bool, fn func(*database) error) e
 		}
 		if !write {
 			return nil
+		}
+		d.Version = 1
+		if (d.Pair != nil && d.Pair.By != "") || slices.ContainsFunc(d.Credentials, func(r record) bool { return r.PairedBy != "" }) {
+			d.Version = 2
 		}
 		b, err = json.MarshalIndent(d, "", "  ")
 		if err != nil {
@@ -150,12 +159,21 @@ func labelOK(label string, ttl time.Duration) error {
 	}
 	return nil
 }
+
+// issue issues a credential, paired by the credential by names, if any,
+// which it outlives no more than it outlives revocation.
 func issue(d *database, label string, ttl time.Duration, by string) Issued {
 	now := time.Now().UTC()
 	c := Credential{ID: random(8), Label: label, Created: now, PairedBy: by}
 	if ttl > 0 {
 		t := now.Add(ttl)
 		c.Expires = &t
+	}
+	if i := slices.IndexFunc(d.Credentials, func(r record) bool { return r.ID == by }); by != "" && i >= 0 {
+		if e := d.Credentials[i].Expires; e != nil && (c.Expires == nil || e.Before(*c.Expires)) {
+			t := *e
+			c.Expires = &t
+		}
 	}
 	token := c.ID + "." + random(32)
 	d.Credentials = append(d.Credentials, record{Credential: c, Digest: digest(token)})
@@ -217,14 +235,28 @@ func (s Store) Active(ctx context.Context, g Grant) bool { return s.Validate(ctx
 // ErrNoCredential reports a credential the store does not hold.
 var ErrNoCredential = errors.New("no such credential")
 
-// Revoke revokes the credential id names, or all with all, and returns the
-// others it revoked with it: those it paired, and those they paired. An
-// invitation one of them made goes too. A device whose token was taken so
-// keeps no credential that token paired once it is revoked. The person
-// revokes from the terminal with the zero Grant; a credential does only
-// while it is still admitted.
-func (s Store) Revoke(ctx context.Context, id string, all bool, by Grant) ([]string, error) {
-	var paired []string
+// Revoke revokes, for the person at the terminal, the credential id names,
+// or all with all, and returns the others it revoked with it: those it
+// paired, and those they paired. An invitation one of them made goes too. A
+// device whose token was taken so keeps no credential that token paired
+// once it is revoked.
+func (s Store) Revoke(ctx context.Context, id string, all bool) ([]string, error) {
+	return s.revoke(ctx, Grant{}, id, all)
+}
+
+// RevokeAs revokes the credential id names as Revoke does, on behalf of
+// the credential g validated, while it is still admitted.
+func (s Store) RevokeAs(ctx context.Context, g Grant, id string) ([]string, error) {
+	if g.id == "" {
+		return nil, ErrUnauthorized
+	}
+	return s.revoke(ctx, g, id, false)
+}
+
+// revoke revokes for the person at the terminal, with the zero Grant, or
+// for the credential by names.
+func (s Store) revoke(ctx context.Context, by Grant, id string, all bool) ([]string, error) {
+	paired := []string{}
 	err := s.with(ctx, true, func(d *database) error {
 		if by.id != "" && !d.admitted(by.id) {
 			return ErrUnauthorized
@@ -256,10 +288,25 @@ func (s Store) Revoke(ctx context.Context, id string, all bool, by Grant) ([]str
 	return paired, err
 }
 
-// Pair makes the one invitation to pair a device, replacing any before it:
-// the person's from the terminal, with the zero Grant, or one a credential
-// still admitted makes, which then pairs what redeems it.
-func (s Store) Pair(ctx context.Context, label string, ttl time.Duration, by Grant) (Invitation, error) {
+// Pair makes, for the person at the terminal, the one invitation to pair a
+// device, replacing any before it.
+func (s Store) Pair(ctx context.Context, label string, ttl time.Duration) (Invitation, error) {
+	return s.pair(ctx, Grant{}, label, ttl)
+}
+
+// PairAs makes the one invitation as Pair does, on behalf of the credential
+// g validated, while it is still admitted: that credential pairs the device
+// that redeems it.
+func (s Store) PairAs(ctx context.Context, g Grant, label string) (Invitation, error) {
+	if g.id == "" {
+		return Invitation{}, ErrUnauthorized
+	}
+	return s.pair(ctx, g, label, 0)
+}
+
+// pair makes an invitation for the person at the terminal, with the zero
+// Grant, or for the credential by names.
+func (s Store) pair(ctx context.Context, by Grant, label string, ttl time.Duration) (Invitation, error) {
 	var out Invitation
 	if err := labelOK(label, ttl); err != nil {
 		return out, err

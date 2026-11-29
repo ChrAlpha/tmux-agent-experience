@@ -44,7 +44,7 @@ func (a *app) cmdUninstall(args []string) int {
 	ctx, cancel := a.signalContext()
 	defer cancel()
 	if *purge {
-		if _, err := (auth.Store{Dir: auth.DefaultDir()}).Revoke(ctx, "", true, auth.Grant{}); err != nil {
+		if _, err := (auth.Store{Dir: auth.DefaultDir()}).Revoke(ctx, "", true); err != nil {
 			return a.fail("uninstall", err)
 		}
 		// Agents keep running, and their hooks with them: the panes are

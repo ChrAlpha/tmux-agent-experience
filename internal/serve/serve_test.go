@@ -147,7 +147,7 @@ func TestReadTakesOneOfLastLinesOrTurns(t *testing.T) {
 }
 func TestPairingIssuesIndependentCredentials(t *testing.T) {
 	s, store, c := fixture(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 })
-	p, err := store.Pair(context.Background(), "phone", time.Hour, auth.Grant{})
+	p, err := store.Pair(context.Background(), "phone", time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +169,7 @@ func TestPairingIssuesIndependentCredentials(t *testing.T) {
 // pairs another device on its own account, and revokes one, itself and
 // what it paired included; a revoked one does none of it.
 func TestCredentialsAreManagedFromADevice(t *testing.T) {
-	s, _, c := fixture(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 })
+	s, store, c := fixture(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 })
 	var list struct {
 		Schema      string
 		Instance    string
@@ -199,6 +199,13 @@ func TestCredentialsAreManagedFromADevice(t *testing.T) {
 	}
 	if res = call(s, "POST", "/v2/credentials/revoke", `{}`, c.Token, "", ""); res.Code != 400 {
 		t.Fatalf("revoke naming none: %d", res.Code)
+	}
+	other, err := store.Issue(context.Background(), "script", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{"credential":"`+other.ID+`"}`, c.Token, "", ""); res.Code != 200 || !strings.Contains(res.Body.String(), `"paired":[]`) {
+		t.Fatalf("revoke one that paired none: %d %s", res.Code, res.Body)
 	}
 	var revoked struct {
 		Revoked string
@@ -236,7 +243,7 @@ func TestRevocationClosesAnExistingSubscription(t *testing.T) {
 	defer res.Body.Close()
 	done := make(chan string, 1)
 	go func() { b, _ := io.ReadAll(res.Body); done <- string(b) }()
-	if _, err = store.Revoke(context.Background(), c.ID, false, auth.Grant{}); err != nil {
+	if _, err = store.Revoke(context.Background(), c.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -335,7 +342,7 @@ func TestRevocationBeforeBodyCompletionPreventsAdmission(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); s.ServeHTTP(w, r) }()
 	<-body.started
-	if _, err := store.Revoke(context.Background(), c.ID, false, auth.Grant{}); err != nil {
+	if _, err := store.Revoke(context.Background(), c.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	close(body.release)

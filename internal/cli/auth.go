@@ -58,7 +58,7 @@ func (a *app) cmdAuth(args []string) int {
 				fmt.Fprintf(a.stderr, "Issued %s (%s). Save the token now; only its digest is stored.\n", c.ID, c.Label)
 			}
 		} else {
-			p, err := store.Pair(ctx, pos[0], *ttl, auth.Grant{})
+			p, err := store.Pair(ctx, pos[0], *ttl)
 			if err != nil {
 				return a.fail("auth", err)
 			}
@@ -100,7 +100,7 @@ func (a *app) cmdAuth(args []string) int {
 		if len(pos) == 1 {
 			id = pos[0]
 		}
-		paired, err := store.Revoke(ctx, id, *all, auth.Grant{})
+		paired, err := store.Revoke(ctx, id, *all)
 		if err != nil {
 			return a.fail("auth", err)
 		}

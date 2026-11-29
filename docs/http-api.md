@@ -54,7 +54,7 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 | POST /v2/pair | JSON `{code}`; no bearer needed | `{schema,credential:{id,label,created,expires?,paired_by?,token}}` |
 | GET /v2/credentials | none | `{schema,instance,credentials:[{id,label,created,expires?,paired_by?}]}`, as `auth list --json` lists them |
 | POST /v2/credentials/pair | JSON `{label}` | `{schema,pairing:{code,expires}}`: an invitation, as `auth pair LABEL` makes, on behalf of the request's credential |
-| POST /v2/credentials/revoke | JSON `{credential}` | `{schema,revoked,paired}`: the credential revoked, the request's own included, and the ids of those revoked with it |
+| POST /v2/credentials/revoke | JSON `{credential}` | `{schema,revoked,paired}`: the credential revoked, the request's own included, and the ids of those revoked with it, an array, empty when none |
 
 A successful action returns its `tmag/v2` CLI document, whose `schema` names the
 contract and whose `seq` is the sequence number at which tmag logged the action.
@@ -91,7 +91,9 @@ A local `tmag auth pair LABEL` invitation expires after ten minutes and can be
 redeemed once. Its optional `--ttl` controls the issued credential's lifetime.
 There is one invitation at a time: a new one replaces it. One that
 `/v2/credentials/pair` makes pairs the device that redeems it by the request's
-credential, as `paired_by` names it; its credential lives until revoked.
+credential, as `paired_by` names it; its credential lives as long as that
+one, until revoked. An older tmag refuses an authorization store that records
+who paired whom, rather than drop that record.
 Revoking a credential revokes those it paired, and those they paired, and its
 open invitation, so a device whose token was taken keeps none of what that
 token paired. Invalid, consumed or expired invitations, and those whose

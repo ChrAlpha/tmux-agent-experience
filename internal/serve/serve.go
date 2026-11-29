@@ -457,7 +457,7 @@ func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
-	p, err := s.cfg.Auth.Pair(ctx, in.Label, 0, query.OwnerGrant(r.Context()))
+	p, err := s.cfg.Auth.PairAs(ctx, query.OwnerGrant(r.Context()), in.Label)
 	if !s.changed(w, err) {
 		return
 	}
@@ -481,7 +481,7 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
 	defer cancel()
-	paired, err := s.cfg.Auth.Revoke(ctx, in.Credential, false, query.OwnerGrant(r.Context()))
+	paired, err := s.cfg.Auth.RevokeAs(ctx, query.OwnerGrant(r.Context()), in.Credential)
 	if !s.changed(w, err) {
 		return
 	}

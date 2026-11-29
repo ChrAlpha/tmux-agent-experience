@@ -217,7 +217,7 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 	err = json.NewDecoder(res.Body).Decode(&tablet)
 	res.Body.Close()
 	if err != nil || tablet.Credential.PairedBy != issued.ID {
-		t.Fatalf("redeem: %+v, %v", tablet, err)
+		t.Fatalf("redeem: %d, credential %s paired by %q, %v", res.StatusCode, tablet.Credential.ID, tablet.Credential.PairedBy, err)
 	}
 	if r := h.tmag("", "auth", "list"); r.code != 0 || !strings.Contains(r.out, "\tpaired by "+issued.ID+"\n") {
 		t.Fatalf("auth list: %d %s", r.code, r.out)
