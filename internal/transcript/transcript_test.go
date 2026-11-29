@@ -159,4 +159,13 @@ func TestLineTooLongFailsTheRead(t *testing.T) {
 	if err != nil || len(turns) != 1 || turns[0].ID != "8525eceb" {
 		t.Fatalf("read within the bound: %+v, %v", turns, err)
 	}
+	// Codex's turns are picked by their starts first, which a line too long
+	// stops as well.
+	big = strings.Replace(codexAsk1, `"text":"first"`, `"text":"`+strings.Repeat("x", 4096)+`"`, 1)
+	path = write(t, codexMeta, codexStarted1, big, codexDone1)
+	for _, steps := range []bool{false, true} {
+		if _, err := read(context.Background(), path, CodexRollout, 2, 1024, steps); !errors.Is(err, ErrLineTooLong) {
+			t.Fatalf("a Codex read past a line over its bound, steps %v: %v", steps, err)
+		}
+	}
 }

@@ -256,7 +256,10 @@ func TestCodexSteps(t *testing.T) {
 			behind = append(behind, codexDone2b)
 		}
 		got := stepsOf(t, CodexRollout, MaxTurns, behind...)
-		if len(got) != MaxTurns || got[MaxTurns-1].ID != "t2" || got[MaxTurns-1].Reply != "All good." || len(got[MaxTurns-1].Steps) != 1 {
+		if len(got) != MaxTurns {
+			t.Fatalf("after %v, %d turns read", after, len(got))
+		}
+		if got[MaxTurns-1].ID != "t2" || got[MaxTurns-1].Reply != "All good." || len(got[MaxTurns-1].Steps) != 1 {
 			t.Fatalf("after %v, the last turn, after 40 left commands behind: %+v", after, got[len(got)-1])
 		}
 		for _, o := range got[:MaxTurns-1] {
@@ -304,6 +307,7 @@ func TestStepSubjects(t *testing.T) {
 		"first\u2028next": "first …",
 		"\n\n  ls -la  ":  "ls -la",
 		"one\vtwo":        "one …",
+		"a\x1b[2Jb\tc":    "a [2Jb c",
 	} {
 		if got := line(in); got != want {
 			t.Errorf("line(%q) = %q, want %q", in, got, want)

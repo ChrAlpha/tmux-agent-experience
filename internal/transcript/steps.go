@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -116,12 +117,20 @@ func subject(args json.RawMessage) string {
 }
 
 // line is the first line of s that holds anything, within maxSubject bytes,
-// with "…" when s holds more. Any character that ends a line ends it.
+// with "…" when s holds more. Any character that ends a line ends it, and
+// any other control character, which a terminal would take for a command,
+// is a space.
 func line(s string) string {
 	s = strings.TrimSpace(s)
 	if i := strings.IndexFunc(s, breaks); i >= 0 {
 		s = strings.TrimSpace(s[:i]) + " …"
 	}
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
 	return cutTo(s, maxSubject)
 }
 

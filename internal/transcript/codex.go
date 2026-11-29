@@ -34,12 +34,18 @@ type codexTurn struct {
 }
 
 // codexPick picks the turns a read of n gives in the rollout r holds, of
-// size bytes and lines of at most max: the last n whose start it holds.
+// size bytes and lines of at most max: the last n whose start it holds,
+// unless a line too long to hold comes first, which fails the read.
 func codexPick(ctx context.Context, r io.ReaderAt, size, max int64, n int) (map[string]bool, error) {
 	picked := map[string]bool{}
+	long := false
 	err := contextio.Backward(ctx, r, size, max, func(b []byte, _ int64) bool {
+		if b == nil {
+			long = true
+			return true
+		}
 		if !bytes.Contains(b, []byte(`"task_started"`)) {
-			return false // a line too long to hold, nil, starts no turn either
+			return false
 		}
 		var e struct {
 			Type    string `json:"type"`
@@ -53,6 +59,9 @@ func codexPick(ctx context.Context, r io.ReaderAt, size, max int64, n int) (map[
 		}
 		return len(picked) == n
 	})
+	if err == nil && long {
+		err = ErrLineTooLong
+	}
 	return picked, err
 }
 
