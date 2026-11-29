@@ -367,23 +367,26 @@ func (g *gitView) sides(ctx context.Context, files []Changed, budget int64) (map
 // cut at maxPatch: a file git status reports, named by its path from the
 // repository's top, compared as ListChanges compares it and alone, so a
 // patch shows no other path, nothing outside the repository and no file git
-// ignores.
-func Diff(ctx context.Context, v View, target, file string, base *string) (string, error) {
+// ignores. With a base, it also names the commit it compared with, as a
+// list names it, so that a reader can tell a patch and a list of one base.
+func Diff(ctx context.Context, v View, target, file string, base *string) (patch, commit string, err error) {
 	dir, err := dirOf(ctx, v, target)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	g, err := openView(ctx, dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer g.close()
 	if base != nil {
 		if err := g.against(ctx, *base); err != nil {
-			return "", err
+			return "", "", err
 		}
+		commit = g.base
 	}
-	return g.patch(ctx, file)
+	patch, err = g.patch(ctx, file)
+	return patch, commit, err
 }
 
 // patch is the patch of file, as Diff gives it.

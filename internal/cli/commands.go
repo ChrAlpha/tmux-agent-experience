@@ -619,12 +619,16 @@ func (a *app) cmdChanges(args []string) int {
 		return a.failOn("changes", pos[0], err)
 	}
 	if *file != "" {
-		patch, err := query.Diff(ctx, v, pos[0], *file, since)
+		patch, commit, err := query.Diff(ctx, v, pos[0], *file, since)
 		if err != nil {
 			return a.failOn("changes", pos[0], err)
 		}
 		if a.json {
-			a.emit(map[string]any{"file": *file, "patch": patch})
+			doc := map[string]any{"file": *file, "patch": patch}
+			if since != nil {
+				doc["base"] = map[string]string{"ref": *since, "commit": commit}
+			}
+			a.emit(doc)
 		} else {
 			fmt.Fprint(a.stdout, patch)
 		}
