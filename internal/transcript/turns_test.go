@@ -237,6 +237,20 @@ func TestCodexSteps(t *testing.T) {
 		{ID: "t1", Prompts: []Prompt{{Text: "first"}}},
 		{ID: "t2", Prompts: []Prompt{{Text: "second"}}, Reply: "All good."},
 	})
+	// However many turns left a command behind, the turn being read is read
+	// whole.
+	behind := []string{codexMeta}
+	for i := range maxOpen + 2 {
+		id := "o" + strconv.Itoa(i)
+		behind = append(behind, strings.ReplaceAll(codexStarted1, `"t1"`, `"`+id+`"`), strings.ReplaceAll(codexDone1, `"t1"`, `"`+id+`"`))
+	}
+	behind = append(behind, codexStarted2, codexAsk2, codexFailed, codexDone2b)
+	for i := range maxOpen + 2 {
+		behind = append(behind, strings.ReplaceAll(codexRan, `"turn_id":"t2"`, `"turn_id":"o`+strconv.Itoa(i)+`"`))
+	}
+	if got := stepsOf(t, CodexRollout, 1, behind...); len(got) != 1 || got[0].ID != "t2" || got[0].Reply != "All good." || len(got[0].Steps) != 1 {
+		t.Errorf("the last turn, after %d left commands behind: %+v", maxOpen+2, got)
+	}
 	same(t, "a running turn shows what it completed",
 		stepsOf(t, CodexRollout, 1, codexMeta, codexStarted2, codexAsk2, codexNote, codexFailed),
 		[]Turn{{ID: "t2", Prompts: []Prompt{{Text: "second"}}, Steps: []Step{

@@ -18,17 +18,22 @@ import (
 // turn is read whole when its start is: until then it is open.
 type codexTurns struct {
 	open  map[string]*codexTurn
+	read  int  // the lines read that named a turn
 	steps bool // the read asked for steps
 }
 
-// codexTurn is a turn being read: its prompts last first, and its steps.
+// codexTurn is a turn being read: its prompts last first, and its steps,
+// and the last of the lines read that named it.
 type codexTurn struct {
 	turn  Turn
 	steps steps
+	last  int
 }
 
-// maxOpen bounds the turns being read at once; a line of one more is left
-// out.
+// maxOpen bounds the turns being read at once. A line of one more puts away
+// the turn whose lines were read longest ago: the turn being read is the
+// one its lines keep naming, and what is put away is at most a few lines a
+// turn left behind among the next one's.
 const maxOpen = 16
 
 // codexItem is an item a rollout says a turn completed, as far as tmag
@@ -74,17 +79,24 @@ func (c *codexTurns) line(b []byte) (Turn, bool) {
 	}
 	id := e.Payload.TurnID
 	t, ok := c.open[id]
-	switch {
-	case ok:
-	case len(c.open) == maxOpen:
-		return Turn{}, false
-	default:
+	if !ok {
+		if len(c.open) == maxOpen {
+			oldest := ""
+			for o, ot := range c.open {
+				if oldest == "" || ot.last < c.open[oldest].last {
+					oldest = o
+				}
+			}
+			delete(c.open, oldest)
+		}
 		if c.open == nil {
 			c.open = map[string]*codexTurn{}
 		}
 		t = &codexTurn{turn: Turn{ID: id}, steps: steps{on: c.steps}}
 		c.open[id] = t
 	}
+	c.read++
+	t.last = c.read
 	switch e.Payload.Type {
 	case "task_complete":
 		if e.Payload.LastAgentMessage != nil {

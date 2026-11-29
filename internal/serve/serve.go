@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -475,7 +476,11 @@ func (s *Server) request(w http.ResponseWriter, r *http.Request) {
 	s.relay(w, r, []string{"request", "--json", "--", q.Get("target"), q.Get("request")}, nil)
 }
 func (s *Server) read(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || slices.ContainsFunc([]string{"target", "last", "lines", "turns", "steps"}, func(k string) bool { return len(q[k]) > 1 }) {
+		fail(w, 400, "usage", "a read names each of its parameters once")
+		return
+	}
 	args := []string{"read", "--json"}
 	if q.Get("target") == "" {
 		fail(w, 400, "usage", "target is required")
