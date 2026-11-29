@@ -110,6 +110,7 @@ describe('prompt', () => {
           gone,
         ],
         (file) => (file === 'parse.go' ? now : []),
+        undefined,
       ),
     ).toBe(
       [
@@ -122,19 +123,29 @@ describe('prompt', () => {
       ].join('\n'),
     )
   })
+
+  it('names the base a removed line counts from: the one it is found in now, else the one it was said on', () => {
+    const removed = { ...at('@@ -1,2 +1 @@\n a\n-old()\n', 'old()'), file: 'parse.go', text: 'why?', since: 'main' }
+    const still = lines('@@ -4,2 +4 @@\n a\n-old()\n')
+    expect(prompt([removed], () => still, 'HEAD')).toBe('parse.go:5 (removed since HEAD): why?\n> old()')
+    expect(prompt([removed], () => [], 'HEAD')).toBe('parse.go:2 (removed since main): why?\n> old()')
+  })
 })
 
 describe('isComment', () => {
   it('takes back only comments from what the tab kept', () => {
     const ok = { ...at('@@ -1 +1,2 @@\n a\n+b\n', 'b'), file: 'parse.go', text: 'name it Read' }
+    const since = { ...ok, since: 'main' }
     const kept: unknown[] = [
       ok,
+      since,
+      { ...ok, since: 1 },
       { ...ok, line: '3' },
       { ...ok, before: ['a'] },
       { ...ok, hash: undefined },
       null,
       'parse.go:3',
     ]
-    expect(kept.filter(isComment)).toEqual([ok])
+    expect(kept.filter(isComment)).toEqual([ok, since])
   })
 })

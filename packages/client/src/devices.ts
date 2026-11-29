@@ -21,11 +21,6 @@ export function paired(devices: readonly Device[], id: string): Device[] {
   return out
 }
 
-// takes says whether revoking a device takes another with it: the device
-// itself, or one it paired, however far down.
-export const takes = (devices: readonly Device[], id: string, other: string) =>
-  id === other || paired(devices, id).some((d) => d.id === other)
-
 // ordered is the devices with one first, then in the order they were paired.
 export const ordered = (devices: readonly Device[], first: string) =>
   [...devices].sort(

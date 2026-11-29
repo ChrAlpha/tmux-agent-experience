@@ -42,13 +42,28 @@ const twin = (c: Computer, instance = c.instance) =>
 const twice = (c: Computer, same: Computer) =>
   `That is ${title(same)}, which the page already works with. On it, revoke the credential just made: tmag auth revoke ${c.credential.id}`
 
+// revokeTwin revokes there the credential the page made of a computer it
+// forgot as another address of one it works with, where that computer
+// serves its credentials, and says what became of it: the person revokes
+// one the page could not.
+async function revokeTwin(c: Computer, same: Computer, info = c.info.value): Promise<string> {
+  const revoked =
+    !!info?.operations?.includes('credentials') &&
+    (await c.revoke(c.credential.id).then(
+      () => true,
+      () => false,
+    ))
+  return revoked ? `That is ${title(same)}, which the page already works with.` : twice(c, same)
+}
+
 const hooks: Hooks = {
   saved: () => keep(),
   // A computer that no longer accepts this device is forgotten.
   lost: (c, why) => forget(c, `The computer${c.name ? ` ${c.name}` : ''} ${why}`),
   // A computer that says it is one the page already works with, at another
-  // address, is forgotten: the one added last. What the page showed at that
-  // address it shows at the other.
+  // address, is forgotten: the one added last, whose credential is revoked
+  // where it can be. What the page showed at that address it shows at the
+  // other.
   identified: (c) => {
     const same = computers.value.includes(c) && twin(c)
     if (!same) return
@@ -62,9 +77,12 @@ const hooks: Hooks = {
       // forgotten address in between; what the person wrote is the
       // instance's, at either address.
       if (moved) route.value = moved
-      forget(later, twice(later, kept))
+      forget(later)
     })
     if (moved) go(moved, { replace: true })
+    void revokeTwin(later, kept).then((why) => {
+      notice.value = why
+    })
   },
 }
 
@@ -289,14 +307,8 @@ export async function add(name: string, code: string): Promise<Computer> {
   const info = await c.ask(AbortSignal.timeout(5_000))
   const same = info && twin(c, info.instance)
   if (same) {
-    const revoked =
-      !!info.operations?.includes('credentials') &&
-      (await c.revoke(credential.id).then(
-        () => true,
-        () => false,
-      ))
     forget(c)
-    throw new Error(revoked ? `That is ${title(same)}, which the page already works with.` : twice(c, same))
+    throw new Error(await revokeTwin(c, same, info))
   }
   if (info) c.learn(info)
   void c.connect()

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Device } from './contract'
-import { grouped, ordered, paired, takes } from './devices'
+import { grouped, ordered, paired } from './devices'
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 29, 12, n)).toISOString()
 
@@ -26,15 +26,6 @@ describe('paired', () => {
       { id: 'b', label: 'b', created: at(2), paired_by: 'a' },
     ]
     expect(paired(round, 'a').map((d) => d.id)).toEqual(['b'])
-  })
-})
-
-describe('takes', () => {
-  it('says whether revoking a device takes another with it', () => {
-    expect(takes(devices, 'phone', 'laptop')).toBe(true)
-    expect(takes(devices, 'phone', 'phone')).toBe(true)
-    expect(takes(devices, 'tablet', 'phone')).toBe(false)
-    expect(takes(devices, 'desk', 'laptop')).toBe(false)
   })
 })
 

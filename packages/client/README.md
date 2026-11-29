@@ -118,8 +118,8 @@ with the computer's name in your tailnet: `Self.DNSName` in
    then open `https://box.tail1234.ts.net` on the phone and enter the code it
    printed. A code works once, for ten minutes, and gives the phone a credential
    of its own. The page lists it under Computers, where it pairs other devices
-   and revokes any of them; `tmag auth revoke ID` on the computer revokes one
-   too.
+   with codes of their own and revokes any of them; `tmag auth revoke ID` on the
+   computer revokes one too.
 
    The page keeps the credential in the browser's storage. On iOS, Safari and a
    Home Screen web app each have their own, and links from notifications open in
@@ -153,7 +153,8 @@ origin. For a computer `mini` that `box` reaches over SSH:
    `mini`, and enter the code `tmag auth pair phone` prints on `mini`.
 
 A name is lowercase letters, digits and `-`. The page will not add a computer
-it already works with at another name; it tells you which credential to revoke.
+it already works with at another name: it revokes the credential just made
+there, or, where it cannot, tells you which one to revoke.
 
 ## Notifications with ntfy
 

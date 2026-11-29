@@ -86,16 +86,25 @@ export async function act<T = unknown>(base: string, token: string, action: Acti
 }
 
 // post asks the computer at base to change its credentials (pair another
-// device, or revoke one), on behalf of the request's credential. A lost
-// answer is an unknown outcome, which the caller reads the credentials
-// again to learn, and never tries again by itself.
-export async function post<T>(base: string, token: string, resource: string, body: unknown): Promise<T> {
+// device, or revoke one), on behalf of the request's credential, and
+// returns its receipt, which receipt recognizes. A lost answer, or one
+// without a receipt, is an unknown outcome, which the caller reads the
+// credentials again to learn, and never tries again by itself.
+export async function post<T>(
+  base: string,
+  token: string,
+  resource: string,
+  body: unknown,
+  receipt: (doc: Partial<T>) => boolean,
+): Promise<T> {
   const res = await request(`${base}/v2/${resource}`, {
     method: 'POST',
     headers: { ...bearer(token), ...json },
     body: JSON.stringify(body),
   })
-  return res.json()
+  const doc = await res.json().catch(() => null)
+  if (doc?.schema === 'tmag/http/v2' && receipt(doc)) return doc as T
+  throw new Failure(res.status, 'receipt', 'the computer answered without a readable receipt')
 }
 
 // pair redeems a code from `tmag auth pair` on the computer at base, for a

@@ -46,7 +46,7 @@ const refusals: Record<string, string | Partial<Record<Verb, string>>> = {
 }
 
 // lost says whether the request failed without saying how the action ended.
-const lost = (e: Failure) =>
+export const lost = (e: Failure) =>
   e.code === 'network' ||
   e.code === 'timeout' ||
   e.code === 'backend' ||

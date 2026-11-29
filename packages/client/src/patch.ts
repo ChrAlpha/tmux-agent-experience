@@ -5,7 +5,7 @@
 export interface Line {
   kind: 'meta' | 'hunk' | 'context' | 'added' | 'removed' | 'note'
   text: string
-  /** Its line in the file as HEAD has it. */
+  /** Its line in the file as the base has it: HEAD, where there is none. */
   old?: number
   /** Its line in the file as the work tree has it. */
   new?: number
@@ -61,6 +61,8 @@ export interface Anchor {
 export interface Comment extends Anchor {
   file: string
   text: string
+  /** The base of the patch it was said on, which a removed line's number counts from; none for HEAD's work tree. */
+  since?: string
 }
 
 /** Whether a line can be commented: a line of a hunk. */
@@ -150,19 +152,28 @@ export const isComment = (x: unknown): x is Comment => {
     Number.isInteger(c.hash) &&
     digests(c.before) &&
     digests(c.after) &&
-    typeof c.text === 'string'
+    typeof c.text === 'string' &&
+    (c.since === undefined || typeof c.since === 'string')
   )
 }
 
 // prompt writes comments as a prompt an agent reads: each the file and line
-// it is about, numbered as its file's patch has the line now where it can be
-// found there, then what was said, then the line quoted.
-export function prompt(comments: readonly Comment[], rowsOf: (file: string) => readonly Line[]): string {
+// it is about, numbered as its file's patch, since the base given, has the
+// line now where it can be found there, else as it was said; a removed line
+// names the base its number counts from. Then what was said, then the line
+// quoted.
+export function prompt(
+  comments: readonly Comment[],
+  rowsOf: (file: string) => readonly Line[],
+  since: string | undefined,
+): string {
   return comments
     .map((c) => {
       const rows = rowsOf(c.file)
       const now = anchor(rows, where(rows, c))
-      return `${c.file}:${now?.line ?? c.line}${c.removed ? ' (removed)' : ''}: ${c.text.trim()}\n> ${c.code}`
+      const from = now ? since : c.since
+      const removed = c.removed ? (from ? ` (removed since ${from})` : ' (removed)') : ''
+      return `${c.file}:${now?.line ?? c.line}${removed}: ${c.text.trim()}\n> ${c.code}`
     })
     .join('\n')
 }

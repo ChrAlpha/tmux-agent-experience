@@ -151,7 +151,8 @@ export class Computer {
   readonly #screens = new Map<string, Signal<Read<ScreenDoc>>>()
   readonly #requests = new Map<string, Signal<Read<RequestDoc>>>()
   readonly #changes = new Map<string, Signal<Read<ChangesDoc['changes']>>>()
-  readonly #bases = new Map<string, Signal<Compared | null>>()
+  /** The base each session's changes are compared with, once one is known. */
+  readonly #bases = new Map<string, Compared>()
   readonly #patches = new Map<string, Signal<Read<string>>>()
   readonly #last = new Map<string, Signal<Read<Turn | null>>>()
   readonly #lastAt = new Map<string, string>()
@@ -410,16 +411,9 @@ export class Computer {
   screenOf = (id: string) => this.#slot(this.#screens, id)
   requestOf = (id: string) => this.#slot(this.#requests, id)
   changesOf = (id: string) => this.#slot(this.#changes, id)
-  /** A file's patch, since a base or against HEAD. */
+  /** A file's patch, since the commit a list of changes compared with, or against HEAD. */
   patchOf = (id: string, file: string, base?: string) =>
     this.#slot(this.#patches, `${id}\u0000${base ?? ''}\u0000${file}`)
-
-  /** The base a session's changes are compared with, until the page is reloaded: none until one is known. */
-  baseOf(id: string): Signal<Compared | null> {
-    const s = this.#bases.get(id) ?? signal<Compared | null>(null)
-    this.#bases.set(id, s)
-    return s
-  }
   /** A session's last turn, read for the lists. */
   lastOf = (id: string) => this.#slot(this.#last, id)
   /** A directory's subdirectories and repository. */
@@ -546,8 +540,9 @@ export class Computer {
   }
 
   // read runs load now, or once more after the run in flight for the same
-  // slot, so that what it shows is never older than what asked for it. What
-  // it read goes to got as it shows. A forgotten computer reads nothing.
+  // slot, so that what it shows is never older than what asked for it, nor
+  // than what began later and showed first. What it read goes to got as it
+  // shows. A forgotten computer reads nothing.
   #read<T>(into: Signal<Read<T>>, load: (token: string) => Promise<T>, got?: (value: T) => void) {
     if (this.#gone) return
     const run = this.#running.get(into)
@@ -565,12 +560,14 @@ export class Computer {
         try {
           const value = await this.#authorized(load)
           if (this.#gone) break
+          if ((into.value.began ?? 0) > began) continue
           batch(() => {
             into.value = { value, began }
             got?.(value)
           })
         } catch (e) {
           if (this.#gone) break
+          if ((into.value.began ?? 0) > began) continue
           into.value = { ...into.value, error: e as Error }
         }
       } while (next.again)
@@ -606,13 +603,13 @@ export class Computer {
   // which is kept until it no longer does. A tmag that compares only with
   // HEAD answers without a base, and is asked again the same way.
   loadChanges(id: string) {
-    const compared = this.baseOf(id)
     this.#read(this.changesOf(id), async (t) => {
       // What the person names meanwhile is theirs: the page settles nothing over it.
-      let at = compared.value
-      const settle = (v: Compared | null) => {
-        if (compared.value !== at) return
-        compared.value = v
+      let at = this.#bases.get(id)
+      const settle = (v: Compared | undefined) => {
+        if (this.#bases.get(id) !== at) return
+        if (v) this.#bases.set(id, v)
+        else this.#bases.delete(id)
         at = v
       }
       if (at) {
@@ -620,7 +617,7 @@ export class Computer {
           return await this.#changesSince(t, id, at.ref)
         } catch (e) {
           if (at.named || !noBase(e)) throw e
-          settle(null)
+          settle(undefined)
         }
       }
       for (const ref of tried) {
@@ -639,19 +636,15 @@ export class Computer {
   /**
    * Compares a session's changes with a ref the person names, from now on,
    * once it was read: one that names no commit, or a tmag that compares only
-   * with HEAD, fails here and keeps the base before.
+   * with HEAD, fails here and keeps the base before. A read that began with
+   * the base before shows nothing once this one did.
    */
   async compare(id: string, ref: string): Promise<void> {
     const changes = await this.#authorized((t) => this.#changesSince(t, id, ref))
     if (this.#gone) return
     if (!changes.base) throw new Error('tmag on this computer compares a directory only with HEAD.')
-    const into = this.changesOf(id)
-    batch(() => {
-      this.baseOf(id).value = { ref, named: true }
-      into.value = { value: changes, began: ++this.#begun }
-    })
-    // A read in flight began with the base before: it reads once more, with this one.
-    if (this.#running.has(into)) this.loadChanges(id)
+    this.#bases.set(id, { ref, named: true })
+    this.changesOf(id).value = { value: changes, began: ++this.#begun }
   }
 
   loadPatch(id: string, file: string, base?: string) {
@@ -668,14 +661,28 @@ export class Computer {
 
   /** Makes an invitation to pair another device, which this device's credential then pairs. */
   async invite(label: string): Promise<InvitationDoc['pairing']> {
-    const doc = await this.#authorized((t) => api.post<InvitationDoc>(this.base, t, 'credentials/pair', { label }))
+    const doc = await this.#authorized((t) =>
+      api.post<InvitationDoc>(
+        this.base,
+        t,
+        'credentials/pair',
+        { label },
+        (d) => typeof d.pairing?.code === 'string' && typeof d.pairing.expires === 'string',
+      ),
+    )
     return doc.pairing
   }
 
   /** Revokes a credential, this device's included, with those it paired; the devices are read again unless this one went. */
   async revoke(id: string): Promise<RevokedDoc> {
     const doc = await this.#authorized((t) =>
-      api.post<RevokedDoc>(this.base, t, 'credentials/revoke', { credential: id }),
+      api.post<RevokedDoc>(
+        this.base,
+        t,
+        'credentials/revoke',
+        { credential: id },
+        (d) => d.revoked === id && Array.isArray(d.paired),
+      ),
     )
     if (doc.revoked !== this.credential.id && !doc.paired.includes(this.credential.id)) this.loadDevices()
     return doc

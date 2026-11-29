@@ -51,9 +51,7 @@ export function Pair({ adding = false }: { adding?: boolean }) {
     } catch (e) {
       if (!v.shown()) return
       setError(
-        e instanceof Failure && e.code === 'pairing'
-          ? 'That code is wrong, used or expired: run tmag auth pair again.'
-          : explain(e),
+        e instanceof Failure && e.code === 'pairing' ? 'That code is wrong, used or expired: get another.' : explain(e),
       )
       setBusy(false)
     }
@@ -71,9 +69,10 @@ export function Pair({ adding = false }: { adding?: boolean }) {
         )}
         <ol class="steps">
           <li>
-            On the computer, run <pre>tmag auth pair phone</pre>
+            Get a code: from a device you paired, under Computers, Pair another device; or on the computer, from{' '}
+            <pre>tmag auth pair phone</pre>
           </li>
-          <li>Enter the code it prints. A code works once, for ten minutes.</li>
+          <li>Enter it here. A code works once, for ten minutes, and a new one replaces it.</li>
         </ol>
         <form onSubmit={submit}>
           <label class="check">

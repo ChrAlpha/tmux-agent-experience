@@ -27,14 +27,29 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
   const { top, files, truncated, base } = read.value
   const said = comments.value
   // A comment being written shows on its line where its file's patch is
-  // open, and here otherwise.
+  // open, and here otherwise; and so do those said of files no longer listed.
   const apart = writing && (open !== writing.file || !files.some((f) => f.path === writing.file))
+  const unlisted = said.filter((x) => !files.some((f) => f.path === x.file))
   return (
     <div class="changes">
       {read.error && <Stale error={read.error} again={() => c.loadChanges(id)} />}
       {base && <Since c={c} id={id} base={base} />}
       <p class="muted top">{top}</p>
       {apart && <Writing c={c} id={id} w={writing} />}
+      {unlisted.length > 0 && (
+        <div class="moved">
+          <p class="muted">Said of files it no longer lists:</p>
+          {unlisted.map((x, j) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: comments only grow at their end
+            <p key={j} class="comment">
+              <code>
+                {x.file}:{x.line} {x.code}
+              </code>{' '}
+              {x.text}
+            </p>
+          ))}
+        </div>
+      )}
       {!files.length && (
         <p class="empty">
           {!base || base.ref === 'HEAD' ? 'Nothing changed against HEAD.' : `Nothing changed since ${base.ref}.`}
@@ -56,7 +71,7 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
                 {t && <span class="tag">{t}</span>}
                 <span class="count">{count(f)}</span>
               </button>
-              {open === f.path && <Patch c={c} id={id} s={s} file={f.path} base={base?.ref} />}
+              {open === f.path && <Patch c={c} id={id} s={s} file={f.path} base={base} />}
             </li>
           )
         })}
@@ -75,8 +90,8 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
             type="button"
             onClick={() => {
               const draft = c.draftOf(id)
-              const rowsOf = (file: string) => lines(c.patchOf(id, file, base?.ref).value.value ?? '')
-              const note = prompt(said, rowsOf)
+              const rowsOf = (file: string) => lines(c.patchOf(id, file, base?.commit).value.value ?? '')
+              const note = prompt(said, rowsOf, base?.ref)
               draft.value = draft.value ? `${draft.value}\n\n${note}` : note
               comments.value = []
               put()
@@ -233,9 +248,10 @@ function Stale({ error, again }: { error: Error; again: () => void }) {
   )
 }
 
-// Patch is one file's patch, since the base the files are compared with, read
+// Patch is one file's patch, since the commit the list compared with, read
 // when it opens and again whenever the watch reports the session, with the
-// comments said of its lines. A comment stays
+// comments said of its lines, each of which keeps the base it was said on. A
+// comment stays
 // with the line it is about as the patch changes under it; one whose line
 // cannot be told apart in it any more shows at the patch's end, with the
 // line quoted. While a comment is being written, and while the patch could
@@ -251,11 +267,12 @@ function Patch({
   id: string
   s: Session | undefined
   file: string
-  base: string | undefined
+  base: Base | undefined
 }) {
+  const since = base?.commit
   // biome-ignore lint/correctness/useExhaustiveDependencies: each report of the session reads the patch again
-  useEffect(() => c.loadPatch(id, file, base), [c, id, file, base, s])
-  const read = c.patchOf(id, file, base).value
+  useEffect(() => c.loadPatch(id, file, since), [c, id, file, since, s])
+  const read = c.patchOf(id, file, since).value
   const comments = c.commentsOf(id)
   const writing = c.writingOf(id)
   const mine = writing.value?.file === file ? writing.value : null
@@ -280,7 +297,7 @@ function Patch({
   const begins = !writing.value && !read.error
   return (
     <div class="patch">
-      {read.error && <Stale error={read.error} again={() => c.loadPatch(id, file, base)} />}
+      {read.error && <Stale error={read.error} again={() => c.loadPatch(id, file, since)} />}
       {rows.map((l, i) => {
         const a = begins ? anchor(rows, i) : undefined
         const numbered = commentable(l)
@@ -291,7 +308,7 @@ function Patch({
               <button
                 class={cls('line', l.kind)}
                 type="button"
-                onClick={() => (writing.value = { ...a, file, text: '' })}
+                onClick={() => (writing.value = { ...a, file, text: '', ...(base ? { since: base.ref } : {}) })}
               >
                 <span class="no">{l.old ?? ''}</span>
                 <span class="no">{l.new ?? ''}</span>
