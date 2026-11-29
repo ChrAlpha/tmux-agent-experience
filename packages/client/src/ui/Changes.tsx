@@ -33,7 +33,7 @@ export function Changes({ c, id, s, put }: { c: Computer; id: string; s: Session
   return (
     <div class="changes">
       {read.error && <Stale error={read.error} again={() => c.loadChanges(id)} />}
-      {base && <Since c={c} id={id} base={base} />}
+      {base && <Since key={base.ref} c={c} id={id} base={base} />}
       <p class="muted top">{top}</p>
       {apart && <Writing c={c} id={id} w={writing} />}
       {unlisted.length > 0 && (
@@ -129,28 +129,21 @@ function tag(f: Changed, base: Base | undefined): string {
 }
 
 // Since names the base the files are compared with and the commits HEAD made
-// since it, which the person opens; and takes another base: a ref they name,
-// or HEAD for what is not committed. One that names no commit is refused
-// here, and the base before stays.
+// since it, which the person opens; and asks for another base: a ref they
+// name, or HEAD for what is not committed. Until the list shows it, it says
+// so; one tmag refused it says why, with the ref to change, and the base
+// before stays.
 function Since({ c, id, base }: { c: Computer; id: string; base: Base }) {
+  const asked = c.askedOf(id)
+  const ask = asked.value
   const [shown, setShown] = useState(false)
   const [changing, setChanging] = useState(false)
   const [ref, setRef] = useState(base.ref)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const open = changing || !!ask?.error
   const made = base.commits.length + (base.earlier_commits ?? 0)
-  const compare = async (to: string) => {
-    setBusy(true)
-    setError('')
-    try {
-      await c.compare(id, to)
-      setChanging(false)
-      setShown(false)
-    } catch (e) {
-      setError(explain(e))
-    } finally {
-      setBusy(false)
-    }
+  const compare = (to: string) => {
+    c.compare(id, to)
+    setChanging(false)
   }
   return (
     <div class="since">
@@ -172,11 +165,11 @@ function Since({ c, id, base }: { c: Computer; id: string; base: Base }) {
         <button
           class="link"
           type="button"
-          aria-expanded={changing}
+          aria-expanded={open}
           onClick={() => {
+            if (ask?.error) asked.value = null
             setRef(base.ref)
-            setError('')
-            setChanging(!changing)
+            setChanging(!open)
           }}
         >
           Compare with…
@@ -194,12 +187,17 @@ function Since({ c, id, base }: { c: Computer; id: string; base: Base }) {
           {!!base.earlier_commits && <li class="commit muted">and {base.earlier_commits} before them</li>}
         </ol>
       )}
-      {changing && (
+      {ask && !ask.error && (
+        <p class="muted" role="status">
+          Comparing with {ask.ref}…
+        </p>
+      )}
+      {open && (
         <form
           class="base"
           onSubmit={(e) => {
             e.preventDefault()
-            if (ref.trim()) void compare(ref.trim())
+            if (ref.trim()) compare(ref.trim())
           }}
         >
           <input
@@ -211,17 +209,17 @@ function Since({ c, id, base }: { c: Computer; id: string; base: Base }) {
             value={ref}
             onInput={(e) => setRef(e.currentTarget.value)}
           />
-          <button class="primary" type="submit" disabled={busy || !ref.trim()}>
+          <button class="primary" type="submit" disabled={!ref.trim()}>
             Compare
           </button>
-          <button type="button" disabled={busy} onClick={() => void compare('HEAD')}>
+          <button type="button" onClick={() => compare('HEAD')}>
             Uncommitted only
           </button>
         </form>
       )}
-      {error && (
+      {ask?.error && (
         <p class="error" role="alert">
-          {error}
+          Not compared with {ask.ref}: {explain(ask.error)}
         </p>
       )}
     </div>
@@ -272,6 +270,10 @@ function Patch({
   const since = base?.commit
   // biome-ignore lint/correctness/useExhaustiveDependencies: each report of the session reads the patch again
   useEffect(() => c.loadPatch(id, file, since), [c, id, file, since, s])
+  // Opening it reads the list again too: a base that moved since shows with
+  // its own patch.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each file that opens reads the list again
+  useEffect(() => c.loadChanges(id), [c, id, file])
   const read = c.patchOf(id, file, since).value
   const comments = c.commentsOf(id)
   const writing = c.writingOf(id)

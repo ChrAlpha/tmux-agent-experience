@@ -339,14 +339,15 @@ test('pairs another device from the page, and revokes it with the devices it pai
   const it = (await computers(page)).first()
   await expect(it.locator('.device').first()).toContainText('this device')
   await expect(it.locator('.device').first()).toContainText(c?.id ?? '')
-  // A device paired through this one elsewhere, which the list does not
-  // show yet, is not the one a code made now is for.
-  if (c) await credentialBy(c, 'elsewhere')
+  // A device of the same name paired through this one elsewhere, which the
+  // list does not show yet, is not the one a code made now is for.
+  const earlier = c && (await credentialBy(c, 'tablet'))
   await it.getByRole('button', { name: 'Pair another device' }).click()
   await it.getByRole('textbox', { name: 'Device' }).fill('tablet')
   await it.getByRole('button', { name: 'Make a code' }).click()
   await expect(it.locator('.invite')).toContainText('Open http://localhost:4173 on it and enter the code.')
-  await expect(it.locator('.device', { hasText: 'elsewhere' })).toHaveCount(1)
+  await expect(it.locator('.device', { hasText: earlier?.id ?? '-' })).toHaveCount(1)
+  await page.waitForTimeout(2500)
   await expect(it.locator('.invite .code')).toBeVisible()
 
   // The other device enters the code on its own page, and this one sees it paired.
@@ -363,9 +364,23 @@ test('pairs another device from the page, and revokes it with the devices it pai
   await expect(it.locator('.device', { hasText: tablet.id })).toContainText('just now by e2e')
   await it.getByRole('button', { name: 'Done' }).click()
 
-  // The tablet pairs a laptop of its own, which goes with it.
+  // The tablet pairs a laptop of its own, which goes with it: until the
+  // devices are read again, the confirmation warns of any it paired.
   const laptop = await credentialBy(tablet, 'laptop')
-  await it.getByRole('button', { name: 'Revoke tablet' }).click()
+  let reread: () => void = () => {}
+  const held = new Promise<void>((go) => {
+    reread = go
+  })
+  await page.route(
+    (url) => url.pathname === '/v2/credentials',
+    async (route) => {
+      await held
+      await route.continue()
+    },
+  )
+  await it.locator('.device', { hasText: tablet.id }).getByRole('button', { name: 'Revoke tablet' }).click()
+  await expect(it.locator('.confirm p')).toHaveText('tablet stops working at once, and so do any devices it paired.')
+  reread()
   await expect(it.locator('.confirm p')).toHaveText(
     'tablet stops working at once, and so do the devices it paired: laptop.',
   )
@@ -874,10 +889,24 @@ test('works once with a computer it kept twice', async ({ page }) => {
       { name: 'again', credential: b, instance },
     ],
   )
+  // The address kept says which computer it is first; the other has said nothing yet.
+  await page.route(
+    (url) => url.pathname === '/again/v2/info',
+    async (route) => {
+      await new Promise((r) => setTimeout(r, 1500))
+      await route.continue().catch(() => {})
+    },
+  )
   await page.goto('/')
   await expect(page.getByRole('alert')).toContainText('That is localhost, which the page already works with.')
   await expect(row(page, api)).toHaveCount(1)
   await expect(await computers(page)).toHaveCount(1)
+  if (serves('credentials')) {
+    // The credential of the address it forgot is revoked, by what the kept one said.
+    await expect(page.getByRole('alert')).not.toContainText('tmag auth revoke')
+    expect(admitted()).toContain(a?.id)
+    expect(admitted()).not.toContain(b?.id)
+  }
 })
 
 test('reads nothing of a session its computer does not serve', async ({ page }) => {
@@ -1408,6 +1437,30 @@ test('shows what a branch changed since main and its commits, and comments on li
     await page.getByRole('textbox', { name: 'Base' }).fill('main')
     await page.getByRole('button', { name: 'Compare', exact: true }).click()
     await expect(page.locator('.file .path')).toHaveText(['lex.go', 'old.go', 'parse.go'])
+  })
+})
+
+test('shows a patch with the list of its base, though HEAD moved since the list was read', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(api, async (dir, git) => {
+    writeFileSync(join(dir, 'old.go'), 'package parse\n\nfunc Old() {}\n')
+    git('add', 'old.go')
+    git('commit', '-q', '-m', 'add Old')
+    git('checkout', '-q', '-b', 'feat/lex')
+    writeFileSync(join(dir, 'old.go'), 'package parse\n')
+    git('commit', '-q', '-a', '-m', 'feat: without Old')
+    await paired(page)
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await expect(page.getByRole('button', { name: '1 commit' })).toBeVisible()
+    // HEAD goes back past main's last commit, and no agent reports it.
+    git('reset', '-q', '--soft', 'HEAD~2')
+    const old = page.getByRole('button', { name: /old\.go/ })
+    await old.click()
+    await expect(old.locator('.status')).toHaveText('A')
+    await expect(page.getByRole('button', { name: /commit/ })).toHaveCount(0)
+    await expect(page.locator('.patch .line.added', { hasText: 'package parse' })).toBeVisible()
+    await expect(page.locator('.patch .line.removed')).toHaveCount(0)
   })
 })
 

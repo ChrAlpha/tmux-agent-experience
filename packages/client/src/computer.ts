@@ -74,9 +74,15 @@ export interface Read<T> {
  * The base a session's changes are compared with: a ref the person named,
  * or one the page found.
  */
-export interface Compared {
+interface Compared {
   ref: string
   named: boolean
+}
+
+/** A base the person asked for that the list does not show yet, or why it was refused. */
+export interface Asked {
+  ref: string
+  error?: Error
 }
 
 // The refs the page compares a session's changes with until the person
@@ -153,6 +159,7 @@ export class Computer {
   readonly #changes = new Map<string, Signal<Read<ChangesDoc['changes']>>>()
   /** The base each session's changes are compared with, once one is known. */
   readonly #bases = new Map<string, Compared>()
+  readonly #wanted = new Map<string, Signal<Asked | null>>()
   readonly #patches = new Map<string, Signal<Read<string>>>()
   readonly #last = new Map<string, Signal<Read<Turn | null>>>()
   readonly #lastAt = new Map<string, string>()
@@ -414,6 +421,13 @@ export class Computer {
   /** A file's patch, since the commit a list of changes compared with, or against HEAD. */
   patchOf = (id: string, file: string, base?: string) =>
     this.#slot(this.#patches, `${id}\u0000${base ?? ''}\u0000${file}`)
+
+  /** The base the person asked a session's changes to be compared with, until its list shows it. */
+  askedOf(id: string): Signal<Asked | null> {
+    const s = this.#wanted.get(id) ?? signal<Asked | null>(null)
+    this.#wanted.set(id, s)
+    return s
+  }
   /** A session's last turn, read for the lists. */
   lastOf = (id: string) => this.#slot(this.#last, id)
   /** A directory's subdirectories and repository. */
@@ -540,9 +554,8 @@ export class Computer {
   }
 
   // read runs load now, or once more after the run in flight for the same
-  // slot, so that what it shows is never older than what asked for it, nor
-  // than what began later and showed first. What it read goes to got as it
-  // shows. A forgotten computer reads nothing.
+  // slot, so that what it shows is never older than what asked for it. What
+  // it read goes to got as it shows. A forgotten computer reads nothing.
   #read<T>(into: Signal<Read<T>>, load: (token: string) => Promise<T>, got?: (value: T) => void) {
     if (this.#gone) return
     const run = this.#running.get(into)
@@ -560,14 +573,12 @@ export class Computer {
         try {
           const value = await this.#authorized(load)
           if (this.#gone) break
-          if ((into.value.began ?? 0) > began) continue
           batch(() => {
             into.value = { value, began }
             got?.(value)
           })
         } catch (e) {
           if (this.#gone) break
-          if ((into.value.began ?? 0) > began) continue
           into.value = { ...into.value, error: e as Error }
         }
       } while (next.again)
@@ -599,31 +610,40 @@ export class Computer {
   }
 
   // loadChanges reads what a session's directory changed since its base: the
-  // one the person named, or else the first ref tried that names a commit,
-  // which is kept until it no longer does. A tmag that compares only with
-  // HEAD answers without a base, and is asked again the same way.
+  // one the person asked for, which it then keeps, or else the one before;
+  // the one the person named, or else the first ref tried that names a
+  // commit, kept until it no longer does. Every read of a session's changes
+  // runs here, one after another, each with the base as it is when it
+  // begins. A tmag that compares only with HEAD answers without a base, and
+  // is asked again the same way.
   loadChanges(id: string) {
+    const asked = this.askedOf(id)
     this.#read(this.changesOf(id), async (t) => {
-      // What the person names meanwhile is theirs: the page settles nothing over it.
-      let at = this.#bases.get(id)
-      const settle = (v: Compared | undefined) => {
-        if (this.#bases.get(id) !== at) return
-        if (v) this.#bases.set(id, v)
-        else this.#bases.delete(id)
-        at = v
+      const ask = asked.value
+      if (ask && !ask.error) {
+        try {
+          const changes = await this.#changesSince(t, id, ask.ref)
+          if (!changes.base) throw new Error('tmag on this computer compares a directory only with HEAD.')
+          this.#bases.set(id, { ref: ask.ref, named: true })
+          if (asked.value === ask) asked.value = null
+          return changes
+        } catch (e) {
+          if (asked.value === ask) asked.value = { ref: ask.ref, error: e as Error }
+        }
       }
+      const at = this.#bases.get(id)
       if (at) {
         try {
           return await this.#changesSince(t, id, at.ref)
         } catch (e) {
           if (at.named || !noBase(e)) throw e
-          settle(undefined)
+          this.#bases.delete(id)
         }
       }
       for (const ref of tried) {
         try {
           const changes = await this.#changesSince(t, id, ref)
-          if (changes.base) settle({ ref, named: false })
+          if (changes.base) this.#bases.set(id, { ref, named: false })
           return changes
         } catch (e) {
           if (!noBase(e)) throw e
@@ -634,17 +654,14 @@ export class Computer {
   }
 
   /**
-   * Compares a session's changes with a ref the person names, from now on,
-   * once it was read: one that names no commit, or a tmag that compares only
-   * with HEAD, fails here and keeps the base before. A read that began with
-   * the base before shows nothing once this one did.
+   * Asks for a session's changes compared with a ref the person names: the
+   * next read of them compares with it, and keeps it once it did; one that
+   * names no commit, or a tmag that compares only with HEAD, is refused, as
+   * askedOf then says, and the base before stays.
    */
-  async compare(id: string, ref: string): Promise<void> {
-    const changes = await this.#authorized((t) => this.#changesSince(t, id, ref))
-    if (this.#gone) return
-    if (!changes.base) throw new Error('tmag on this computer compares a directory only with HEAD.')
-    this.#bases.set(id, { ref, named: true })
-    this.changesOf(id).value = { value: changes, began: ++this.#begun }
+  compare(id: string, ref: string) {
+    this.askedOf(id).value = { ref }
+    this.loadChanges(id)
   }
 
   loadPatch(id: string, file: string, base?: string) {

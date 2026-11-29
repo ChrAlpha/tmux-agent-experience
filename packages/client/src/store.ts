@@ -7,7 +7,7 @@
 import { batch, computed, effect, signal } from '@preact/signals'
 import * as api from './api'
 import { Computer, type Hooks, type Saved } from './computer'
-import type { Session } from './contract'
+import type { InfoDoc, Session } from './contract'
 import { type Where, where } from './places'
 import { type Home, hash, parse, type Route } from './route'
 import { done, sessions } from './view'
@@ -33,7 +33,15 @@ function saved(): Saved[] {
   }
 }
 
-const keep = () => localStorage.setItem(stored, JSON.stringify(computers.value.map((c) => c.saved())))
+/**
+ * Computers the page forgot as another address of one it works with, while
+ * it revokes the credential it made there: storage keeps them until that
+ * settles, so that a page reloaded meanwhile finds them out, and revokes it,
+ * again.
+ */
+const leaving = new Set<Computer>()
+
+const keep = () => localStorage.setItem(stored, JSON.stringify([...computers.value, ...leaving].map((c) => c.saved())))
 
 // twin is another computer the page works with that is this instance.
 const twin = (c: Computer, instance = c.instance) =>
@@ -42,17 +50,21 @@ const twin = (c: Computer, instance = c.instance) =>
 const twice = (c: Computer, same: Computer) =>
   `That is ${title(same)}, which the page already works with. On it, revoke the credential just made: tmag auth revoke ${c.credential.id}`
 
-// revokeTwin revokes there the credential the page made of a computer it
-// forgot as another address of one it works with, where that computer
-// serves its credentials, and says what became of it: the person revokes
-// one the page could not.
-async function revokeTwin(c: Computer, same: Computer, info = c.info.value): Promise<string> {
+// dropTwin forgets a computer that is another address of one the page works
+// with, at once, and revokes there the credential the page made of it, where
+// the instance serves its credentials, as info says; then says what became
+// of it: the person revokes one the page could not.
+async function dropTwin(c: Computer, same: Computer, info: InfoDoc | null | undefined): Promise<string> {
+  leaving.add(c)
+  forget(c)
   const revoked =
     !!info?.operations?.includes('credentials') &&
     (await c.revoke(c.credential.id).then(
       () => true,
       () => false,
     ))
+  leaving.delete(c)
+  keep()
   return revoked ? `That is ${title(same)}, which the page already works with.` : twice(c, same)
 }
 
@@ -62,8 +74,8 @@ const hooks: Hooks = {
   lost: (c, why) => forget(c, `The computer${c.name ? ` ${c.name}` : ''} ${why}`),
   // A computer that says it is one the page already works with, at another
   // address, is forgotten: the one added last, whose credential is revoked
-  // where it can be. What the page showed at that address it shows at the
-  // other.
+  // where the instance, as it said just now, serves its credentials. What
+  // the page showed at that address it shows at the other.
   identified: (c) => {
     const same = computers.value.includes(c) && twin(c)
     if (!same) return
@@ -72,15 +84,16 @@ const hooks: Hooks = {
     aliases.set(later.name, kept.name)
     const r = route.value
     const moved = 'at' in r && r.at === later.name ? { ...r, at: kept.name } : undefined
+    let dropped: Promise<string> | undefined
     batch(() => {
       // The route moves with the computer, so that no screen shows the
       // forgotten address in between; what the person wrote is the
       // instance's, at either address.
       if (moved) route.value = moved
-      forget(later)
+      dropped = dropTwin(later, kept, c.info.value)
     })
     if (moved) go(moved, { replace: true })
-    void revokeTwin(later, kept).then((why) => {
+    void dropped?.then((why) => {
       notice.value = why
     })
   },
@@ -306,10 +319,7 @@ export async function add(name: string, code: string): Promise<Computer> {
   keep()
   const info = await c.ask(AbortSignal.timeout(5_000))
   const same = info && twin(c, info.instance)
-  if (same) {
-    forget(c)
-    throw new Error(await revokeTwin(c, same, info))
-  }
+  if (same) throw new Error(await dropTwin(c, same, info))
   if (info) c.learn(info)
   void c.connect()
   return c

@@ -91,13 +91,15 @@ function about(d: Device, all: readonly Device[], at: number): string {
 }
 
 // Devices are the credentials a computer admits, this device's first; each
-// other one the person revokes, once they confirmed what goes with it, as
-// the devices read again when they ask show: the devices it paired, and
-// this one where it descends from it, which the page then forgets the
-// computer for. What tmag revoked is what its receipt says.
+// other one the person revokes, once they confirmed what goes with it: the
+// devices it paired, named once the devices read again since they asked
+// showed, and until then any; and this one where it descends from it, which
+// the page then forgets the computer for. What tmag revoked is what its
+// receipt says.
 function Devices({ c }: { c: Computer }) {
   const read = c.devices.value
-  const [asking, setAsking] = useState<string | null>(null)
+  // The device the person asks to revoke, and how many reads began before they asked.
+  const [asking, setAsking] = useState<{ id: string; after: number } | null>(null)
   const [busy, setBusy] = useState(false)
   const [said, setSaid] = useState<{ text: string; error?: boolean } | null>(null)
   const mine = c.credential.id
@@ -140,7 +142,8 @@ function Devices({ c }: { c: Computer }) {
     }
   }
 
-  const goes = asking ? paired(all, asking) : []
+  const goes = asking && paired(all, asking.id)
+  const known = !!asking && fresh(read, asking.after)
   return (
     <>
       {read.error && (
@@ -155,13 +158,13 @@ function Devices({ c }: { c: Computer }) {
             <div class="line1">
               <span class="label">{d.label}</span>
               {d.id === mine && <span class="tag">this device</span>}
-              {d.id !== mine && asking !== d.id && (
+              {d.id !== mine && asking?.id !== d.id && (
                 <button
                   class="link danger"
                   type="button"
                   aria-label={`Revoke ${d.label}`}
                   onClick={() => {
-                    setAsking(d.id)
+                    setAsking({ id: d.id, after: c.begun })
                     setSaid(null)
                     c.loadDevices()
                   }}
@@ -171,11 +174,11 @@ function Devices({ c }: { c: Computer }) {
               )}
             </div>
             <p class="muted mono">{about(d, all, now.value)}</p>
-            {asking === d.id && (
+            {asking?.id === d.id && goes && (
               <div class="confirm">
                 <p>
                   {d.label} stops working at once
-                  {goes.length ? `, and so do the devices it paired: ${labels(goes)}` : ''}.
+                  {cascade(known, goes, ', and so do')}.
                   {goes.some((x) => x.id === mine) &&
                     ` This device was paired through it, so it goes too, and the page forgets ${title(c)}.`}
                 </p>
@@ -202,8 +205,17 @@ function Devices({ c }: { c: Computer }) {
   )
 }
 
-// labels names devices.
-const labels = (devices: readonly Device[]) => devices.map((d) => d.label).join(', ')
+// fresh says whether the devices shown were read since a count of reads
+// begun was taken.
+const fresh = (read: { began?: number }, after: number) => (read.began ?? 0) > after
+
+// cascade says which devices go with one revoked, joined to what goes as
+// so: the devices it paired, by name once the devices were read since the
+// person asked, and any until then.
+function cascade(known: boolean, goes: readonly Device[], so: string): string {
+  if (!known) return `${so} any devices it paired`
+  return goes.length ? `${so} the devices it paired: ${goes.map((d) => d.label).join(', ')}` : ''
+}
 
 /** How long an invitation lasts, as docs/http-api.md says: ten minutes. */
 const invitation = 10 * 60_000
@@ -211,9 +223,10 @@ const invitation = 10 * 60_000
 // Invite pairs another device with a computer: the person names it, and
 // the page shows the code the computer made for it, how to use it and
 // until when. While the code shows, the devices are read every two seconds:
-// one this device paired by that name since the code was made is the other
-// device, which used it. A code that expired says so, and the devices are
-// still read, since a phone may have slept through its use.
+// a device this one paired by that name while the code was good, by the
+// computer's clock, used it or one that replaced it, so the code is spent
+// either way. A code that expired says so, and the devices are still read,
+// since a phone may have slept through its use.
 function Invite({ c }: { c: Computer }) {
   const [open, setOpen] = useState(false)
   const [label, setLabel] = useState('')
@@ -222,10 +235,14 @@ function Invite({ c }: { c: Computer }) {
   const [error, setError] = useState('')
   const mine = c.credential.id
   const all = c.devices.value.value ?? []
-  // The computer's clock: the code was made an invitation's life before it expires.
-  const since = made ? Date.parse(made.expires) - invitation - 1000 : 0
+  // By the computer's clock, the code was made an invitation's life before it expires.
+  const until = made ? Date.parse(made.expires) : 0
   const joined =
-    made && all.find((d) => d.paired_by === mine && d.label === made.label && Date.parse(d.created) >= since)
+    made &&
+    all.find((d) => {
+      const at = Date.parse(d.created)
+      return d.paired_by === mine && d.label === made.label && at >= until - invitation && at <= until
+    })
   const expired = !!made && !joined && Date.parse(made.expires) <= now.value
   const waiting = !!made && !joined
   useEffect(() => {
@@ -328,17 +345,18 @@ function Invite({ c }: { c: Computer }) {
 // does not, or that could not, leaves that to the person, in the terminal
 // there.
 function Forget({ c, manages }: { c: Computer; manages: boolean }) {
-  const [asking, setAsking] = useState(false)
+  // How many reads began before the person asked to forget, while they ask.
+  const [asking, setAsking] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState('')
   const id = c.credential.id
-  if (!asking) {
+  if (asking === null) {
     return (
       <button
         class="link danger"
         type="button"
         onClick={() => {
-          setAsking(true)
+          setAsking(c.begun)
           if (manages) c.loadDevices()
         }}
       >
@@ -369,8 +387,9 @@ function Forget({ c, manages }: { c: Computer; manages: boolean }) {
       setBusy(false)
     }
   }
-  const all = c.devices.value.value
-  const going = all && paired(all, id)
+  const read = c.devices.value
+  const going = paired(read.value ?? [], id)
+  const known = !!read.value && fresh(read, asking)
   return (
     <div class="confirm">
       {failed ? (
@@ -381,12 +400,7 @@ function Forget({ c, manages }: { c: Computer; manages: boolean }) {
       ) : manages ? (
         <p>
           The page forgets {title(c)}, which stops admitting this device
-          {going
-            ? going.length
-              ? `, and the devices it paired: ${labels(going)}`
-              : ''
-            : ', and any devices it paired'}
-          .
+          {cascade(known, going, ', and')}.
         </p>
       ) : (
         <p>
@@ -398,7 +412,7 @@ function Forget({ c, manages }: { c: Computer; manages: boolean }) {
         <button
           type="button"
           onClick={() => {
-            setAsking(false)
+            setAsking(null)
             setFailed('')
           }}
         >
