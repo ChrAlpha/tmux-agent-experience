@@ -642,8 +642,15 @@ func TestABaseThatIsHEAD(t *testing.T) {
 	}
 	git(t, dir, "add", ".")
 	git(t, dir, "commit", "-q", "-m", "many")
+	last := fmt.Sprintf("%s%03d", long, 399)
+	writeIn(t, dir, last, "changed in the work tree\n")
 	if c, err = changesIn(ctx, dir, &main); err != nil || len(c.Files) < 400 {
 		t.Fatalf("since main, with many long paths: %d files, %v", len(c.Files), err)
+	}
+	for _, f := range c.Files {
+		if want := map[bool]string{true: " M", false: "  "}[f.Path == last]; strings.HasPrefix(f.Path, long) && f.Status != want {
+			t.Errorf("%s: status %q, want %q", f.Path[len(long):], f.Status, want)
+		}
 	}
 }
 
