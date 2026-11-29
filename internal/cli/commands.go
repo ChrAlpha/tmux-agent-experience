@@ -596,6 +596,7 @@ func (a *app) cmdChanges(args []string) int {
 	fs := flag.NewFlagSet("changes", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
 	file := fs.String("file", "", "")
+	base := fs.String("base", "", "")
 	pos, err := parse(fs, args)
 	if err == nil && len(pos) != 1 {
 		err = errors.New("expected one target")
@@ -610,7 +611,7 @@ func (a *app) cmdChanges(args []string) int {
 		return a.failOn("changes", pos[0], err)
 	}
 	if *file != "" {
-		patch, err := query.Diff(ctx, v, pos[0], *file)
+		patch, err := query.Diff(ctx, v, pos[0], *file, *base)
 		if err != nil {
 			return a.failOn("changes", pos[0], err)
 		}
@@ -621,7 +622,7 @@ func (a *app) cmdChanges(args []string) int {
 		}
 		return ExitOK
 	}
-	c, err := query.ListChanges(ctx, v, pos[0])
+	c, err := query.ListChanges(ctx, v, pos[0], *base)
 	if err != nil {
 		return a.failOn("changes", pos[0], err)
 	}
@@ -630,6 +631,15 @@ func (a *app) cmdChanges(args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintln(a.stdout, c.Top)
+	if b := c.Base; b != nil {
+		fmt.Fprintf(a.stdout, "since %s at %.12s, %d commits:\n", b.Ref, b.Commit, len(b.Commits)+b.Earlier)
+		for _, cm := range b.Commits {
+			fmt.Fprintf(a.stdout, "  %.12s %s\n", cm.ID, cm.Subject)
+		}
+		if b.Earlier > 0 {
+			fmt.Fprintf(a.stdout, "  … %d earlier\n", b.Earlier)
+		}
+	}
 	for _, f := range c.Files {
 		lines := ""
 		switch {

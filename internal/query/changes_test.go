@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // Only complete status records are files, and a list cut short says so: a
@@ -484,5 +486,110 @@ func TestRulesTheViewCannotKeepFailIt(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("a FIFO for an exclude file held the view up")
+	}
+}
+
+// Against a base, the list and a patch take the commit where HEAD's history
+// meets the base's for HEAD: what the branch committed since it left the
+// base counts with what its work tree changed besides, and what the base
+// committed since does not; the commits are HEAD's since, newest first.
+func TestChangesSinceABase(t *testing.T) {
+	ctx := context.Background()
+	dir := repo(t, "-b", "main")
+	writeIn(t, dir, "a", "one\n")
+	writeIn(t, dir, "b", "gone\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "init")
+	git(t, dir, "switch", "-q", "-c", "work")
+	writeIn(t, dir, "a", "two\n")
+	writeIn(t, dir, "c", "new\n")
+	git(t, dir, "rm", "-q", "b")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "change a, add c, drop b")
+	git(t, dir, "switch", "-q", "main")
+	writeIn(t, dir, "e", "main's own\n")
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "main moves on")
+	git(t, dir, "switch", "-q", "work")
+	writeIn(t, dir, "c", "new\nand more\n")
+	writeIn(t, dir, "d", "untracked\n")
+
+	g, err := openView(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.close()
+	if err := g.against(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.TrimSpace(git(t, dir, "merge-base", "main", "HEAD")); g.base != want {
+		t.Fatalf("base %s, want %s", g.base, want)
+	}
+	commits, earlier, err := g.commits(ctx)
+	if err != nil || earlier != 0 || len(commits) != 1 || commits[0].Subject != "change a, add c, drop b" || commits[0].At.IsZero() {
+		t.Fatalf("commits %+v, %d earlier, %v", commits, earlier, err)
+	}
+	files, _, err := g.status(ctx)
+	if err == nil {
+		err = g.count(ctx, files)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range files {
+		got[f.Status+" "+f.Path] = counted(f)
+	}
+	want := map[string]string{"M  a": "+1 -1", "D  b": "+0 -1", "AM c": "+2 -0", "?? d": "+1 -0"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("since main: %v, want %v", got, want)
+	}
+	patch, err := g.patch(ctx, "c")
+	if err != nil || !strings.Contains(patch, "new file mode") || !strings.Contains(patch, "+and more") {
+		t.Fatalf("c since main: %v\n%s", err, patch)
+	}
+	if _, err := g.patch(ctx, "e"); !errors.Is(err, ErrNoPatch) {
+		t.Fatalf("main's own file: %v", err)
+	}
+
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "keep the work")
+	git(t, dir, "switch", "-q", "--orphan", "alone")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "alone")
+	for _, ref := range []string{"nothing", "-p", "HEAD..main", "work"} {
+		h, err := openView(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.against(ctx, ref); !errors.Is(err, ErrNoBase) {
+			t.Errorf("against %q: %v", ref, err)
+		}
+		h.close()
+	}
+}
+
+// A base lists the last commits of HEAD's since, and counts the others.
+func TestABaseListsItsLastCommits(t *testing.T) {
+	ctx := context.Background()
+	dir := repo(t, "-b", "main")
+	git(t, dir, "commit", "-q", "--allow-empty", "-m", "init")
+	git(t, dir, "switch", "-q", "-c", "work")
+	for i := range maxCommits + 5 {
+		git(t, dir, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("step %d %s", i, strings.Repeat("é", maxSubject)))
+	}
+	g, err := openView(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer g.close()
+	if err := g.against(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	commits, earlier, err := g.commits(ctx)
+	if err != nil || len(commits) != maxCommits || earlier != 5 || !strings.HasPrefix(commits[0].Subject, fmt.Sprintf("step %d ", maxCommits+4)) {
+		t.Fatalf("%d commits, %d earlier, the newest %q, %v", len(commits), earlier, commits[0].Subject, err)
+	}
+	if s := commits[0].Subject; len(s) > maxSubject || !utf8.ValidString(s) || !strings.HasSuffix(s, "…") {
+		t.Errorf("a subject of %d bytes", len(s))
 	}
 }

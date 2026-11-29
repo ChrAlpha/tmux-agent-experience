@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
+	"unicode/utf8"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/helper"
 )
@@ -33,7 +35,8 @@ type gitView struct {
 	top      string // the work tree
 	dir      string // the view's git directory
 	index    string // the repository's index
-	base     string // HEAD's commit, or the empty tree before a first commit
+	head     string // HEAD's commit, or the empty tree before a first commit
+	base     string // what the view compares the work tree against: head, or a base's commit
 	empty    string // the empty tree
 	filemode bool   // whether git counts a file's executable bit
 	symlinks bool   // whether the work tree holds symbolic links as links
@@ -70,10 +73,11 @@ func openView(ctx context.Context, dir string) (*gitView, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &gitView{top: top, index: index, base: empty, empty: empty, filemode: values["filemode"] != "false", symlinks: values["symlinks"] != "false"}
+	g := &gitView{top: top, index: index, head: empty, base: empty, empty: empty, filemode: values["filemode"] != "false", symlinks: values["symlinks"] != "false"}
 	head := "ref: refs/heads/tmag\n"
 	if out, err := repoGit(ctx, top, "rev-parse", "--verify", "--quiet", "HEAD^{commit}"); err == nil {
-		g.base = strings.TrimSpace(out)
+		g.head = strings.TrimSpace(out)
+		g.base = g.head
 		head = g.base + "\n"
 	}
 	if g.dir, err = os.MkdirTemp("", "tmag-git-"); err != nil {
@@ -130,6 +134,77 @@ func (g *gitView) lay(gitDir, common, head, config string) error {
 
 // close removes the view's git directory and what it kept.
 func (g *gitView) close() { _ = os.RemoveAll(g.dir) }
+
+// against makes the view compare the work tree with where HEAD's history
+// meets that of the commit ref names in the repository, instead of with
+// HEAD: that commit becomes the view's HEAD, which git status, the trees
+// the view makes and their counts all start from. Git status then says, in
+// its first letter, what the index holds that the base does not, committed
+// since or staged, and in its second what the work tree changed besides.
+func (g *gitView) against(ctx context.Context, ref string) error {
+	switch {
+	case ref == "" || strings.HasPrefix(ref, "-"):
+		return fmt.Errorf("%w: %q names no commit", ErrNoBase, ref)
+	case g.head == g.empty:
+		return fmt.Errorf("%w: %s has no commit yet", ErrNoBase, g.top)
+	}
+	out, err := repoGit(ctx, g.top, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
+	if err != nil {
+		return fmt.Errorf("%w: %q names no commit in %s", ErrNoBase, ref, g.top)
+	}
+	met, _, err := g.run(ctx, g.index, nil, "merge-base", strings.TrimSpace(out), g.head)
+	if err != nil {
+		return fmt.Errorf("%w: the history of %q and HEAD meet nowhere in %s", ErrNoBase, ref, g.top)
+	}
+	g.base = strings.TrimSpace(met)
+	return os.WriteFile(filepath.Join(g.dir, "HEAD"), []byte(g.base+"\n"), 0o600)
+}
+
+// commits are the commits HEAD has and the base the view compares with
+// has not, newest first: at most maxCommits of them, and how many more.
+func (g *gitView) commits(ctx context.Context) ([]Commit, int, error) {
+	since := g.base + ".." + g.head
+	out, _, err := g.run(ctx, g.index, nil, "log", "-z", "--no-decorate", "--no-show-signature", "--format=%H %ct %s", "--max-count="+strconv.Itoa(maxCommits), since)
+	if err != nil {
+		return nil, 0, err
+	}
+	commits := []Commit{}
+	for rec := range strings.SplitSeq(out, "\x00") {
+		id, rest, _ := strings.Cut(rec, " ")
+		at, subject, ok := strings.Cut(rest, " ")
+		sec, err := strconv.ParseInt(at, 10, 64)
+		if !ok || err != nil {
+			continue
+		}
+		commits = append(commits, Commit{ID: id, Subject: subjectOf(subject), At: time.Unix(sec, 0).UTC()})
+	}
+	if len(commits) < maxCommits {
+		return commits, 0, nil
+	}
+	n, _, err := g.run(ctx, g.index, nil, "rev-list", "--count", since)
+	if err != nil {
+		return nil, 0, err
+	}
+	total, err := strconv.Atoi(strings.TrimSpace(n))
+	if err != nil {
+		return nil, 0, err
+	}
+	return commits, max(0, total-len(commits)), nil
+}
+
+// subjectOf is a commit's subject as one line of valid UTF-8, within
+// maxSubject bytes.
+func subjectOf(s string) string {
+	s = strings.ToValidUTF8(strings.TrimSpace(s), "\uFFFD")
+	if len(s) <= maxSubject {
+		return s
+	}
+	end := maxSubject - len("…")
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end] + "…"
+}
 
 // readMetadata reads a regular file of at most maxPatch bytes, opened so
 // that no FIFO holds it up.

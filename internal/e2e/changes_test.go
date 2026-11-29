@@ -28,6 +28,7 @@ func TestChangesShowWhatAnAgentsDirectoryChanged(t *testing.T) {
 	}
 	run(repo, "add", ".")
 	run(repo, "commit", "-q", "-m", "init")
+	run(repo, "branch", "start")
 	if err := os.WriteFile(filepath.Join(repo, "parse.go"), []byte("package parse\n\nfunc Parse() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +52,27 @@ func TestChangesShowWhatAnAgentsDirectoryChanged(t *testing.T) {
 	}
 	if r := h.tmag("", "changes", sidA[:8], "--file", "../outside"); r.code != 1 || !strings.Contains(r.out, "is no path in") {
 		t.Fatalf("a file outside the repository: %d %s", r.code, r.out)
+	}
+
+	// The agent commits: against HEAD nothing of it is left, and since the
+	// branch it left, all of it, with the commit.
+	run(repo, "commit", "-q", "-am", "parse: add Parse")
+	if r := h.tmag("", "changes", sidA[:8]); r.code != 0 || r.out != resolved(t, repo)+"\n?? notes.md (+1 -0)\n" {
+		t.Fatalf("changes after a commit: %d %q", r.code, r.out)
+	}
+	r := h.tmag("", "changes", sidA[:8], "--base", "start")
+	if lines := strings.Split(r.out, "\n"); r.code != 0 || len(lines) != 6 || !strings.HasPrefix(lines[1], "since start at ") || !strings.HasSuffix(lines[1], ", 1 commits:") ||
+		!strings.HasSuffix(lines[2], " parse: add Parse") || lines[3] != "M  parse.go (+2 -0)" || lines[4] != "?? notes.md (+1 -0)" {
+		t.Fatalf("changes since a base: %d %q", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--base", "start", "--json"); r.code != 0 || !strings.Contains(r.out, `"ref":"start"`) || !strings.Contains(r.out, `"subject":"parse: add Parse"`) {
+		t.Fatalf("changes --base --json: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--base", "start", "--file", "parse.go"); r.code != 0 || !strings.Contains(r.out, "+func Parse() {}") {
+		t.Fatalf("a committed file's patch: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--base", "nowhere"); r.code != 1 || !strings.Contains(r.out, "next: name a branch, tag or commit") {
+		t.Fatalf("changes since no base: %d %s", r.code, r.out)
 	}
 
 	b := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidB, "FAKE_HOOKS": "1"}, filepath.Join(bin, "claude"))
