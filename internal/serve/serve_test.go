@@ -164,6 +164,63 @@ func TestPairingIssuesIndependentCredentials(t *testing.T) {
 		t.Fatal("pairing code reused")
 	}
 }
+
+// A device manages the credentials as the terminal does: it lists them,
+// pairs another device on its own account, and revokes one, itself and
+// what it paired included; a revoked one does none of it.
+func TestCredentialsAreManagedFromADevice(t *testing.T) {
+	s, store, c := fixture(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 })
+	var list struct {
+		Schema      string
+		Instance    string
+		Credentials []auth.Credential
+	}
+	res := call(s, "GET", "/v2/credentials", "", c.Token, "", "")
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &list) != nil || list.Schema != Schema || list.Instance == "" ||
+		len(list.Credentials) != 1 || list.Credentials[0].ID != c.ID || strings.Contains(res.Body.String(), c.Token) {
+		t.Fatalf("list: %d %s", res.Code, res.Body)
+	}
+	if res = call(s, "POST", "/v2/credentials/pair", `{"label":""}`, c.Token, "", ""); res.Code != 400 {
+		t.Fatalf("an empty label: %d", res.Code)
+	}
+	res = call(s, "POST", "/v2/credentials/pair", `{"label":"tablet"}`, c.Token, "", "")
+	var invited struct{ Pairing auth.Invitation }
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &invited) != nil || invited.Pairing.Code == "" {
+		t.Fatalf("pair: %d %s", res.Code, res.Body)
+	}
+	b, _ := json.Marshal(map[string]string{"code": invited.Pairing.Code})
+	var redeemed struct{ Credential auth.Issued }
+	if res = call(s, "POST", "/v2/pair", string(b), "", "", ""); res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &redeemed) != nil ||
+		redeemed.Credential.Label != "tablet" || redeemed.Credential.PairedBy != c.ID {
+		t.Fatalf("redeem: %d %s", res.Code, res.Body)
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{"credential":"0123456789abcdef"}`, c.Token, "", ""); res.Code != 404 {
+		t.Fatalf("revoke of none: %d", res.Code)
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{}`, c.Token, "", ""); res.Code != 400 {
+		t.Fatalf("revoke naming none: %d", res.Code)
+	}
+	other, err := store.Issue(context.Background(), "script", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{"credential":"`+other.ID+`"}`, c.Token, "", ""); res.Code != 200 || !strings.Contains(res.Body.String(), `"paired":[]`) {
+		t.Fatalf("revoke one that paired none: %d %s", res.Code, res.Body)
+	}
+	var revoked struct {
+		Revoked string
+		Paired  []string
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{"credential":"`+c.ID+`"}`, c.Token, "", ""); res.Code != 200 ||
+		json.Unmarshal(res.Body.Bytes(), &revoked) != nil || revoked.Revoked != c.ID || !slices.Equal(revoked.Paired, []string{redeemed.Credential.ID}) {
+		t.Fatalf("revoke itself: %d %s", res.Code, res.Body)
+	}
+	for _, token := range []string{c.Token, redeemed.Credential.Token} {
+		if res = call(s, "GET", "/v2/credentials", "", token, "", ""); res.Code != 401 {
+			t.Fatalf("a revoked credential listed: %d", res.Code)
+		}
+	}
+}
 func TestRevocationClosesAnExistingSubscription(t *testing.T) {
 	stopped := make(chan struct{})
 	s, store, c := fixture(t, func(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
@@ -186,7 +243,7 @@ func TestRevocationClosesAnExistingSubscription(t *testing.T) {
 	defer res.Body.Close()
 	done := make(chan string, 1)
 	go func() { b, _ := io.ReadAll(res.Body); done <- string(b) }()
-	if err = store.Revoke(context.Background(), c.ID, false); err != nil {
+	if _, err = store.Revoke(context.Background(), c.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -285,7 +342,7 @@ func TestRevocationBeforeBodyCompletionPreventsAdmission(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); s.ServeHTTP(w, r) }()
 	<-body.started
-	if err := store.Revoke(context.Background(), c.ID, false); err != nil {
+	if _, err := store.Revoke(context.Background(), c.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	close(body.release)
