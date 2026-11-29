@@ -176,7 +176,11 @@ func TestRevokingRevokesWhatItPaired(t *testing.T) {
 	if version() != 1 {
 		t.Fatalf("a store that holds no pairing is version %d", version())
 	}
-	phone := redeem(s.PairAs(ctx, grant(desk), "phone"))
+	invited, err := s.PairAs(ctx, grant(desk), "phone")
+	if err != nil || version() != 2 {
+		t.Fatalf("a store whose open invitation a credential made is version %d, %v", version(), err)
+	}
+	phone := redeem(invited, nil)
 	tablet := redeem(s.PairAs(ctx, grant(phone), "tablet"))
 	laptop := redeem(s.Pair(ctx, "laptop", 0))
 	if phone.PairedBy != desk.ID || tablet.PairedBy != phone.ID || laptop.PairedBy != "" {
