@@ -92,6 +92,8 @@ func next(cmd, target string, err error) string {
 		return "name it by a longer id or by its pane, as tmag list shows them"
 	case errors.Is(err, query.ErrNoRepository):
 		return "its directory is in no git repository: tmag read shows what its pane shows"
+	case errors.Is(err, query.ErrNoBase):
+		return "name a branch, tag or commit of its repository: git branch in its directory lists the branches"
 	case errors.Is(err, query.ErrNoPatch):
 		return fmt.Sprintf("tmag changes %s lists the files that changed; git diff in its directory shows what tmag does not", target)
 	case errors.Is(err, query.ErrNoReply):

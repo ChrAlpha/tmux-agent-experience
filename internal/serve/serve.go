@@ -586,6 +586,9 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	if file := q.Get("file"); file != "" {
 		args = append(args, "--file="+file)
 	}
+	if q.Has("base") {
+		args = append(args, "--base="+q.Get("base"))
+	}
 	s.relay(w, r, append(args, "--", q.Get("target")), nil)
 }
 

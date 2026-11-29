@@ -39,8 +39,9 @@ Usage:
   tmag watch    [--since SEQ]                  JSON lines: snapshot, then events
   tmag read     <target> [--lines N | --last | --turns N] [--json]
                                                recent pane output, the agent's last reply, or its last turns
-  tmag changes  <target> [--file PATH] [--json]
-                                               what the agent's directory changed against HEAD, or a file's patch
+  tmag changes  <target> [--base REF] [--file PATH] [--json]
+                                               what the agent's directory changed against HEAD, or since
+                                               it left REF, with its commits; or a file's patch
   tmag dirs     [DIR] [--json]                 where an agent may start: recent directories and
                                                templates, or a directory's subdirectories
   tmag send     <target> [--wait | --reply] [--timeout D] [--json] [text | -]
@@ -317,6 +318,8 @@ func (a *app) failOn(cmd, target string, err error) int {
 		code = "not_found"
 	case errors.Is(err, query.ErrNoPatch):
 		code = "no_patch"
+	case errors.Is(err, query.ErrNoBase):
+		code = "no_base"
 	case errors.Is(err, query.ErrAmbiguous):
 		code = "ambiguous"
 	case errors.Is(err, query.ErrEnded):

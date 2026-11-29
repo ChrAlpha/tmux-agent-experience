@@ -428,6 +428,12 @@ func TestChangesNameTheirTarget(t *testing.T) {
 	if r := call(s, "GET", "/v2/changes?target=--json&file=a.go", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "changes --json --file=a.go -- --json" {
 		t.Fatalf("changes: %d %q", r.Code, got)
 	}
+	if r := call(s, "GET", "/v2/changes?target=a&base=-p&file=b", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "changes --json --file=b --base=-p -- a" {
+		t.Fatalf("changes since a base: %d %q", r.Code, got)
+	}
+	if r := call(s, "GET", "/v2/changes?target=a&base=", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "changes --json --base= -- a" {
+		t.Fatalf("changes since an empty base: %d %q", r.Code, got)
+	}
 	if r := call(s, "GET", "/v2/changes", "", c.Token, "", ""); r.Code != 400 {
 		t.Fatalf("changes without a target: %d", r.Code)
 	}

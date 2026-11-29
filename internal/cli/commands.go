@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -596,12 +597,20 @@ func (a *app) cmdChanges(args []string) int {
 	fs := flag.NewFlagSet("changes", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
 	file := fs.String("file", "", "")
+	base := fs.String("base", "", "")
 	pos, err := parse(fs, args)
 	if err == nil && len(pos) != 1 {
 		err = errors.New("expected one target")
 	}
+	if err == nil && flagSet(fs, "base") && *base == "" {
+		err = errors.New("--base names a branch, tag or commit")
+	}
 	if err != nil {
 		return a.usageError("changes", err)
+	}
+	var since *string
+	if flagSet(fs, "base") {
+		since = base
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
@@ -610,7 +619,7 @@ func (a *app) cmdChanges(args []string) int {
 		return a.failOn("changes", pos[0], err)
 	}
 	if *file != "" {
-		patch, err := query.Diff(ctx, v, pos[0], *file)
+		patch, err := query.Diff(ctx, v, pos[0], *file, since)
 		if err != nil {
 			return a.failOn("changes", pos[0], err)
 		}
@@ -621,7 +630,7 @@ func (a *app) cmdChanges(args []string) int {
 		}
 		return ExitOK
 	}
-	c, err := query.ListChanges(ctx, v, pos[0])
+	c, err := query.ListChanges(ctx, v, pos[0], since)
 	if err != nil {
 		return a.failOn("changes", pos[0], err)
 	}
@@ -630,6 +639,19 @@ func (a *app) cmdChanges(args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintln(a.stdout, c.Top)
+	if b := c.Base; b != nil {
+		commits := "commits"
+		if len(b.Commits)+b.Earlier == 1 {
+			commits = "commit"
+		}
+		fmt.Fprintf(a.stdout, "since %s at %.12s, %d %s:\n", b.Ref, b.Commit, len(b.Commits)+b.Earlier, commits)
+		for _, cm := range b.Commits {
+			fmt.Fprintf(a.stdout, "  %.12s %s\n", cm.ID, cm.Subject)
+		}
+		if b.Earlier > 0 {
+			fmt.Fprintf(a.stdout, "  … %d earlier\n", b.Earlier)
+		}
+	}
 	for _, f := range c.Files {
 		lines := ""
 		switch {
@@ -640,7 +662,11 @@ func (a *app) cmdChanges(args []string) int {
 		case f.Filtered:
 			lines = " (filtered)"
 		}
-		fmt.Fprintf(a.stdout, "%-2s %s%s\n", f.Status, f.Path, lines)
+		how := f.Status
+		if c.Base != nil {
+			how = cmp.Or(f.Since, " ") + " " + f.Status
+		}
+		fmt.Fprintf(a.stdout, "%-2s %s%s\n", how, f.Path, lines)
 	}
 	if c.Truncated {
 		fmt.Fprintln(a.stdout, "(and more)")

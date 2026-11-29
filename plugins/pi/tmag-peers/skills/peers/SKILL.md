@@ -65,7 +65,7 @@ command again with the permissions it needs.
 | `tmag wait ID --for idle --timeout 8m` | wait until it is idle |
 | `tmag wait --asked --all --timeout 8m` | wait until every agent you asked owes you nothing more, or needs the user |
 | `tmag read ID --lines 80` | the recent text of its pane, to see what it shows |
-| `tmag changes ID` | what its directory changed against HEAD; `--file PATH` for one file's patch |
+| `tmag changes ID` | what its directory changed against HEAD; `--base main` for all its branch changed since it left `main`, commits included; `--file PATH` for one file's patch |
 | `tmag interrupt ID` | stop its running turn |
 | `tmag request ID REQ` | what an open request asks: the tool and its input |
 | `tmag answer ID REQ allow` | decide an open request, or `deny --message M` (rule 6) |
