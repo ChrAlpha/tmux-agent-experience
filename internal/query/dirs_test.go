@@ -110,9 +110,15 @@ func TestADirectoryNamesItsRepository(t *testing.T) {
 }
 
 // Places are the directories sessions run in and events name, each once at
-// its latest, latest first, as long as each is still a directory.
+// its latest, latest first, as long as each is still a directory, and the
+// agents this computer has.
 func TestPlacesAreWhereSessionsRanLately(t *testing.T) {
 	root := t.TempDir()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
 	a, b, c := filepath.Join(root, "a"), filepath.Join(root, "b"), filepath.Join(root, "c")
 	for _, d := range []string{a, b, c} {
 		if err := os.Mkdir(d, 0o755); err != nil {
@@ -135,7 +141,8 @@ func TestPlacesAreWhereSessionsRanLately(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(p.Recent) != 3 || p.Recent[0].Dir != c || p.Recent[1].Dir != a || p.Recent[2].Dir != b ||
-		!p.Recent[1].At.Equal(at.Add(3*time.Minute)) || p.Templates == nil || len(p.Templates) != 0 {
+		!p.Recent[1].At.Equal(at.Add(3*time.Minute)) || p.Templates == nil || len(p.Templates) != 0 ||
+		len(p.Agents) != 1 || p.Agents[0] != (Installed{Name: "codex"}) {
 		t.Fatalf("places = %+v", p)
 	}
 }

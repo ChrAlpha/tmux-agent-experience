@@ -50,7 +50,7 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 | GET /v2/inspect | target | `inspect --json` |
 | GET /v2/request | target, request | `request --json` |
 | GET /v2/changes | target, optional file and base | `changes --json`: what the agent's directory changed against HEAD, or, with base (a branch, tag or commit), since its history left base's: each file with its status against HEAD and in `since` how it differs from the base, and the commits made since; or one file's patch, which with base names in `base` the ref and the commit it compared with, as the list does |
-| GET /v2/dirs | optional dir | `dirs --json`: without dir, the home directory, the directories sessions ran in lately with their repositories, and the start templates; with an absolute dir in its shortest form, its subdirectories and its repository |
+| GET /v2/dirs | optional dir | `dirs --json`: without dir, the home directory, the directories sessions ran in lately with their repositories, the agents this computer has (`agents`, each a `name`, and in `resume` whether a start opens the agent's picker of the sessions to resume, those whose program is on the PATH serve runs with, which the windows it opens get, in the order claude, codex, pi, omp, every one while that PATH has a relative entry, which a window looks up from the directory it opens in), and the start templates, a template with `missing: true` when the program its command names is not there; with an absolute dir in its shortest form, its subdirectories and its repository |
 | GET /v2/read | target and one of last=1, lines=1..2000 or turns=1..20 | `read --json`; with lines, `ansi`, `cursor` (`x,y`, a cell of the pane counted from 0,0 at its top left), `width` and `height` (the pane's size in cells) show the screen, and `screen` names it for keys. A line the pane wrapped comes as one, longer than `width`: a client draws the pane by wrapping it at `width`. `title`, when the agent's pane title names its work, is that title as `inspect` gives it, read in the same shot and no part of `screen` |
 | GET /v2/watch | optional since cursor, otherwise Last-Event-ID | event stream |
 | POST /v2/act | JSON action | send, interrupt, answer, start or keys result |
@@ -76,9 +76,17 @@ A start carries no target but `agent` (claude, codex, pi or omp) or
 `template` (a name the person set as `@tmag-start-NAME`), an absolute `dir`,
 and optionally `worktree` (a branch) and `text`: it opens the agent's window
 beside serve's, waits until it shows its session, and delivers `text` as a
-send does. One whose agent shows no session in time fails with `pane`, the
-pane its window keeps, beside the error: a read with lines and keys reach
-it there.
+send does. A start whose program the window would not find, looking a
+relative entry of the PATH up from `dir` as its shell does, is refused as
+usage before any window opens: an agent `dirs` does not list, a template it
+marks `missing`, or one only such an entry would hold that `dir` lacks; in
+a `worktree`, whose directory tmag may yet add, such an entry counts as
+holding it. One whose agent shows no session in time fails
+with `pane`, the pane its window keeps, beside the error: a read with lines
+and keys reach it there. One whose window closes before then, as an agent
+that exits at once closes it, fails saying so, and so does one whose pane
+tmux keeps, dead, while `remain-on-exit` is on, as soon as it is dead, with
+the exit status tmux gives.
 Keys carry `target`, `screen` (as a read with lines gave it), and
 `keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, Space, BSpace, C-c,
 y, n, 0-9) after an optional `text`: they are typed only once a shot of the

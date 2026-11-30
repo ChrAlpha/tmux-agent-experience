@@ -107,15 +107,20 @@ const shownPoll = 500 * time.Millisecond
 // WaitShown blocks until the pane shows a session tmag can prove, and
 // returns that session. An agent started in a pane a moment ago, by a person
 // or by another agent with tmux, shows its session from its first hook. It
-// fails with ErrNotFound once the pane is gone.
+// fails with ErrNotFound once the pane is gone, and with a DeadError as soon
+// as it sees tmux keep the pane dead.
 func WaitShown(ctx context.Context, store session.Store, ref eventlog.PaneRef) (Session, error) {
 	tick := time.NewTicker(shownPoll)
 	defer tick.Stop()
 	for {
 		v, w, err := Load(ctx, store)
 		if err == nil {
-			if _, ok := w.Find(ref.Server, ref.ID); !ok {
+			p, ok := w.Find(ref.Server, ref.ID)
+			switch {
+			case !ok:
 				return Session{}, fmt.Errorf("%w: pane %s is gone", ErrNotFound, ref.ID)
+			case p.Dead:
+				return Session{}, fmt.Errorf("pane %s is dead: %w", ref.ID, &DeadError{Status: p.DeadStatus})
 			}
 			if t, err := paneTarget(v, ref, ref.ID); err == nil && t.Session != nil {
 				return *t.Session, nil
@@ -127,6 +132,19 @@ func WaitShown(ctx context.Context, store session.Store, ref eventlog.PaneRef) (
 		case <-tick.C:
 		}
 	}
+}
+
+// DeadError reports a pane whose program has ended, which tmux keeps, dead,
+// while its remain-on-exit option is on: it shows no session, and keeps on
+// its screen what the program printed. Status is the program's exit status
+// as tmux gives it, "" when it gives none.
+type DeadError struct{ Status string }
+
+func (e *DeadError) Error() string {
+	if e.Status == "" {
+		return "its program has ended"
+	}
+	return "its program exited with status " + e.Status
 }
 
 // Reached is where one session of a wait over several stands: the state it

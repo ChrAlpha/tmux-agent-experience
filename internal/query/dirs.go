@@ -21,10 +21,10 @@ import (
 
 // Where an agent may start, for a client that cannot type a path blind:
 // the directories sessions ran in lately, each with the repository it is
-// in, the templates a start may run, and any directory's subdirectories.
-// It is read from the log, the file system and git when asked, and kept
-// nowhere; it reads no file's content, and runs no program a repository's
-// configuration names.
+// in, the agents and templates a start may run, and any directory's
+// subdirectories. It is read from the log, the file system, git and tmag's
+// PATH when asked, and kept nowhere; it reads no file's content, and runs
+// no program a repository's configuration names.
 
 // Repo is the git repository a directory is in: the top of the work tree
 // it is in, the repository's main worktree, and the branch that work tree
@@ -43,20 +43,46 @@ type Place struct {
 	Repo *Repo     `json:"repo,omitempty"`
 }
 
-// Template is a start template the person set as @tmag-start-NAME, and the
-// agent it runs.
+// Installed is an agent this computer has, as tmag start finds it: its
+// program is on the PATH tmag runs with, in an absolute entry, or maybe in
+// a relative one, which a window looks up from the directory it opens in.
+// Resume says whether tmag start opens the agent's own picker of the
+// sessions it ran, to resume one.
+type Installed struct {
+	Name   string `json:"name"`
+	Resume bool   `json:"resume"`
+}
+
+// installedAgents are the agents whose programs the PATH tmag runs with
+// may find, in the order tmag reports agents: every one, while it has a
+// relative entry.
+func installedAgents() []Installed {
+	list := []Installed{}
+	for _, a := range proc.Agents {
+		if onPath(a, "") {
+			list = append(list, Installed{Name: a})
+		}
+	}
+	return list
+}
+
+// Template is a start template the person set as @tmag-start-NAME, the
+// agent it runs, and whether the program its command names is missing.
 type Template struct {
-	Name  string `json:"name"`
-	Agent string `json:"agent"`
+	Name    string `json:"name"`
+	Agent   string `json:"agent"`
+	Missing bool   `json:"missing,omitempty"`
 }
 
 // Places is where an agent may start: the person's home, the directories
-// sessions ran in lately, latest first, and the templates of the tmux
-// server tmag runs in.
+// sessions ran in lately, latest first, the agents this computer has, in
+// the order tmag reports agents, and the templates of the tmux server tmag
+// runs in.
 type Places struct {
-	Home      string     `json:"home,omitempty"`
-	Recent    []Place    `json:"recent"`
-	Templates []Template `json:"templates"`
+	Home      string      `json:"home,omitempty"`
+	Recent    []Place     `json:"recent"`
+	Agents    []Installed `json:"agents"`
+	Templates []Template  `json:"templates"`
 }
 
 // Subdir is a directory in another, and whether it holds a repository's
@@ -89,8 +115,9 @@ const (
 
 // ListPlaces lists where an agent may start: the directories the sessions
 // v shows run in and those the log's events name, each once, at the latest
-// it was named, as long as it is still a directory; and the templates of
-// the tmux server tmag runs in, when it runs in one.
+// it was named, as long as it is still a directory; the agents this
+// computer has; and the templates of the tmux server tmag runs in, when it
+// runs in one.
 func ListPlaces(ctx context.Context, log *eventlog.Log, v View, w *attach.World) (Places, error) {
 	latest := map[string]time.Time{}
 	note := func(dir string, at time.Time) {
@@ -122,7 +149,7 @@ func ListPlaces(ctx context.Context, log *eventlog.Log, v View, w *attach.World)
 		}
 		return strings.Compare(a, b)
 	})
-	p := Places{Recent: []Place{}, Templates: []Template{}}
+	p := Places{Recent: []Place{}, Agents: installedAgents(), Templates: []Template{}}
 	if home, err := os.UserHomeDir(); err == nil {
 		p.Home = home
 	}
@@ -174,7 +201,7 @@ func templates(ctx context.Context, srv tmux.Server) ([]Template, error) {
 		if len(fields) == 0 || !proc.IsAgent(filepath.Base(fields[0])) {
 			continue
 		}
-		list = append(list, Template{Name: strings.TrimPrefix(name, TemplateOption), Agent: filepath.Base(fields[0])})
+		list = append(list, Template{Name: strings.TrimPrefix(name, TemplateOption), Agent: filepath.Base(fields[0]), Missing: !onPath(fields[0], "")})
 	}
 	slices.SortFunc(list, func(a, b Template) int { return strings.Compare(a.Name, b.Name) })
 	return list, nil

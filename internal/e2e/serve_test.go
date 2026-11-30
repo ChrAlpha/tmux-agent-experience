@@ -21,6 +21,45 @@ import (
 
 var serveAddress = regexp.MustCompile(`http://(127\.0\.0\.1:\d+)/v2/info`)
 
+// serving opens tmag serve in a window of the harness's server, as prefix +
+// M-r does, and returns how to call it on an owner's credential: a method, a
+// path and a JSON body give the response's status and body, or 0 and the
+// error that kept it from coming, so that any goroutine may call it.
+func serving(h *harness) func(method, path, body string) (int, string) {
+	h.t.Helper()
+	h.tmux("set-option", "-g", "@tmag-serve", "--addr 127.0.0.1:0")
+	if r := h.tmag("", "serve", "--open", "--server", h.name); r.code != 0 {
+		h.t.Fatalf("serve --open: %d %s", r.code, r.out)
+	}
+	var base string
+	h.eventually("serve's address in tmux", func() bool {
+		base = h.tmux("show-option", "-gqv", "@tmag_api_addr")
+		return base != ""
+	})
+	issued, err := auth.Store{Dir: os.Getenv("TMAG_AUTH_DIR")}.Issue(context.Background(), "e2e client", 0)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	client := &http.Client{Timeout: time.Minute}
+	return func(method, path, body string) (int, string) {
+		req, err := http.NewRequest(method, base+path, strings.NewReader(body))
+		if err != nil {
+			return 0, err.Error()
+		}
+		req.Header.Set("Authorization", "Bearer "+issued.Token)
+		if method == http.MethodPost {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			return 0, err.Error()
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+}
+
 // The local HTTP contract uses the common gates with authenticated owner authority.
 func TestServeCarriesOwnerVerbs(t *testing.T) {
 	h := start(t)

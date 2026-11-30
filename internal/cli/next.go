@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"strings"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 )
@@ -45,6 +47,10 @@ func next(cmd, target string, err error) string {
 	if errors.As(err, &started) {
 		return afterStart(started)
 	}
+	var missing *query.MissingError
+	if errors.As(err, &missing) {
+		return afterMissing(missing)
+	}
 	var inUse addrInUse
 	if errors.As(err, &inUse) {
 		if inUse.tmag {
@@ -82,6 +88,10 @@ func next(cmd, target string, err error) string {
 		return fmt.Sprintf("its window stays: see what holds it with tmag read %s --lines 40. An agent at a trust dialog or a login waits for the person, who answers it there or with tmag keys; Codex in its shared daemon shows its session only with the thread-id title item", target)
 	case errors.Is(err, query.ErrNoWindow):
 		return "run tmag start in a tmux pane: the agent's window opens beside it"
+	case errors.As(err, new(*query.DeadError)):
+		return "tmux keeps its pane, dead, with what it printed, for the person to see in that window"
+	case errors.Is(err, query.ErrClosed):
+		return "what it printed went with its window: only the person can turn on tmux's remain-on-exit, which keeps such a pane, dead, with what it printed"
 	case errors.As(err, new(notShown)):
 		return "it still shows no session: tmag list shows what runs there. An agent at a trust dialog waits for the person; Codex shows its session from its first prompt, and in its shared daemon only with the thread-id title item"
 	case cmd == "wait" && (errors.Is(err, errTimeout) || errors.Is(err, context.DeadlineExceeded)):
@@ -117,6 +127,24 @@ func afterStart(e *query.StartedError) string {
 		return fmt.Sprintf("it runs as %s: tmag list shows it", id)
 	}
 	return fmt.Sprintf("it runs as %s, and what became of the prompt is unknown: run tmag wait %s --for idle,blocked, then tmag read %s --last; do not send the prompt again", id, id, id)
+}
+
+// afterMissing says what to do after a start whose program the window
+// would not find: what tmag dirs lists, and what only the person can do
+// about the PATH, or the template.
+func afterMissing(e *query.MissingError) string {
+	fix := fmt.Sprintf("put %s on that PATH", e.Program)
+	if filepath.IsAbs(e.Program) {
+		fix = fmt.Sprintf("put %s at %s", e.Agent, e.Program)
+	}
+	if e.Template != "" {
+		fix += fmt.Sprintf(", or set %s%s to a command this computer has", query.TemplateOption, e.Template)
+	}
+	has := "tmag dirs lists no agent on this computer"
+	if len(e.Found) > 0 {
+		has = "tmag dirs lists the agents this computer has: " + strings.Join(e.Found, ", ")
+	}
+	return has + "; only the person can " + fix
 }
 
 // nextAfterRefusal says what to do after a refusal, which delivers nothing:

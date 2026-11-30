@@ -42,8 +42,9 @@ Usage:
   tmag changes  <target> [--base REF] [--file PATH] [--json]
                                                what the agent's directory changed against HEAD, or since
                                                it left REF, with its commits; or a file's patch
-  tmag dirs     [DIR] [--json]                 where an agent may start: recent directories and
-                                               templates, or a directory's subdirectories
+  tmag dirs     [DIR] [--json]                 where an agent may start: recent directories, the
+                                               agents installed and templates, or a directory's
+                                               subdirectories
   tmag send     <target> [--wait | --reply] [--timeout D] [--json] [text | -]
                                                deliver a prompt now, or wait for its turn
   tmag reply    <target> [--timeout D] [--json] [text | -]
@@ -286,11 +287,16 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
+// usageError reports err, which cmd's options or arguments caused, then what
+// to do next when there is something to say beyond the error (next).
 func (a *app) usageError(cmd string, err error) int {
 	if a.json {
 		a.emit(map[string]any{"error": map[string]string{"code": "usage", "message": err.Error()}})
 	}
 	fmt.Fprintf(a.stderr, "tmag %s: %v\n", cmd, err)
+	if n := next(cmd, "", err); n != "" {
+		fmt.Fprintf(a.stderr, "%s%s\n", nextPrefix, n)
+	}
 	return ExitUsage
 }
 

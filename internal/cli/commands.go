@@ -686,9 +686,9 @@ func (a *app) cmdChanges(args []string) int {
 }
 
 // cmdDirs shows where an agent may start: the directories sessions ran in
-// lately and the templates set, or a directory's subdirectories, with the
-// repository it is in. It reads the log, the file system and git, and keeps
-// nothing.
+// lately, the agents this computer has and the templates set, or a
+// directory's subdirectories, with the repository it is in. It reads the
+// log, the file system, git and tmag's PATH, and keeps nothing.
 func (a *app) cmdDirs(args []string) int {
 	fs := flag.NewFlagSet("dirs", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
@@ -744,8 +744,15 @@ func (a *app) cmdDirs(args []string) int {
 	for _, r := range p.Recent {
 		fmt.Fprintf(a.stdout, "%s%s\n", r.Dir, repoNote(r.Repo))
 	}
+	for _, ag := range p.Agents {
+		fmt.Fprintf(a.stdout, "agent %s\n", ag.Name)
+	}
 	for _, t := range p.Templates {
-		fmt.Fprintf(a.stdout, "template %s (%s)\n", t.Name, t.Agent)
+		missing := ""
+		if t.Missing {
+			missing = ", missing"
+		}
+		fmt.Fprintf(a.stdout, "template %s (%s%s)\n", t.Name, t.Agent, missing)
 	}
 	return ExitOK
 }

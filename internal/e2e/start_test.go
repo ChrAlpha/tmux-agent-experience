@@ -1,15 +1,20 @@
 package e2e
 
 import (
+	"encoding/json"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 )
 
 // startable gives the windows tmag start opens in the private server env
@@ -18,6 +23,36 @@ func startable(h *harness, env map[string]string) {
 	env["TMAG_BIN"] = filepath.Join(bin, "tmag")
 	for k, v := range env {
 		h.tmux("set-environment", "-g", k, v)
+	}
+}
+
+// withAgents gives the test a PATH on which, of the agents, only the fakes
+// named are: theirs alone in a directory of its own, then the directories
+// of PATH that hold no program of an agent's name. Windows opened from the
+// test, and those their tmag opens, get it too. A computer whose agents
+// share a directory with a program the test runs cannot give it one.
+func withAgents(t *testing.T, names ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range names {
+		if err := os.Link(filepath.Join(bin, name), filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := []string{dir}
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		if !slices.ContainsFunc(proc.Agents, func(agent string) bool {
+			info, err := os.Stat(filepath.Join(d, agent))
+			return err == nil && !info.IsDir() && info.Mode()&0o111 != 0
+		}) {
+			path = append(path, d)
+		}
+	}
+	t.Setenv("PATH", strings.Join(path, string(os.PathListSeparator)))
+	for _, program := range []string{"tmux", "sh", "git"} {
+		if _, err := exec.LookPath(program); err != nil {
+			t.Skipf("%s shares a directory with an agent's program", program)
+		}
 	}
 }
 
@@ -321,6 +356,98 @@ func TestAStartIsRefusedBeforeItsWindowOpens(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repo, ".worktrees", "feat", "t")); err == nil {
 		t.Fatal("a refused start added a worktree")
 	}
+}
+
+// The agents a start may run are those this computer has, on the PATH the
+// window it opens gets: dirs lists them and marks a template whose program
+// is not there, and a start of either, by the person or through serve, is
+// refused before a window opens, naming what the computer has. An agent
+// that exits at once closes its window, which the start says, rather than
+// that no such agent runs: as soon as its pane is dead, when tmux's
+// remain-on-exit keeps it, with the status tmux gives, and what it printed
+// stays there for the person to see; a wait on that pane ends there too.
+func TestAStartOfAMissingAgentOpensNoWindow(t *testing.T) {
+	h := start(t)
+	withAgents(t, "claude", "codex", "pi")
+	gone := filepath.Join(h.dir, "nowhere", "claude")
+	quits := filepath.Join(h.dir, "quits", "claude")
+	if err := os.MkdirAll(filepath.Dir(quits), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(quits, []byte("#!/bin/sh\necho 'quits: no account here' >&2\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.tmux("set-option", "-g", "@tmag-start-gone", gone+" --model x")
+	h.tmux("set-option", "-g", "@tmag-start-quits", quits)
+	// A window opened by mistake would stay, dead, to be counted.
+	h.tmux("set-option", "-g", "remain-on-exit", "on")
+	windows := func() int { return len(strings.Split(h.tmux("list-windows", "-a"), "\n")) }
+	before := windows()
+
+	out := person(h, `t="$TMAG_BIN"
+"$t" dirs --json >"$OUT" 2>&1
+"$t" start omp >>"$OUT" 2>&1; echo "exit $?" >>"$OUT"
+"$t" start gone --dir "$1" >>"$OUT" 2>&1; echo "exit $?" >>"$OUT"`, h.dir)
+	readEventually(t, out,
+		"tmag start: usage: omp is not on the PATH tmag runs with, the one the window it opens gets\n"+
+			"next: tmag dirs lists the agents this computer has: claude, codex, pi; only the person can put omp on that PATH\nexit 2",
+		"tmag start: usage: @tmag-start-gone runs "+gone+", which names no program this computer can run\n"+
+			"next: tmag dirs lists the agents this computer has: claude, codex, pi; only the person can put claude at "+gone+
+			", or set @tmag-start-gone to a command this computer has\nexit 2")
+	if got := windows(); got != before+1 {
+		t.Fatalf("refused starts opened %d windows beside the person's: %s", got-before-1, h.tmux("list-windows", "-a", "-F", "#{window_index} #{pane_start_command}"))
+	}
+	b, _ := os.ReadFile(out)
+	var doc struct {
+		Places query.Places `json:"places"`
+	}
+	if err := json.Unmarshal([]byte(strings.SplitN(string(b), "\n", 2)[0]), &doc); err != nil {
+		t.Fatalf("dirs --json: %v\n%s", err, b)
+	}
+	want := []query.Template{{Name: "gone", Agent: "claude", Missing: true}, {Name: "quits", Agent: "claude"}}
+	if got := doc.Places.Agents; !slices.Equal(got, []query.Installed{{Name: "claude"}, {Name: "codex"}, {Name: "pi"}}) || !slices.Equal(doc.Places.Templates, want) {
+		t.Fatalf("dirs lists agents %+v and templates %+v", got, doc.Places.Templates)
+	}
+
+	// serve runs with the PATH of the client that opened it, as its windows do.
+	call := serving(h)
+	before = windows()
+	if code, body := call(http.MethodGet, "/v2/dirs", ""); code != http.StatusOK || !strings.Contains(body, `"agents":[{"name":"claude","resume":false},{"name":"codex","resume":false},{"name":"pi","resume":false}]`) {
+		t.Fatalf("GET /v2/dirs: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPost, "/v2/act", `{"verb":"start","agent":"omp","dir":"`+h.dir+`"}`); code != http.StatusBadRequest ||
+		!strings.Contains(body, `"code":"usage","message":"usage: omp is not on the PATH tmag runs with`) {
+		t.Fatalf("a start of omp through serve: %d %s", code, body)
+	}
+	if got := windows(); got != before {
+		t.Fatalf("a refused start through serve opened %d windows", got-before)
+	}
+
+	// With remain-on-exit still on, the start ends once the pane is dead,
+	// well within its two minutes, and the pane keeps what the agent printed.
+	dead := filepath.Join(h.dir, "dead")
+	person(h, `"$TMAG_BIN" start quits >"$1" 2>&1; echo "exit $?" >>"$1"`, dead)
+	readEventually(t, dead, "tmag start: claude started in %", ", and its window closed before it showed a session: its program exited with status 3\n"+
+		"next: tmux keeps its pane, dead, with what it printed, for the person to see in that window\nexit 1")
+	b, _ = os.ReadFile(dead)
+	pane := regexp.MustCompile(`started in (%\d+),`).FindSubmatch(b)
+	if pane == nil {
+		t.Fatalf("the start names no pane: %s", b)
+	}
+	// tmux's note that the pane is dead scrolls its first row into history.
+	if got := h.tmux("capture-pane", "-p", "-S", "-", "-t", string(pane[1])); !strings.Contains(got, "quits: no account here") {
+		t.Fatalf("the dead pane shows %q", got)
+	}
+	if r := h.tmag("", "wait", h.target(string(pane[1]))); r.code != 1 || r.out != "tmag wait: pane "+string(pane[1])+" is dead: its program exited with status 3\n"+
+		"next: tmux keeps its pane, dead, with what it printed, for the person to see in that window\n" {
+		t.Fatalf("wait on the dead pane: %d %s", r.code, r.out)
+	}
+
+	h.tmux("set-option", "-g", "remain-on-exit", "off")
+	closed := filepath.Join(h.dir, "closed")
+	person(h, `"$TMAG_BIN" start quits >"$1" 2>&1; echo "exit $?" >>"$1"`, closed)
+	readEventually(t, closed, "tmag start: claude started in %", ", and its window closed before it showed a session\n"+
+		"next: what it printed went with its window: only the person can turn on tmux's remain-on-exit, which keeps such a pane, dead, with what it printed\nexit 1")
 }
 
 // tmux expands a start directory as a format, and ends a command at an
