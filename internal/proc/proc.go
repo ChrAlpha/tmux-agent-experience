@@ -369,6 +369,46 @@ func Running(ctx context.Context, pid int, start string) bool {
 	return running(ctx, pid, start)
 }
 
+// Gone reports whether the process with this pid that started at start has
+// exited, for a watch that asks often: on Linux it reads that one process,
+// as Running does; elsewhere it asks the kernel whether any process has the
+// pid, which reads no process table and so cannot tell a pid reused since.
+// What it cannot tell, it reports running.
+func Gone(ctx context.Context, pid int, start string) bool {
+	if pid <= 0 || ctx.Err() != nil {
+		return false
+	}
+	return gone(ctx, pid, start)
+}
+
+// StartedAt reports whether the process with this pid started at lstart, a
+// start as `LC_ALL=C TZ=UTC ps -o lstart=` prints it ("Tue Nov  3 07:52:51
+// 2026"), which is how Claude Code writes its own off Linux. A Process's
+// Start there is lstart in its reader's locale and time zone instead, so the
+// process's start is read again that way, and the two compared as the same
+// instant, whatever their spacing. What is no such start, or cannot be read
+// within ctx, is not the process's start.
+func StartedAt(parent context.Context, pid int, lstart string) bool {
+	want, ok := parseLstart(lstart)
+	if !ok || pid <= 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	cmd := helper.Command(ctx, "ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
+	out, err := cmd.Output()
+	got, ok := parseLstart(string(out))
+	return err == nil && ok && got.Equal(want)
+}
+
+// parseLstart reads a start as ps prints lstart in the C locale and UTC:
+// strftime's %c, whose day of the month a space pads.
+func parseLstart(s string) (time.Time, bool) {
+	t, err := time.Parse("Mon Jan _2 15:04:05 2006", strings.TrimSpace(s))
+	return t, err == nil
+}
+
 // Alive reports whether the process with p's pid is still p.
 func (t *Table) Alive(pid int, start string) bool {
 	q, ok := t.Get(pid)

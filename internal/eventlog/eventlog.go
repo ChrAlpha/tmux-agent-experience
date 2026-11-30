@@ -155,9 +155,13 @@ const (
 	Attach = "Attach" // a pane started showing the session
 	Detach = "Detach" // a pane stopped showing the session
 	Exit   = "Exit"   // the session's process ended without SessionEnd
-	Idle   = "Idle"   // a native status file ended a turn no hook reported
+	Idle   = "Idle"   // a native status file ended a turn no hook reported, with any dialog it left open
 	Owes   = "Owes"   // what the session owes changed outside its hooks and a prompt to it
 	Start  = "Start"  // tmag started the session's agent in a window
+	// Working reports a dialog that a native status file proved closed while
+	// no hook did, as the person's answer in the agent leaves it: the turn
+	// goes on.
+	Working = "Working"
 	// StartedBy reports, after a Start, the agent session that started the
 	// session, which its record keeps from then on.
 	StartedBy = "StartedBy"

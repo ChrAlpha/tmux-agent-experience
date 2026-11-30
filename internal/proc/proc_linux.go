@@ -134,6 +134,9 @@ func running(ctx context.Context, pid int, start string) bool {
 	return start == "" || p.Start == start
 }
 
+// gone reads the one process.
+func gone(ctx context.Context, pid int, start string) bool { return !running(ctx, pid, start) }
+
 // readProcEntry reads one /proc entry: stat always, cmdline only when
 // the executable name can be an agent or launcher.
 func readProcEntry(ctx context.Context, pid int) (Process, bool) {
