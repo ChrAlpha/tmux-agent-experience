@@ -433,7 +433,9 @@ func TestAStartIsRefusedBeforeItsWindowOpens(t *testing.T) {
 // The agents a start may run are those this computer has, on the PATH the
 // window it opens gets: dirs lists them and marks a template whose program
 // is not there, and a start of either, by the person or through serve, is
-// refused before a window opens, naming what the computer has. An agent
+// refused before a window opens, naming what the computer has. A template
+// resumes as its agent does when its program is there, whatever PATH holds
+// of the agent's own, and dirs says so of each template. An agent
 // that exits at once closes its window, which the start says, rather than
 // that no such agent runs: as soon as its pane is dead, when tmux's
 // remain-on-exit keeps it, with the status tmux gives, and what it printed
@@ -451,6 +453,8 @@ func TestAStartOfAMissingAgentOpensNoWindow(t *testing.T) {
 	}
 	h.tmux("set-option", "-g", "@tmag-start-gone", gone+" --model x")
 	h.tmux("set-option", "-g", "@tmag-start-quits", quits)
+	// oh-my-pi, which the PATH lacks, by a path of its own.
+	h.tmux("set-option", "-g", "@tmag-start-pinned", filepath.Join(bin, "omp")+" --model x")
 	// A window opened by mistake would stay, dead, to be counted.
 	h.tmux("set-option", "-g", "remain-on-exit", "on")
 	windows := func() int { return len(strings.Split(h.tmux("list-windows", "-a"), "\n")) }
@@ -476,7 +480,7 @@ func TestAStartOfAMissingAgentOpensNoWindow(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.SplitN(string(b), "\n", 2)[0]), &doc); err != nil {
 		t.Fatalf("dirs --json: %v\n%s", err, b)
 	}
-	want := []query.Template{{Name: "gone", Agent: "claude", Missing: true}, {Name: "quits", Agent: "claude"}}
+	want := []query.Template{{Name: "gone", Agent: "claude", Missing: true}, {Name: "pinned", Agent: "omp", Resume: true}, {Name: "quits", Agent: "claude", Resume: true}}
 	if got := doc.Places.Agents; !slices.Equal(got, []query.Installed{{Name: "claude", Resume: true}, {Name: "codex", Resume: true}, {Name: "pi", Resume: true}}) || !slices.Equal(doc.Places.Templates, want) {
 		t.Fatalf("dirs lists agents %+v and templates %+v", got, doc.Places.Templates)
 	}
@@ -484,7 +488,8 @@ func TestAStartOfAMissingAgentOpensNoWindow(t *testing.T) {
 	// serve runs with the PATH of the client that opened it, as its windows do.
 	call := serving(h)
 	before = windows()
-	if code, body := call(http.MethodGet, "/v2/dirs", ""); code != http.StatusOK || !strings.Contains(body, `"agents":[{"name":"claude","resume":true},{"name":"codex","resume":true},{"name":"pi","resume":true}]`) {
+	if code, body := call(http.MethodGet, "/v2/dirs", ""); code != http.StatusOK || !strings.Contains(body, `"agents":[{"name":"claude","resume":true},{"name":"codex","resume":true},{"name":"pi","resume":true}],`+
+		`"templates":[{"name":"gone","agent":"claude","missing":true,"resume":false},{"name":"pinned","agent":"omp","resume":true},{"name":"quits","agent":"claude","resume":true}]`) {
 		t.Fatalf("GET /v2/dirs: %d %s", code, body)
 	}
 	if code, body := call(http.MethodPost, "/v2/act", `{"verb":"start","agent":"omp","dir":"`+h.dir+`"}`); code != http.StatusBadRequest ||

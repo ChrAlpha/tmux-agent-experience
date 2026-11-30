@@ -69,10 +69,15 @@ func installedAgents() []Installed {
 
 // Template is a start template the person set as @tmag-start-NAME, the
 // agent it runs, and whether the program its command names is missing.
+// Resume says whether tmag start NAME --resume opens the agent's picker of
+// the sessions it ran: tmag opens that agent's, as an Installed agent's
+// Resume says, and the template's program is there, whether or not PATH has
+// the agent's own.
 type Template struct {
 	Name    string `json:"name"`
 	Agent   string `json:"agent"`
 	Missing bool   `json:"missing,omitempty"`
+	Resume  bool   `json:"resume"`
 }
 
 // Places is where an agent may start: the person's home, the directories
@@ -202,7 +207,9 @@ func templates(ctx context.Context, srv tmux.Server) ([]Template, error) {
 		if len(fields) == 0 || !proc.IsAgent(filepath.Base(fields[0])) {
 			continue
 		}
-		list = append(list, Template{Name: strings.TrimPrefix(name, TemplateOption), Agent: filepath.Base(fields[0]), Missing: !onPath(fields[0], "")})
+		agent, found := filepath.Base(fields[0]), onPath(fields[0], "")
+		_, resume := resumes[agent]
+		list = append(list, Template{Name: strings.TrimPrefix(name, TemplateOption), Agent: agent, Missing: !found, Resume: resume && found})
 	}
 	slices.SortFunc(list, func(a, b Template) int { return strings.Compare(a.Name, b.Name) })
 	return list, nil
