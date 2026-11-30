@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -139,5 +140,37 @@ func TestTurnsBounds(t *testing.T) {
 		if _, err := Turns(context.Background(), write(t, claudeOther), ClaudeJSONL, n); err == nil {
 			t.Errorf("%d turns read", n)
 		}
+	}
+}
+
+// A turn whose reply Turns cut says so, whatever its bytes tell: a reply of
+// characters three bytes long ends below the bound, and a reply of the
+// bound's length that ends with an ellipsis of its own was not cut. Last
+// gives the reply whole, and says nothing cut.
+func TestATurnSaysWhenItsReplyWasCut(t *testing.T) {
+	turn := func(id, reply string) []string {
+		return []string{
+			`{"type":"user","promptId":"` + id + `","isSidechain":false,"origin":{"kind":"human"},"message":{"role":"user","content":"go on"}}`,
+			`{"type":"assistant","isSidechain":false,"message":{"id":"m` + id + `","role":"assistant","content":[{"type":"text","text":"` + reply + `"}]}}`,
+		}
+	}
+	long := strings.Repeat("中", maxText/3+1)
+	own := strings.Repeat("a", maxText-len("…")) + "…"
+	got := turnsOf(t, ClaudeJSONL, 2, append(turn("p1", long), turn("p2", own)...)...)
+	if len(got) != 2 {
+		t.Fatalf("got %d turns", len(got))
+	}
+	if r := got[0].Reply; !got[0].Cut || len(r) >= maxText || !strings.HasSuffix(r, "…") || !utf8.ValidString(r) {
+		t.Errorf("a reply cut to %d bytes, cut %v", len(r), got[0].Cut)
+	}
+	if got[1].Cut || got[1].Reply != own {
+		t.Errorf("a reply of %d bytes, cut %v", len(got[1].Reply), got[1].Cut)
+	}
+	b, err := json.Marshal(got)
+	if err != nil || strings.Count(string(b), `"cut":true`) != 1 || strings.Count(string(b), `"cut"`) != 1 {
+		t.Errorf("turns as JSON say cut %d times: %v", strings.Count(string(b), `"cut"`), err)
+	}
+	if whole, err := Last(context.Background(), write(t, turn("p1", long)...), ClaudeJSONL); err != nil || whole.ID != "p1" || whole.Reply != long || whole.Cut {
+		t.Errorf("Last gives turn %q, %d bytes, cut %v, %v", whole.ID, len(whole.Reply), whole.Cut, err)
 	}
 }
