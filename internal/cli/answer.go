@@ -85,9 +85,12 @@ func (a *app) cmdAnswer(args []string) int {
 	return ExitOK
 }
 
-// answerWindow is how long an answer hook waits, a little less than the
-// timeout its plugin gives it, so that it leaves on its own terms.
-const answerWindow = 590 * time.Second
+// answerWindow is how long an answer hook waits at most: as long as a dialog
+// may stay up, since the hook leaves as soon as its dialog closed or its
+// agent is gone (watchDialog). It is ten seconds less than the hour its
+// plugin's timeout gives it, which Claude Code honours past its 600 s
+// default, so that it leaves on its own terms.
+const answerWindow = 3590 * time.Second
 
 // dialogPoll is how often an answer hook looks again, while it waits, at what
 // may end its dialog without a decision through tmag: its request, Claude

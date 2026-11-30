@@ -12,9 +12,10 @@
   failure reasons reach the view; Pi interrupts through its proven inbox, and
   a Codex send into an active turn steers with `expectedTurnId`; amended
   2026-11-17: the person types into a pane with `keys`, on the screen they
-  read; amended 2026-11-30: an answer hook leaves once Claude Code's status
-  file shows its dialog closed, which closes its request, or its agent gone,
-  and reads close the dialogs that file shows closed beside no hook
+  read; amended 2026-11-30: an answer hook waits up to an hour and leaves
+  once Claude Code's status file shows its dialog closed, which closes its
+  request, or its agent gone, and reads close the dialogs that file shows
+  closed beside no hook
 - Date: 2026-11-03
 - Evidence: [Claude Code control channels](../research/claude-control-channels.md)
   (2.1.317), [Codex control channels](../research/codex-control-channels.md)
@@ -336,10 +337,11 @@ answered it. A request closes with its prompt.
   in the file, which says busy while one is up, never waiting, so leaving
   subagents out is required: a subagent's request, and any request of a
   session a subagent's request also blocks, closes only as hooks close it.
-  On a signal, from its start, its own timeout (590 s, inside the plugin's
-  600 s) or any error it exits 0 and prints nothing, even for a connection
-  it was serving when told to leave. The dialog is up throughout, so
-  waiting costs nothing.
+  On a signal, from its start, its own timeout or any error it exits 0 and
+  prints nothing, even for a connection it was serving when told to leave.
+  Its timeout is 3590 s, inside the plugin's 3600 s, which Claude Code
+  honours past its 600 s default: a dialog answered from a phone may stay up
+  for an hour. The dialog is up throughout, so waiting costs nothing.
 - **Codex daemon.** tmag's hook marks the prompt from `PermissionRequest`,
   which Codex fires before prompting. Its payload names no call, but every
   approval the daemon sends names one as `itemId`, the id `PreToolUse`

@@ -14,6 +14,7 @@ import (
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/answer"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/binpath"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/claudestatus"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
@@ -309,5 +310,40 @@ func TestFailOpenReturnsAPanicAsAFailure(t *testing.T) {
 	failure := errors.New("failure")
 	if err := failOpen(func() error { return failure }); !errors.Is(err, failure) {
 		t.Fatalf("a failure returned %v", err)
+	}
+}
+
+// The answer hook leaves on its own terms ten seconds before Claude Code
+// would end it: its window is tied to the PermissionRequest timeout its
+// plugin gives it.
+func TestAnswerWindowEndsBeforeThePluginTimeout(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "plugins", "claude", "tmag", "hooks", "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string
+				Timeout int
+			}
+		}
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var timeouts []int
+	for _, g := range doc.Hooks["PermissionRequest"] {
+		for _, h := range g.Hooks {
+			if h.Command == binpath.AnswerHookCommand(proc.Claude) {
+				timeouts = append(timeouts, h.Timeout)
+			}
+		}
+	}
+	if len(timeouts) != 1 {
+		t.Fatalf("the plugin runs the answer hook with timeouts %v", timeouts)
+	}
+	if margin := time.Duration(timeouts[0])*time.Second - answerWindow; margin != 10*time.Second {
+		t.Fatalf("the plugin gives the answer hook %d s and it waits %s: %s before, want 10s", timeouts[0], answerWindow, margin)
 	}
 }
