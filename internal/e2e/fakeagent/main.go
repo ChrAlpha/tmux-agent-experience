@@ -43,7 +43,9 @@
 // words, starts a turn that lasts a minute unless "/end" or an interrupt ends
 // it first.
 // A line "/end" typed while a turn runs ends it at once, as its time running
-// out would; outside a turn it is a slash command like the others. A prompt
+// out would; outside a turn it is a slash command like the others. A line
+// "/quit" typed while no turn runs ends the agent and its session, as the
+// agents' own /quit does. A prompt
 // "tmag ARGS", or one whose last line is, as a peer's prompt under tmag's
 // first line may be, is a turn whose Bash tool runs tmag ARGS, with the
 // variable the agent sets for its tools naming the session, whether the
@@ -468,6 +470,9 @@ loop:
 				record(in.line)
 				ends = nil
 				end()
+			case ends == nil && in.line == "/quit":
+				record(in.line)
+				break loop
 			case ends != nil:
 				waiting = append(waiting, in.line)
 			default:
