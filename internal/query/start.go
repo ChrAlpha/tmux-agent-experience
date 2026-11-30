@@ -117,7 +117,12 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 		return Started{}, &RefusedError{RefuseAgent, "only the person picks a session in an agent's resume picker"}
 	}
 	here, ok := w.Enclosing(os.Getpid())
-	if !ok {
+	switch {
+	case !ok && len(w.Unlisted) > 0 && w.Proc.UnderTmux(os.Getpid()):
+		// A server tmag may run in did not list its panes: which pane tmag
+		// runs in is unknown, not none.
+		return Started{}, fmt.Errorf("the pane tmag runs in: %w", ErrUnlisted)
+	case !ok:
 		return Started{}, ErrNoWindow
 	}
 	srv := tmux.Server{Socket: here.Server}

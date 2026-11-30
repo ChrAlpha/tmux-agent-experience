@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -266,6 +267,77 @@ func TestAStartThatShowsNoSessionLeavesItsWindow(t *testing.T) {
 	panes := h.tmux("list-panes", "-a", "-F", "#{pane_current_command}")
 	if strings.Count(panes, "claude") != 1 {
 		t.Fatalf("the started agent's window is gone: %q", panes)
+	}
+}
+
+// A tmux server that listens but does not list its panes in time proves
+// nothing of them: a start from one of its panes opens nothing and says so,
+// rather than that it runs in no pane; one whose window opened waits on for
+// its session and ends as the timeout it is, with its pane, never as a
+// window that closed; and a wait on that pane, a read of it and keys for it
+// say neither that it is gone nor that no agent runs there.
+func TestAServerThatDoesNotListItsPanesProvesNoPaneGone(t *testing.T) {
+	h := start(t)
+	startable(h, map[string]string{"FAKE_SESSION": sidC, "FAKE_OUT": filepath.Join(h.dir, "c")})
+	// The tmux of the person's tmag, first on its PATH: while slow exists,
+	// it lists panes only after tmag stopped waiting for it, and a window it
+	// opens makes slow.
+	real, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper, slow := t.TempDir(), filepath.Join(h.dir, "slow")
+	script := fmt.Sprintf(`#!/bin/sh
+case " $* " in
+*" new-window "*) %[1]q "$@"; s=$?; : >%[2]q; exit $s ;;
+*" list-panes "*) [ -e %[2]q ] && sleep 5 ;;
+esac
+exec %[1]q "$@"
+`, real, slow)
+	if err := os.WriteFile(filepath.Join(wrapper, "tmux"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(slow, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	windows := func() int { return len(strings.Split(h.tmux("list-windows", "-a"), "\n")) }
+	before := windows()
+	own := filepath.Join(h.dir, "own")
+	person(h, `PATH="$1:$PATH" "$TMAG_BIN" start claude >"$2" 2>&1; echo "exit $?" >>"$2"`, wrapper, own)
+	readEventually(t, own, "tmag start: the pane tmag runs in: its tmux server did not list its panes\n"+
+		"next: nothing was done: run the same tmag start again\nexit 1")
+	if got := windows(); got != before+1 {
+		t.Fatalf("a start that did not find its own pane opened %d windows beside the person's", got-before-1)
+	}
+
+	if err := os.Remove(slow); err != nil {
+		t.Fatal(err)
+	}
+	opened := filepath.Join(h.dir, "opened")
+	person(h, `PATH="$1:$PATH" "$TMAG_BIN" start claude --timeout 6s --json >"$2" 2>&1; echo "exit $?" >>"$2"`, wrapper, opened)
+	readEventually(t, opened, "which shows no session tmag can prove yet", "next: its window stays: see what holds it with tmag read %", "exit 4")
+	b, _ := os.ReadFile(opened)
+	var doc struct {
+		Pane eventlog.PaneRef `json:"pane"`
+	}
+	if err := json.Unmarshal([]byte(strings.SplitN(string(b), "\n", 2)[0]), &doc); err != nil || doc.Pane.ID == "" {
+		t.Fatalf("the start names no pane: %v\n%s", err, b)
+	}
+	pane := doc.Pane.ID
+	if got := h.tmux("list-panes", "-a", "-F", "#{pane_id} #{pane_current_command}"); !strings.Contains(got, pane+" claude") {
+		t.Fatalf("the agent's window is gone: %s", got)
+	}
+
+	checks := filepath.Join(h.dir, "checks")
+	person(h, `t="$TMAG_BIN"; PATH="$1:$PATH"
+"$t" wait "$3" --timeout 3s >"$2" 2>&1; echo "exit $?" >>"$2"
+"$t" read "$3" --lines 5 --json >>"$2" 2>&1; echo "exit $?" >>"$2"
+"$t" keys "$3" --screen 5:`+strings.Repeat("0", 64)+` Enter --json >>"$2" 2>&1; echo "exit $?" >>"$2"`, wrapper, checks, pane)
+	readEventually(t, checks, "tmag wait: timed out after 3s: "+pane+" shows no session tmag can prove\n", "exit 4\n")
+	for _, cmd := range []string{"read", "keys"} {
+		readEventually(t, checks, `{"error":{"code":"error","message":"pane `+pane+`: its tmux server did not list its panes"},"schema":"tmag/v2"}`+"\n"+
+			"tmag "+cmd+": pane "+pane+": its tmux server did not list its panes\n"+
+			"next: nothing was done: run the same tmag "+cmd+" again\nexit 1\n")
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -93,13 +94,16 @@ type View struct {
 	// here is the pane the caller runs in, as its process tree proves it:
 	// names resolve in its tmux session.
 	here *tmux.Pane
+	// unlisted are the servers that listen but did not list their panes:
+	// the view proves nothing of their panes (see attach.World.Unlisted).
+	unlisted []string
 }
 
 // Build computes the view from the world and the stored sessions. It writes
 // nothing: it shows what reconciliation would make of the world.
 func Build(w *attach.World, recs []session.Record) View {
 	live, _ := attach.Live(w, recs)
-	v := View{Sessions: []Session{}, Panes: []Pane{}, records: live}
+	v := View{Sessions: []Session{}, Panes: []Pane{}, records: live, unlisted: w.Unlisted}
 	v.links = attach.Links(w, live)
 	shown := map[[2]string][]Shown{}
 	for _, l := range v.links {
@@ -252,11 +256,15 @@ func TakeSnapshot(ctx context.Context, log *eventlog.Log) (Snapshot, error) {
 	return Snapshot{Seq: seq, Caller: callerFor(ctx, v, w), View: v}, ctx.Err()
 }
 
-// Errors returned by target resolution and waiting.
+// Errors returned by target resolution and waiting. ErrUnlisted reports a
+// pane of a tmux server that listens but did not list its panes when tmag
+// looked: nothing tmag saw says whether an agent runs there, or whether the
+// pane is gone.
 var (
 	ErrNotFound  = errors.New("no such agent")
 	ErrAmbiguous = errors.New("ambiguous target")
 	ErrEnded     = errors.New("agent session ended")
+	ErrUnlisted  = errors.New("its tmux server did not list its panes")
 )
 
 var paneSpec = regexp.MustCompile(`^(?:(.+):)?(%\d+)$`)
@@ -385,7 +393,8 @@ func isName(target string) bool {
 }
 
 // paneTarget is what a pane shows, as the view has it; typed is the target
-// as given.
+// as given. A pane the view does not hold runs no agent, unless its server
+// did not list its panes.
 func paneTarget(v View, ref eventlog.PaneRef, typed string) (Target, error) {
 	for i := range v.Panes {
 		p := &v.Panes[i]
@@ -403,6 +412,9 @@ func paneTarget(v View, ref eventlog.PaneRef, typed string) (Target, error) {
 	where := ref.ID
 	if typed != ref.ID {
 		where = typed + " (" + ref.ID + ")"
+	}
+	if slices.Contains(v.unlisted, ref.Server) {
+		return Target{}, fmt.Errorf("pane %s: %w", where, ErrUnlisted)
 	}
 	return Target{}, fmt.Errorf("%w in pane %s", ErrNotFound, where)
 }

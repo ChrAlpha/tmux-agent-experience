@@ -898,8 +898,9 @@ func (a *app) shown(ctx context.Context, target string, timeout time.Duration) (
 		return *t.Session, nil
 	case err == nil:
 		ref = eventlog.PaneRef{Server: t.Pane.Server, ID: t.Pane.ID}
-	case errors.Is(err, query.ErrNotFound):
-		// A pane whose agent does not run yet.
+	case errors.Is(err, query.ErrNotFound), errors.Is(err, query.ErrUnlisted):
+		// A pane whose agent does not run yet, or whose server did not list
+		// it this time.
 		var perr error
 		if ref, perr = query.PaneOf(ctx, v, target); perr != nil {
 			return query.Session{}, err

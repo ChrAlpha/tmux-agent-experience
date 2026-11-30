@@ -35,7 +35,10 @@ and storage. Tokens are delivered only at issuance and are never put in URLs.
 - Local command usage: 400; timeout: 504; other command error: 422, whose
   code says what a client can tell apart: `records_unavailable`,
   `not_found`, `no_reply`, `no_patch`, `no_base`, `no_repository` (a
-  directory in no git repository), `ambiguous`, `ended`, or `error`.
+  directory in no git repository), `ambiguous`, `ended`, or `error`. A
+  target that names a pane is `not_found` only once its tmux server listed
+  its panes without it: one of a server that did not list them, as one too
+  slow to answer does, is an `error`, after which nothing was done.
 - A local runner returning no valid JSON: 502.
 
 HTTP-layer errors have `{schema:"tmag/http/v2",error:{code,message}}`.

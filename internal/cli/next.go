@@ -96,6 +96,8 @@ func next(cmd, target string, err error) string {
 		return "it still shows no session: tmag list shows what runs there. An agent at a trust dialog waits for the person; Codex shows its session from its first prompt, and in its shared daemon only with the thread-id title item"
 	case cmd == "wait" && (errors.Is(err, errTimeout) || errors.Is(err, context.DeadlineExceeded)):
 		return "the state did not come in time: run the same tmag wait again"
+	case errors.Is(err, query.ErrUnlisted):
+		return fmt.Sprintf("nothing was done: run the same tmag %s again", cmd)
 	case errors.Is(err, query.ErrEnded), errors.Is(err, query.ErrNotFound):
 		return "tmag list shows the agents that run"
 	case errors.Is(err, query.ErrAmbiguous):

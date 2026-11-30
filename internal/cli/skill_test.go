@@ -118,7 +118,7 @@ func TestEveryRefusalSaysWhatNext(t *testing.T) {
 			}
 		}
 	}
-	for _, err := range []error{query.ErrEnded, query.ErrNoReply, query.ErrNotFound, query.ErrAmbiguous} {
+	for _, err := range []error{query.ErrEnded, query.ErrNoReply, query.ErrNotFound, query.ErrAmbiguous, query.ErrUnlisted} {
 		if next("send", "abcd", err) == "" {
 			t.Errorf("%v says nothing about what to do next", err)
 		}
@@ -162,6 +162,8 @@ func TestNextKnowsWhetherAPromptWasDelivered(t *testing.T) {
 		{"send", &query.RefusedError{Reason: query.RefuseUnbound}, "nothing tmag can prove reaches it"},
 		{"send", &query.RefusedError{Reason: query.RefuseUnsupported}, "only the person can do this"},
 		{"start", &query.RefusedError{Reason: query.RefuseAgent}, "only the person picks in an agent's resume picker: start a new session without --resume"},
+		{"keys", fmt.Errorf("pane %%3: %w", query.ErrUnlisted), "nothing was done: run the same tmag keys again"},
+		{"start", fmt.Errorf("the pane tmag runs in: %w", query.ErrUnlisted), "nothing was done: run the same tmag start again"},
 	} {
 		got := next(c.cmd, "%3", c.err)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {

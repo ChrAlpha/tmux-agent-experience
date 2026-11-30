@@ -108,13 +108,14 @@ const shownPoll = 500 * time.Millisecond
 // returns that session. An agent started in a pane a moment ago, by a person
 // or by another agent with tmux, shows its session from its first hook. It
 // fails with ErrNotFound once the pane is gone, and with a DeadError as soon
-// as it sees tmux keep the pane dead.
+// as it sees tmux keep the pane dead. A look at a world that did not list
+// the pane's server sees neither, and the wait goes on.
 func WaitShown(ctx context.Context, store session.Store, ref eventlog.PaneRef) (Session, error) {
 	tick := time.NewTicker(shownPoll)
 	defer tick.Stop()
 	for {
 		v, w, err := Load(ctx, store)
-		if err == nil {
+		if err == nil && w.Listed(ref.Server) {
 			p, ok := w.Find(ref.Server, ref.ID)
 			switch {
 			case !ok:
