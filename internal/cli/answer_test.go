@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -228,28 +229,34 @@ func TestAnswerHookWaitsWhileItsDialogIsUp(t *testing.T) {
 
 // The hook leaves when its agent's process is gone, which ends no hook, and
 // when its request closed elsewhere; neither is the dialog's answer, so it
-// changes no session.
+// changes no session. An agent that exited is gone before its parent reaps
+// it, where tmag reads the process to tell (Linux).
 func TestDialogWatchLeavesWithoutItsAgentOrItsRequest(t *testing.T) {
-	agent := exec.Command("sleep", "60")
-	if err := agent.Start(); err != nil {
-		t.Fatal(err)
+	// agent runs a process for the agent of the session it returns, which
+	// waits on a request of a hook.
+	agent := func(t *testing.T) (*exec.Cmd, session.Record) {
+		t.Helper()
+		cmd := exec.Command("sleep", "60")
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+		tb, err := proc.Snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, ok := tb.Get(cmd.Process.Pid)
+		if !ok || host.Start == "" {
+			t.Fatal("the agent is not in the process table")
+		}
+		return cmd, session.Record{
+			Agent: proc.Claude, ID: "watched", Main: adapter.Working, Turn: "t1",
+			Host:       session.Host{PID: host.PID, Start: host.Start, Role: proc.Terminal},
+			StatusFile: filepath.Join(t.TempDir(), "status.json"),
+			Requests:   []session.Request{{ID: "r1", Prompt: adapter.Prompt{Tool: "Bash"}, Turn: "t1", Hook: true, Since: time.Now().UTC()}},
+		}
 	}
-	defer func() { _ = agent.Process.Kill(); _ = agent.Wait() }()
-	tb, err := proc.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	host, ok := tb.Get(agent.Process.Pid)
-	if !ok || host.Start == "" {
-		t.Fatal("the agent is not in the process table")
-	}
-	waiting := session.Record{
-		Agent: proc.Claude, ID: "watched", Main: adapter.Working, Turn: "t1",
-		Host:       session.Host{PID: host.PID, Start: host.Start, Role: proc.Terminal},
-		StatusFile: filepath.Join(t.TempDir(), "status.json"),
-		Requests:   []session.Request{{ID: "r1", Prompt: adapter.Prompt{Tool: "Bash"}, Turn: "t1", Hook: true, Since: time.Now().UTC()}},
-	}
-	watch := func(t *testing.T, a *app, stop func()) {
+	watch := func(t *testing.T, a *app, waiting session.Record, stop func()) {
 		t.Helper()
 		store := a.store()
 		if err := store.Put(context.Background(), waiting); err != nil {
@@ -279,8 +286,9 @@ func TestDialogWatchLeavesWithoutItsAgentOrItsRequest(t *testing.T) {
 		}
 	}
 	t.Run("request closed elsewhere", func(t *testing.T) {
+		_, waiting := agent(t)
 		a := &app{log: eventlog.Open(t.TempDir())}
-		watch(t, a, func() {
+		watch(t, a, waiting, func() {
 			closed := waiting
 			closed.Requests = nil
 			if err := a.store().Put(context.Background(), closed); err != nil {
@@ -288,16 +296,32 @@ func TestDialogWatchLeavesWithoutItsAgentOrItsRequest(t *testing.T) {
 			}
 		})
 	})
-	t.Run("agent gone", func(t *testing.T) {
-		a := &app{log: eventlog.Open(t.TempDir())}
-		watch(t, a, func() {
-			_ = agent.Process.Kill()
-			_ = agent.Wait()
-		})
+	// unchanged checks that the watch left the session as its agent left
+	// it, its request open.
+	unchanged := func(t *testing.T, a *app) {
+		t.Helper()
 		rec, ok, err := a.store().Get(context.Background(), proc.Claude, "watched")
 		if err != nil || !ok || len(rec.Requests) != 1 {
 			t.Fatalf("session = %+v, %v, %v", rec, ok, err)
 		}
+	}
+	t.Run("agent gone", func(t *testing.T) {
+		cmd, waiting := agent(t)
+		a := &app{log: eventlog.Open(t.TempDir())}
+		watch(t, a, waiting, func() {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		})
+		unchanged(t, a)
+	})
+	t.Run("agent exited, its parent yet to reap it", func(t *testing.T) {
+		if runtime.GOOS != "linux" {
+			t.Skip("elsewhere proc.Gone asks kill(2), which still finds a process its parent has yet to reap")
+		}
+		cmd, waiting := agent(t)
+		a := &app{log: eventlog.Open(t.TempDir())}
+		watch(t, a, waiting, func() { _ = cmd.Process.Kill() })
+		unchanged(t, a)
 	})
 }
 

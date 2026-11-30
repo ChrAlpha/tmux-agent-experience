@@ -251,6 +251,61 @@ func TestGoneTellsAnExitedProcess(t *testing.T) {
 	}
 }
 
+// A process that exited and whose parent has yet to reap it, a zombie, runs
+// no more, though its pid still names it: no table holds it, whether read
+// from /proc or from ps, Running says it ended, and so does Gone where it
+// reads the process (Linux).
+func TestAZombieRunsNoMore(t *testing.T) {
+	ctx := context.Background()
+	child := exec.Command("sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
+	tb, err := Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := tb.Get(child.Process.Pid)
+	if !ok || p.Start == "" {
+		t.Fatalf("the child is not in the process table: %+v", p)
+	}
+	// Killed and not waited for, it is a zombie until this test reaps it.
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(p.PID)).Output()
+		if err != nil {
+			t.Skipf("ps does not show the child: %v", err)
+		}
+		if strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the killed child is in state %q", out)
+		}
+	}
+	if Running(ctx, p.PID, p.Start) || Running(ctx, p.PID, "") {
+		t.Error("a zombie runs")
+	}
+	if runtime.GOOS == "linux" && !Gone(ctx, p.PID, p.Start) {
+		t.Error("a zombie is not gone")
+	}
+	if tb, err := Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	} else if _, ok := tb.Get(p.PID); ok {
+		t.Error("the process table holds a zombie")
+	}
+	ps, err := readPS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := NewTable(ps).Get(p.PID); ok {
+		t.Error("the table ps reads holds a zombie")
+	}
+}
+
 func TestPromptNamingAServiceIsNotAService(t *testing.T) {
 	// codex "fix app-server issue": the prompt is one argument.
 	p := Process{Comm: "codex", Argv: []string{"/usr/bin/codex", "fix app-server issue"}, Args: "/usr/bin/codex fix app-server issue"}
@@ -416,7 +471,7 @@ TST-8) start='Tue Nov  3 15:52:51 2026' ;;
 *) exit 1 ;;
 esac
 case " $* " in
-*" -A "*) echo "   42     1    42    -1 $start claude" ;;
+*" -A "*) echo "   42     1    42    -1 Ss   $start claude" ;;
 *" -p 42 "*) echo "$start" ;;
 *) exit 1 ;;
 esac

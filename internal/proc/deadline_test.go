@@ -31,7 +31,7 @@ func TestUnreadablePIDPreservesLivenessWithoutAuthority(t *testing.T) {
 
 func TestPartialPSOutputCannotAuthorizeReconciliation(t *testing.T) {
 	dir := t.TempDir()
-	shim := "#!/bin/sh\nprintf '%s\\n' '1 0 1 1 Sun Nov 8 09:00:00 2026 init' 'broken'\n"
+	shim := "#!/bin/sh\nprintf '%s\\n' '1 0 1 1 Ss Sun Nov 8 09:00:00 2026 init' 'broken'\n"
 	if err := os.WriteFile(filepath.Join(dir, "ps"), []byte(shim), 0o700); err != nil {
 		t.Fatal(err)
 	}
