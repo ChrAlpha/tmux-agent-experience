@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -309,6 +310,75 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 	h.eventually("the page's address gone from tmux", func() bool {
 		return h.tmux("show-option", "-gqv", "@tmag_api_addr") == ""
 	})
+}
+
+// A start through serve waits twenty seconds for its agent to show its
+// session, not the two minutes a person's start waits, which still waits
+// when serve's, begun after it, has given up: past them it fails as one of
+// the person's does, with the pane, whose window stays and whose screen the
+// client reads, for the person to answer what holds the agent. The twenty
+// seconds bound only that wait: Codex, which takes its task once the turn
+// of tmag's first prompt has ended, takes it past them.
+func TestAServedStartWaitsTwentySecondsForItsSession(t *testing.T) {
+	h := start(t)
+	mute, codex := filepath.Join(h.dir, "c"), filepath.Join(h.dir, "d")
+	// Without its hooks, this agent never shows a session.
+	startable(h, map[string]string{"FAKE_SESSION": sidC, "FAKE_OUT": mute})
+	agents := func() int {
+		return strings.Count(h.tmux("list-panes", "-a", "-F", "#{pane_current_command}"), "claude")
+	}
+	waiting := person(h, `"$TMAG_BIN" start claude >"$OUT" 2>&1`)
+	h.eventually("the window of the person's start", func() bool { return agents() == 1 })
+	call := serving(h)
+	type answer struct {
+		code int
+		body string
+		took time.Duration
+	}
+	stuck := make(chan answer, 1)
+	go func() {
+		began := time.Now()
+		code, body := call(http.MethodPost, "/v2/act", `{"verb":"start","agent":"claude","dir":"`+h.dir+`","text":"never given"}`)
+		stuck <- answer{code, body, time.Since(began)}
+	}()
+	// A window takes the environment set when it opens: Codex's, the next.
+	h.eventually("the window of the agent serve started", func() bool { return agents() == 2 })
+	startable(h, map[string]string{"FAKE_SESSION": sidD, "FAKE_HOOKS": "1", "FAKE_TURN_MS": "21000", "FAKE_OUT": codex})
+	began := time.Now()
+	code, body := call(http.MethodPost, "/v2/act", `{"verb":"start","agent":"codex","dir":"`+h.dir+`","text":"the task"}`)
+	if took := time.Since(began); code != http.StatusOK || !strings.Contains(body, `"id":"`+sidD+`"`) || !strings.Contains(body, `"via":"pane"`) || took < 21*time.Second {
+		t.Fatalf("a start whose first turn outlasts twenty seconds: %d after %s, %s", code, took, body)
+	}
+	readEventually(t, codex, "tmag started you in this tmux window.", "the task")
+
+	var a answer
+	select {
+	case a = <-stuck:
+	case <-time.After(time.Minute):
+		t.Fatal("the start whose agent shows no session did not answer")
+	}
+	var doc struct {
+		Pane eventlog.PaneRef `json:"pane"`
+	}
+	if a.code != http.StatusGatewayTimeout || json.Unmarshal([]byte(a.body), &doc) != nil || doc.Pane.ID == "" ||
+		!strings.Contains(a.body, `"code":"timeout","message":"the agent started in `+doc.Pane.ID+`, which shows no session tmag can prove yet`) {
+		t.Fatalf("a start whose agent shows no session: %d %s", a.code, a.body)
+	}
+	if a.took < 20*time.Second || a.took > time.Minute {
+		t.Fatalf("the start whose agent shows no session answered after %s", a.took)
+	}
+	if !strings.Contains(h.tmux("list-panes", "-a", "-F", "#{pane_id} #{pane_current_command}"), doc.Pane.ID+" claude") {
+		t.Fatalf("the agent's window is gone: %s", h.tmux("list-panes", "-a", "-F", "#{pane_id} #{pane_current_command}"))
+	}
+	if code, body := call(http.MethodGet, "/v2/read?target="+url.QueryEscape(doc.Pane.ID)+"&lines=20", ""); code != http.StatusOK || !strings.Contains(body, "ready") {
+		t.Fatalf("the pane's screen: %d %s", code, body)
+	}
+	if b, _ := os.ReadFile(mute); strings.Contains(string(b), "never given") {
+		t.Fatalf("an agent that showed no session was given its prompt: %s", b)
+	}
+	if b, _ := os.ReadFile(waiting); len(b) != 0 {
+		t.Fatalf("the person's start, begun before serve's, ended within twenty seconds: %s", b)
+	}
 }
 
 func TestAgentCannotIssueOwnerCredentials(t *testing.T) {

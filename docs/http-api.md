@@ -81,12 +81,16 @@ relative entry of the PATH up from `dir` as its shell does, is refused as
 usage before any window opens: an agent `dirs` does not list, a template it
 marks `missing`, or one only such an entry would hold that `dir` lacks; in
 a `worktree`, whose directory tmag may yet add, such an entry counts as
-holding it. One whose agent shows no session in time fails
-with `pane`, the pane its window keeps, beside the error: a read with lines
-and keys reach it there. One whose window closes before then, as an agent
-that exits at once closes it, fails saying so, and so does one whose pane
-tmux keeps, dead, while `remain-on-exit` is on, as soon as it is dead, with
-the exit status tmux gives.
+holding it. A start waits at most twenty seconds for its agent to show its
+session, where `tmag start` waits two minutes by default;
+one that shows none by then fails as a timeout (504) with `pane`, the pane
+its window keeps, beside the error: a read with lines and keys reach it
+there, where a trust dialog or a login holds the agent. Once the session
+shows, `text` has the rest of the operation's bound. One whose window closes
+before its session shows, as an agent that exits at once closes it, fails
+saying so, and so does one whose pane tmux keeps, dead, while
+`remain-on-exit` is on, as soon as it is dead, with the exit status tmux
+gives.
 Keys carry `target`, `screen` (as a read with lines gave it), and
 `keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, Space, BSpace, C-c,
 y, n, 0-9) after an optional `text`: they are typed only once a shot of the
@@ -135,8 +139,9 @@ checks the persisted authorization store: revocation, expiry or a failed check
 ends the subscription, including when another process revoked the credential.
 A store check is bounded to five seconds. Subsequent requests authenticate again.
 
-An admitted control operation runs to completion, bounded to two minutes, even
-if its requester disconnects or its credential is subsequently revoked. Reads
+An admitted control operation runs to completion, bounded to two minutes, of
+which a start waits twenty seconds at most for its session, even if its
+requester disconnects or its credential is subsequently revoked. Reads
 cancel with the request. Server shutdown waits for admitted operations. A lost
 response is an unknown outcome; clients reconcile state instead of automatically
 retrying a control action. Subscriptions and content are never persisted by serve.

@@ -59,11 +59,19 @@ func (a *app) serveConfig(f serveFlags) serve.Config {
 		if in == nil {
 			in = strings.NewReader("")
 		}
-		local := &app{ctx: ctx, stdin: in, stdout: out, stderr: stderr, log: a.log}
+		local := &app{ctx: ctx, stdin: in, stdout: out, stderr: stderr, log: a.log, startShown: serveShown}
 		return local.run(args)
 	}
 	return cfg
 }
+
+// serveShown is how long a start through serve waits for its agent to show
+// its session, where a person at a terminal waits two minutes: a client
+// waits on the request, and an agent held by a trust dialog or a login is
+// better shown on its pane, where the person answers it, than waited for.
+// Once the session shows, its first prompt has the rest of the request's
+// bound.
+const serveShown = 20 * time.Second
 
 func (a *app) cmdServe(args []string) int {
 	f, err := parseServe(args)

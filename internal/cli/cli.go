@@ -102,6 +102,9 @@ type app struct {
 	// started is when the process began, for a slow hook report; zero in
 	// in-process callers.
 	started time.Time
+	// startShown bounds how long a start waits for its agent to show its
+	// session; 0 leaves it to the start's --timeout.
+	startShown time.Duration
 }
 
 // Main runs tmag with the given arguments (without the program name).

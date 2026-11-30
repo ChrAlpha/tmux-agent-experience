@@ -43,7 +43,7 @@ func (a *app) cmdStart(args []string) int {
 	if err != nil {
 		return a.usageError("start", err)
 	}
-	o := query.StartOptions{Dir: *dir, Worktree: *branch, Name: *name, Ask: query.AskNoAnswer}
+	o := query.StartOptions{Dir: *dir, Worktree: *branch, Name: *name, Ask: query.AskNoAnswer, Shown: a.startShown}
 	if slices.Contains(proc.Agents, pos[0]) {
 		o.Agent = pos[0]
 	} else {

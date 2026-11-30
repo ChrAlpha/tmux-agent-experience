@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
@@ -55,6 +56,9 @@ type StartOptions struct {
 	Name     string // the window's name; "" for the one tmux gives it
 	Text     string // the first prompt; "" for none
 	Ask      Ask
+	// Shown bounds the wait for the agent to show its session; 0 leaves it
+	// to ctx, which bounds the whole start.
+	Shown time.Duration
 }
 
 // Started is what a start opened: the agent's pane, the session it shows,
@@ -76,10 +80,10 @@ const codexFirst = "tmag started you in this tmux window. Reply ready, and wait 
 // Start opens a window for the agent o names in o.Dir, waits until its pane
 // shows its session, logs the Start event, and gives it o.Text as send
 // would. A program the window would not find is a MissingError, before any
-// window opens. A pane that shows no session before ctx ends is a
-// NotShownError: the window stays, for the person to see what holds it. A
-// window that closes before then is ErrClosed, and a DeadError too when tmux
-// keeps its pane, dead.
+// window opens. A pane that shows no session before ctx ends, or o.Shown
+// passes, is a NotShownError: the window stays, for the person to see what
+// holds it. A window that closes before then is ErrClosed, and a DeadError
+// too when tmux keeps its pane, dead.
 func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, error) {
 	text := strings.TrimRight(tmux.SanitizePrompt(o.Text), "\n")
 	switch first, _, _ := strings.Cut(strings.TrimLeft(text, " \t\n"), "\n"); {
@@ -157,15 +161,21 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 	pane := eventlog.PaneRef{Server: here.Server, ID: id}
 	st := Started{Pane: pane, Dir: dir}
 	store := session.Store{Dir: log.Dir}
-	if st.Session, err = WaitShown(ctx, store, pane); err != nil {
+	shown := ctx
+	if o.Shown > 0 {
+		var cancel context.CancelFunc
+		shown, cancel = context.WithTimeout(ctx, o.Shown)
+		defer cancel()
+	}
+	if st.Session, err = WaitShown(shown, store, pane); err != nil {
 		var dead *DeadError
 		switch {
 		case errors.As(err, &dead):
 			err = fmt.Errorf("%s started in %s, and %w: %w", agent, id, ErrClosed, dead)
 		case errors.Is(err, ErrNotFound):
 			err = fmt.Errorf("%s started in %s, and %w", agent, id, ErrClosed)
-		case ctx.Err() != nil:
-			err = &NotShownError{Pane: pane, Err: ctx.Err()}
+		case shown.Err() != nil:
+			err = &NotShownError{Pane: pane, Err: shown.Err()}
 		}
 		return st, err
 	}
