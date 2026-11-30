@@ -92,16 +92,20 @@ keeps talking to agents through the verbs.
 
 - **On the screen they read.** `read --lines N --json` gives the text, the
   same lines with tmux's escapes for their colours (`ansi`), the cursor
-  (`cursor`, as `x,y`), so a client can show which option a menu selects,
-  and `screen`, all from one shot of the pane's last N lines: N and the SHA-256 of
-  those lines with their colours and attributes, and of where the cursor
-  is, so a menu whose selection moved reads as another screen. `keys` loads
-  its text into a buffer, takes the pane's lock, takes the same shot again
-  and, only if it matches, pastes and presses its keys in one tmux command;
-  otherwise it is refused `changed`. tmux has no compare-and-type: what the
-  agent draws, or what is typed into the pane by other means, between that
-  check and the typing still comes first. The check narrows that to the
-  time between two tmux commands; it does not close it.
+  (`cursor`, as `x,y` in the pane's cells), so a client can show which
+  option a menu selects, the pane's size (`width` and `height`), and
+  `screen`, all from one shot of the pane's last N lines. tmux gives a line
+  the pane wrapped as one, longer than `width`, so a client draws the pane
+  by wrapping the lines at `width`. `screen` is N and the SHA-256 of those
+  lines with their colours and attributes, of where the cursor is and of
+  the pane's size, so a menu whose selection moved, or a pane resized, reads
+  as another screen. `keys` loads its text into a buffer, takes the pane's
+  lock, takes the same shot again and, only if it matches, pastes and
+  presses its keys in one tmux command; otherwise it is refused `changed`.
+  tmux has no compare-and-type: what the agent draws, or what is typed into
+  the pane by other means, between that check and the typing still comes
+  first. The check narrows that to the time between two tmux commands; it
+  does not close it.
 - **A small vocabulary.** Text is a bracketed paste, its control characters
   removed, without Enter; keys are Enter, Escape, Tab, BTab, the arrows,
   Space, BSpace, C-c, y, n and 0-9, at most 32, after at most 4 KiB of text.

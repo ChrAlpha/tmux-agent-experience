@@ -405,9 +405,10 @@ func (a *app) cmdRead(args []string) int {
 		if err != nil {
 			return a.failOn("read", pos[0], err)
 		}
-		// ansi and cursor show the reader what the digest tells apart, a
-		// menu's selection among them.
-		a.emit(map[string]any{"pane": t.Pane, "lines": *lines, "text": shot.Text, "ansi": shot.Ansi, "cursor": shot.Cursor, "screen": query.Screen(*lines, shot)})
+		// ansi, cursor, width and height show the reader what the digest
+		// tells apart, a menu's selection among them, at the pane's size.
+		a.emit(map[string]any{"pane": t.Pane, "lines": *lines, "text": shot.Text, "ansi": shot.Ansi, "cursor": shot.Cursor,
+			"width": shot.Width, "height": shot.Height, "screen": query.Screen(*lines, shot)})
 		return ExitOK
 	}
 	text, err := srv.Capture(ctx, t.Pane.ID, *lines)

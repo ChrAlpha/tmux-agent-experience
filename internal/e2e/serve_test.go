@@ -189,11 +189,14 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 		t.Fatalf("a start without an absolute dir: %d %s", code, body)
 	}
 
-	// The page reads a screen and types into the pane that shows it.
+	// The page reads a screen, at its pane's size, and types into the pane
+	// that shows it.
 	var screen struct {
-		Screen string `json:"screen"`
+		Screen        string `json:"screen"`
+		Width, Height int
 	}
-	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&lines=20", ""); code != http.StatusOK || json.Unmarshal([]byte(body), &screen) != nil || screen.Screen == "" {
+	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&lines=20", ""); code != http.StatusOK || json.Unmarshal([]byte(body), &screen) != nil ||
+		screen.Screen == "" || screen.Width < 1 || screen.Height < 1 {
 		t.Fatalf("read lines: %d %s", code, body)
 	}
 	if code, body := call(http.MethodPost, "/v2/act", `{"verb":"keys","target":"`+sidA+`","screen":"`+screen.Screen+`","keys":["BSpace"]}`); code != http.StatusOK {

@@ -30,7 +30,7 @@ const (
 var ErrKeys = errors.New("keys")
 
 // Screen names a shot of a pane for the person to answer: how many lines it
-// took and their digest (see tmux.Shot), as read --lines --json gives it.
+// took and its digest (see tmux.Shot), as read --lines --json gives it.
 func Screen(lines int, shot tmux.Shot) string { return strconv.Itoa(lines) + ":" + shot.Digest }
 
 // maxScreenLines bounds the lines a screen names, as read --lines does.

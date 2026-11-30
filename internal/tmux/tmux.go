@@ -358,36 +358,46 @@ const nameTaken = "tmag-name-taken"
 
 // Shot is what a pane shows at one moment: its last lines as text, the same
 // lines with tmux's escapes for their colours and attributes, where the
-// cursor is, and a digest of all of them, so that a menu whose selection
-// moved reads, and shows, as another screen.
+// cursor is, the pane's size, and a digest of all of them, so that a menu
+// whose selection moved, or a pane resized, reads, and shows, as another
+// screen.
 type Shot struct {
 	Text   string
 	Ansi   string
 	Cursor string
-	Digest string
+	// Width and Height are the pane's size in cells.
+	Width, Height int
+	Digest        string
 }
 
-// Shot captures the pane's last lines and its cursor in one tmux command.
+// Shot captures the pane's last lines, its cursor and its size in one tmux
+// command.
 func (s Server) Shot(ctx context.Context, pane string, lines int) (Shot, error) {
 	out, err := s.Run(ctx, "capture-pane", "-p", "-e", "-J", "-t", pane, "-S", strconv.Itoa(-lines),
-		";", "display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y}")
+		";", "display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y} #{pane_width},#{pane_height}")
 	if err != nil {
 		return Shot{}, err
 	}
 	return shot(string(out)), nil
 }
 
-// shot reads capture-pane -e's output followed by the cursor's line.
+// shot reads capture-pane -e's output followed by the line of the cursor and
+// the pane's size.
 func shot(out string) Shot {
 	sum := sha256.Sum256([]byte(out))
-	ansi, cursor := strings.TrimRight(out, "\n"), ""
+	ansi, last := strings.TrimRight(out, "\n"), ""
 	if i := strings.LastIndexByte(ansi, '\n'); i >= 0 {
-		ansi, cursor = ansi[:i], ansi[i+1:]
+		ansi, last = ansi[:i], ansi[i+1:]
 	} else {
-		ansi, cursor = "", ansi
+		ansi, last = "", ansi
 	}
 	ansi = strings.TrimRight(ansi, "\n") + "\n"
-	return Shot{Text: escapes.ReplaceAllString(ansi, ""), Ansi: ansi, Cursor: cursor, Digest: hex.EncodeToString(sum[:])}
+	s := Shot{Text: escapes.ReplaceAllString(ansi, ""), Ansi: ansi, Digest: hex.EncodeToString(sum[:])}
+	s.Cursor, last, _ = strings.Cut(last, " ")
+	width, height, _ := strings.Cut(last, ",")
+	s.Width, _ = strconv.Atoi(width)
+	s.Height, _ = strconv.Atoi(height)
+	return s
 }
 
 // escapes matches the escape sequences capture-pane -e writes: SGR and

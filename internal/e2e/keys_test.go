@@ -2,8 +2,10 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -65,6 +67,62 @@ func TestThePersonTypesOnlyIntoTheScreenTheyRead(t *testing.T) {
 		t.Fatalf("Keys event = %+v", ev)
 	}
 	f.agrees(h)
+}
+
+// read --lines --json gives the pane's size from the shot that names its
+// screen, so a pane resized since the person read it shows another screen,
+// even when its lines and its cursor read the same. A line the pane wrapped
+// reads as one, which a reader wraps at the width to draw the pane, and the
+// cursor counts the pane's rows.
+func TestReadGivesThePaneSizeWithItsScreen(t *testing.T) {
+	h := start(t)
+	a := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA}, filepath.Join(bin, "claude"))
+	h.eventually("the agent's screen", func() bool {
+		return strings.Contains(h.tmux("capture-pane", "-p", "-t", a), "ready")
+	})
+	pane := h.target(a)
+	read := func() (doc struct {
+		Text, Cursor, Screen string
+		Width, Height        int
+	}) {
+		t.Helper()
+		r := h.tmag("", "read", pane, "--lines", "20", "--json")
+		if r.code != 0 || json.Unmarshal([]byte(strings.SplitN(r.out, "\n", 2)[0]), &doc) != nil {
+			t.Fatalf("read --json: %d %s", r.code, r.out)
+		}
+		return doc
+	}
+	before := read()
+	if size := fmt.Sprintf("%d %d", before.Width, before.Height); size != h.tmux("display-message", "-p", "-t", a, "#{pane_width} #{pane_height}") {
+		t.Fatalf("read gives the size %s", size)
+	}
+	// Narrower, the fake agent's short lines and its cursor stay as they were.
+	h.tmux("resize-window", "-t", a, "-x", strconv.Itoa(before.Width-10))
+	after := read()
+	switch {
+	case after.Width != before.Width-10 || after.Height != before.Height:
+		t.Fatalf("resized from %dx%d, read gives %dx%d", before.Width, before.Height, after.Width, after.Height)
+	case after.Text != before.Text || after.Cursor != before.Cursor:
+		t.Fatalf("resized, the pane reads %q at %s, not %q at %s", after.Text, after.Cursor, before.Text, before.Cursor)
+	}
+	if r := h.tmag("", "keys", pane, "--screen", before.Screen, "Enter"); r.code != 3 || !strings.Contains(r.out, "refused (changed)") {
+		t.Fatalf("keys for the screen before the resize: %d %s", r.code, r.out)
+	}
+	// Typed from the start of a row, ten characters past the pane's width
+	// wrap to the next row, where the cursor follows them.
+	var x, y int
+	if _, err := fmt.Sscanf(after.Cursor, "%d,%d", &x, &y); err != nil || x != 0 {
+		t.Fatalf("the cursor at %q, not at the start of a row", after.Cursor)
+	}
+	long := strings.Repeat("x", after.Width+10)
+	h.tmux("send-keys", "-t", a, "-l", long)
+	h.eventually("the line typed", func() bool { return strings.Count(read().Text, "x") == len(long) })
+	switch typed := read(); {
+	case !strings.Contains(typed.Text, long):
+		t.Fatalf("a line the pane wrapped reads as %q", typed.Text)
+	case typed.Cursor != fmt.Sprintf("10,%d", y+1):
+		t.Fatalf("a line wrapped from row %d leaves the cursor at %s", y, typed.Cursor)
+	}
 }
 
 // A pane whose agent shows no session yet, at a trust dialog say, takes the
