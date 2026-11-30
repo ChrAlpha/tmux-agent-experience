@@ -13,7 +13,8 @@
   a Codex send into an active turn steers with `expectedTurnId`; amended
   2026-11-17: the person types into a pane with `keys`, on the screen they
   read; amended 2026-11-30: an answer hook leaves once Claude Code's status
-  file shows its dialog closed, which closes its request, or its agent gone
+  file shows its dialog closed, which closes its request, or its agent gone,
+  and reads close the dialogs that file shows closed beside no hook
 - Date: 2026-11-03
 - Evidence: [Claude Code control channels](../research/claude-control-channels.md)
   (2.1.317), [Codex control channels](../research/codex-control-channels.md)
@@ -326,14 +327,19 @@ answered it. A request closes with its prompt.
   hook as it writes idle, in either order, so a close once decided is saved
   and logged whole, whatever ends the wait meanwhile. It leaves without a
   change when its request closed elsewhere, its session ended or its
-  agent's process is gone. A subagent's dialog shows nowhere in the file,
-  which says busy while one is up, never waiting, so leaving subagents out
-  is required: a subagent's request, and any request of a session a
-  subagent's request also blocks, closes only as hooks close it. On a
-  signal, from its start, its own timeout (590 s, inside the plugin's 600 s)
-  or any error it exits 0 and prints nothing, even for a connection it was
-  serving when told to leave. The dialog is up throughout, so waiting costs
-  nothing.
+  agent's process is gone. A dialog no hook waits beside any longer, as
+  after No or Esc, or none waited beside, closes on the next read: `list`,
+  a snapshot, reconciliation and the control verbs, `answer` among them,
+  read the file of a session only its main agent's requests block, and once
+  it says busy or idle after the session's last hook contact, close them
+  the same way under the session's lock. A subagent's dialog shows nowhere
+  in the file, which says busy while one is up, never waiting, so leaving
+  subagents out is required: a subagent's request, and any request of a
+  session a subagent's request also blocks, closes only as hooks close it.
+  On a signal, from its start, its own timeout (590 s, inside the plugin's
+  600 s) or any error it exits 0 and prints nothing, even for a connection
+  it was serving when told to leave. The dialog is up throughout, so
+  waiting costs nothing.
 - **Codex daemon.** tmag's hook marks the prompt from `PermissionRequest`,
   which Codex fires before prompting. Its payload names no call, but every
   approval the daemon sends names one as `itemId`, the id `PreToolUse`
@@ -363,11 +369,12 @@ logs `Answer`, and delivers:
   other refused `changed`; the request is free again once the first has given
   up, after the service timeout.
 
-A request the person answered in the agent a moment earlier, before its
-answer hook saw the dialog closed, or while another dialog of the session
-was still up, may still accept a decision the agent then ignores. `answer`
-therefore guarantees delivery to an open request; whether the decision
-applied shows in the events that follow, as a turn does for `send`.
+A request the person answered in the agent a moment earlier, before Claude
+Code's status file showed the dialog closed, or while another dialog of the
+session was still up, may still accept a decision the agent then ignores.
+`answer` therefore guarantees delivery to an open request; whether the
+decision applied shows in the events that follow, as a turn does for
+`send`.
 
 ### What tmag's deliveries do
 
@@ -458,8 +465,8 @@ session is idle and has one.
   or No in a dialog, which closes its requests): tmag reads only
   `sessionId`, `status`, `statusUpdatedAt` and `procStart` from the file the
   hook recorded, and applies the idle transition an interrupt of tmag's
-  applies. `Working` reports a request whose dialog that file proved closed
-  while the turn goes on, as Yes in the agent leaves it (see
+  applies. `Working` reports requests whose dialogs that file proved closed
+  while the turn goes on, as Yes in the agent leaves them (see
   [Requests](#requests)).
   `Send`, `Halt` and `Answer` carry `from` (now on `Answer` too) and `by`
   (see [Callers](#callers)).

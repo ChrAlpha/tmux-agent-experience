@@ -141,7 +141,7 @@ func Reconcile(ctx context.Context, env Env, w *World) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := env.IdleFromStatus(ctx, w, &live[i]); err != nil {
+		if err := env.FromStatus(ctx, w, &live[i]); err != nil {
 			return err
 		}
 	}

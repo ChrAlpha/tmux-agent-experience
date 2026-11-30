@@ -152,19 +152,19 @@ func unknownDelivery(d Delivery, err error) error {
 func recordDelivery(ctx context.Context, log *eventlog.Log, s Session, gate stateGate, via string, proven *session.Inbox, gone func() error, mark func(*session.Record) eventlog.Event, decide func(session.Record)) (Delivery, func(context.Context) error, func(context.Context), error) {
 	store := session.Store{Dir: log.Dir}
 	var d Delivery
-	var prior, marked, idled session.Record
-	nativeIdle := false
+	var prior, marked, settled session.Record
+	native := false
 	err := store.Lock(ctx, s.Agent, s.ID, func() error {
 		rec, ok, err := store.Get(ctx, s.Agent, s.ID)
 		if err != nil || !ok {
 			return gone()
 		}
-		rec, nativeIdle, err = attach.Env{Log: log, Store: store}.IdleLocked(ctx, rec)
+		rec, native, err = attach.Env{Log: log, Store: store}.StatusLocked(ctx, rec)
 		if err != nil {
 			return err
 		}
-		if nativeIdle {
-			idled = rec
+		if native {
+			settled = rec
 		}
 		if err := gate(rec, time.Now()); err != nil {
 			return err
@@ -196,13 +196,14 @@ func recordDelivery(ctx context.Context, log *eventlog.Log, s Session, gate stat
 		d = Delivery{Session: fs, Via: via, Seq: ev.Seq}
 		return nil
 	})
-	// A native idle applied here reaches the panes once the channel was
-	// written: projecting it first could spend the delivery's budget.
+	// What a native status proved, applied here, reaches the panes once the
+	// channel was written: projecting it first could spend the delivery's
+	// budget.
 	project := func(outer context.Context) {
-		if nativeIdle {
+		if native {
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(outer), cleanupTimeout)
 			defer cancel()
-			projectNativeIdle(ctx, log, store, idled)
+			projectNative(ctx, log, store, settled)
 		}
 	}
 	return d, unmark(log, store, s, prior, marked), project, err

@@ -277,3 +277,68 @@ func TestACloseInItsRecordIsLoggedWhateverEndsItsCaller(t *testing.T) {
 		t.Fatalf("events = %+v, %v; want the Idle its record shows", events, err)
 	}
 }
+
+// A blocked session whose answer hook is gone, as Claude Code ends it on No
+// or Esc, or that no hook waited beside, has its requests closed once its
+// status file proves after the last hook contact that no dialog is up: busy
+// closes them while the turn goes on, idle ends the turn. A session a
+// subagent's request blocks keeps today's rules, and a status that proves
+// nothing changes nothing.
+func TestReconcileClosesDialogsFromClaudesStatusFile(t *testing.T) {
+	host, write := selfHost(t)
+	w := &World{Proc: proc.NewTable([]proc.Process{{PID: host.PID, Start: host.Start, Comm: "claude"}})}
+	last := time.Now()
+	request := func(id, agent string) session.Request {
+		return session.Request{ID: id, Prompt: adapter.Prompt{Agent: agent, Tool: "Bash"}, Turn: "t1", Since: last.UTC()}
+	}
+	for _, c := range []struct {
+		name     string
+		status   string
+		at       time.Time
+		requests []session.Request
+		state    string
+		open     int
+		event    string
+	}{
+		{"busy", "busy", last.Add(time.Second), []session.Request{request("r1", ""), request("r2", "")}, adapter.Working, 0, eventlog.Working},
+		{"idle", "idle", last.Add(time.Second), []session.Request{request("r1", "")}, adapter.Idle, 0, eventlog.Idle},
+		{"waiting", "waiting", last.Add(time.Second), []session.Request{request("r1", "")}, adapter.Blocked, 1, ""},
+		{"stale", "idle", last.Add(-time.Second), []session.Request{request("r1", "")}, adapter.Blocked, 1, ""},
+		{"a subagent asks", "idle", last.Add(time.Second), []session.Request{request("r1", ""), request("r2", "a1")}, adapter.Blocked, 2, ""},
+		{"only a subagent asks", "busy", last.Add(time.Second), []session.Request{request("r2", "a1")}, adapter.Blocked, 1, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			env := Env{Log: eventlog.Open(dir), Store: session.Store{Dir: dir}}
+			statusFile := filepath.Join(t.TempDir(), "status.json")
+			write(statusFile, "c1", c.status, c.at)
+			rec := session.Record{
+				Agent: proc.Claude, ID: "c1", Main: adapter.Working, Turn: "t1", Host: host,
+				StatusFile: statusFile, Requests: c.requests, LastHookAt: last,
+			}
+			if err := env.Store.Put(context.Background(), rec); err != nil {
+				t.Fatal(err)
+			}
+			if err := Reconcile(context.Background(), env, w); err != nil {
+				t.Fatal(err)
+			}
+			got, ok, err := env.Store.Get(context.Background(), proc.Claude, "c1")
+			if err != nil || !ok {
+				t.Fatal(err)
+			}
+			if got.State() != c.state || len(got.Requests) != c.open {
+				t.Fatalf("state %s with %d requests, want %s with %d", got.State(), len(got.Requests), c.state, c.open)
+			}
+			events, err := env.Log.Since(context.Background(), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case c.event == "" && len(events) != 0:
+				t.Fatalf("events = %+v", events)
+			case c.event != "" && (len(events) != 1 || events[0].Event != c.event || events[0].State != c.state || len(events[0].Requests) != 0):
+				t.Fatalf("events = %+v; want one %s", events, c.event)
+			}
+		})
+	}
+}

@@ -19,16 +19,14 @@ import (
 // they are then, and logged as an event of tmag's own: Idle when the turn is
 // over, Working when a dialog closed and the turn goes on.
 
-// IdleFromStatus ends a Claude turn that its status file reports over while
-// no hook did, as an interrupt leaves it. The file is read, if there is one,
-// before the session's lock and again under it, against the record as it is
-// then. A transition is projected onto the session's proven attachments after
-// the session lock is released. r becomes the session as stored.
-func (env Env) IdleFromStatus(ctx context.Context, w *World, r *session.Record) error {
-	if r.Agent != proc.Claude || r.StatusFile == "" || r.Main != adapter.Working || r.State() != adapter.Working {
-		return nil
-	}
-	if proves(ctx, *r, nil, r.LastHookAt) == "" {
+// FromStatus applies to a session r what its Claude status file proves that
+// no hook reported (StatusLocked). The file is read, if there is one, before
+// the session's lock and again under it, against the record as it is then.
+// A change is projected onto the session's proven attachments after the
+// session lock is released. r becomes the session as stored.
+func (env Env) FromStatus(ctx context.Context, w *World, r *session.Record) error {
+	ids, ok := unreported(*r)
+	if !ok || proves(ctx, *r, ids, r.LastHookAt) == "" {
 		return nil
 	}
 	var next session.Record
@@ -38,7 +36,7 @@ func (env Env) IdleFromStatus(ctx context.Context, w *World, r *session.Record) 
 		if err != nil || !ok {
 			return err
 		}
-		next, changed, err = env.IdleLocked(ctx, cur)
+		next, changed, err = env.StatusLocked(ctx, cur)
 		if err != nil || !changed {
 			return err
 		}
@@ -51,15 +49,43 @@ func (env Env) IdleFromStatus(ctx context.Context, w *World, r *session.Record) 
 	return env.ProjectAttached(ctx, w, next)
 }
 
-// IdleLocked applies and logs a native Claude idle transition if the caller's
-// current record, read under the session's lock, is working and its status
-// file proves the turn over. The caller holds the session's lock; this takes
-// no other lock before it and does not project.
-func (env Env) IdleLocked(ctx context.Context, rec session.Record) (session.Record, bool, error) {
-	if rec.Main != adapter.Working || rec.State() != adapter.Working {
+// StatusLocked applies to rec, read under its session's lock, what its
+// Claude status file proves after its last hook contact: a turn no request
+// holds ends once the file says idle, as an interrupt leaves it, and the
+// dialogs of a session only its main agent's requests block close once the
+// file says busy, the turn going on, or idle, the turn over. That is what
+// remains of a dialog answered in the agent whose answer hook Claude Code
+// ended, or that no hook waited beside. A session a subagent's request
+// blocks is left to its hooks. It returns the session as stored and whether
+// it changed. The caller holds the session's lock; this takes no other lock
+// before it and does not project.
+func (env Env) StatusLocked(ctx context.Context, rec session.Record) (session.Record, bool, error) {
+	ids, ok := unreported(rec)
+	if !ok {
 		return rec, false, nil
 	}
-	return env.settleLocked(ctx, rec, nil, rec.LastHookAt)
+	return env.settleLocked(ctx, rec, ids, rec.LastHookAt)
+}
+
+// unreported says whether rec is a Claude session its status file may show
+// to have changed while no hook reported it, and the requests whose dialogs
+// the file may show closed: none for a turn no request holds, and every
+// request of a session only its main agent's requests block.
+func unreported(rec session.Record) ([]string, bool) {
+	switch {
+	case rec.Agent != proc.Claude || rec.StatusFile == "":
+		return nil, false
+	case len(rec.Requests) > 0:
+		if !mainOnly(rec.Requests) {
+			return nil, false
+		}
+		ids := make([]string, len(rec.Requests))
+		for i, q := range rec.Requests {
+			ids[i] = q.ID
+		}
+		return ids, true
+	}
+	return nil, rec.Main == adapter.Working
 }
 
 // proves returns what rec's status file proves of rec since after, when that

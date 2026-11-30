@@ -223,9 +223,9 @@ type Snapshot struct {
 	View
 }
 
-// TakeSnapshot reads the log's head, then the view, after a native status
-// file has ended any Claude turn no hook reported. Events it logs are after
-// Seq, so a follower applies them to the snapshot.
+// TakeSnapshot reads the log's head, then the view, once a native status
+// file has ended any Claude turn, and closed any dialog, no hook reported.
+// Events it logs are after Seq, so a follower applies them to the snapshot.
 func TakeSnapshot(ctx context.Context, log *eventlog.Log) (Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, eventlog.ReadTimeout)
 	defer cancel()
@@ -244,7 +244,7 @@ func TakeSnapshot(ctx context.Context, log *eventlog.Log) (Snapshot, error) {
 	}
 	env := attach.Env{Log: log, Store: store}
 	for i := range recs {
-		if err := env.IdleFromStatus(ctx, w, &recs[i]); err != nil {
+		if err := env.FromStatus(ctx, w, &recs[i]); err != nil {
 			return Snapshot{}, err
 		}
 	}
