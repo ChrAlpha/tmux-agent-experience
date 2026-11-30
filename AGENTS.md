@@ -256,7 +256,12 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   `PermissionRequest` leaves to its clients. `FAKE_KEYS=1` makes the
   interactive fake read keys like a TUI, so Escape interrupts its turn;
   `FAKE_ANSWER=1` makes it open permission dialogs as Claude Code does, with
-  `tmag answer-hook` waiting beside them. `FAKE_INBOX=1` makes it serve the
+  `tmag answer-hook` waiting beside each: `block` asks about a Bash call,
+  `block2` about two reads at once, as parallel calls ask, `ask` asks a
+  question, and `plan` asks to approve a plan, as plan mode does.
+  `FAKE_TASK_TITLE=1` makes the fake Claude Code title its pane as Claude
+  Code does in tmux, its first prompt's first words standing for the
+  summary Claude Code has a model write. `FAKE_INBOX=1` makes it serve the
   session's inbox: Claude Code's envelope, whose sender it records, or Pi's
   and oh-my-pi's extension framing; an interrupt request stops a working Pi
   turn, and oh-my-pi's extension refuses it as unsupported. Like the agents

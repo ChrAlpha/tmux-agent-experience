@@ -20,9 +20,17 @@
 //	FAKE_STATUS   "1" to write Claude Code's session status file, under
 //	              CLAUDE_CONFIG_DIR or $HOME/.claude
 //	FAKE_PERMISSION_MODE the permission_mode its hooks report
-//	FAKE_ANSWER   "1" to open "block" (Bash) and "ask" (a question) as Claude
-//	              Code does: the answer hook waits beside the dialog, and the
-//	              next line ("yes" or anything else) answers it in the terminal
+//	FAKE_ANSWER   "1" to open dialogs as Claude Code does, an answer hook
+//	              waiting beside each: "block" asks about a Bash call,
+//	              "block2" about two Read calls at once, as parallel calls
+//	              ask, "ask" asks a question, and "plan" asks to approve the
+//	              plan it wrote beside its transcript, as plan mode does; the
+//	              next line ("yes" or anything else) answers the first dialog
+//	              in the terminal
+//	FAKE_TASK_TITLE "1" for claude to title its pane as Claude Code does in
+//	              tmux: "✳ Claude Code", then, half a second after the
+//	              session's first prompt, "✳" and that prompt's first words,
+//	              which stand for the summary Claude Code has a model write
 //	TMAG_BIN      tmag binary
 //
 // It turns on bracketed paste as the agents' TUIs do, so that a pasted
@@ -44,7 +52,10 @@
 // A last argument that is no option is its first prompt, as `codex TASK`
 // takes one, except as Claude Code's background worker (`daemon run`); the
 // other arguments are ignored.
-// Every prompt, and how each dialog was answered, goes to FAKE_OUT.
+// Every prompt, and how each dialog was answered, goes to FAKE_OUT: in the
+// terminal "terminal:LINE", through its answer hook "hook:BEHAVIOR[:MESSAGE]",
+// followed by " QUESTION=LABEL" for each answer to a question and by
+// " plan=LINE" for the first line of the plan an approval hands back.
 //
 // Each turn ends with the reply "answered: LINE", LINE being the prompt's
 // last line, which goes to the transcript the hooks name, in the agent's
@@ -82,6 +93,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -172,8 +184,15 @@ func main() {
 	if err != nil {
 		turnMS = 200
 	}
-	if title := os.Getenv("FAKE_TITLE"); title != "" {
-		fmt.Printf("\033]0;%s\007", title)
+	// Claude Code titles its pane with a glyph and the session's task, which
+	// it has none of until a first prompt.
+	taskTitle := agent == "claude" && os.Getenv("FAKE_TASK_TITLE") == "1"
+	title := os.Getenv("FAKE_TITLE")
+	if taskTitle {
+		title = "✳ Claude Code"
+	}
+	if title != "" {
+		setTitle(title)
 	}
 	// The inbox is served for the session's whole life, before its first hook
 	// can name it, and receives one line per send. Like Codex, listen on a
@@ -276,11 +295,12 @@ func main() {
 		n       int
 		turn    string
 		asked   string // the turn's prompt
+		titled  bool   // the pane has the session's task for its title
 		ends    <-chan time.Time
 		waiting []string
-		// dialog is the permission dialog on screen, as Claude Code shows it
-		// while its PermissionRequest hooks run.
-		dialog  *prompt
+		// dialogs are the permission dialogs open, which Claude Code shows on
+		// screen one after another while their PermissionRequest hooks run.
+		dialogs []*prompt
 		decided = make(chan decision)
 	)
 	// begin starts a turn of the prompt, end finishes it with its reply.
@@ -289,41 +309,63 @@ func main() {
 		writeTurn(agent, session, transcript, turn, line, "")
 		hook(ev.prompt, map[string]any{turnKey: turn, "prompt": line})
 		writeStatus("busy")
+		if taskTitle && !titled {
+			// Claude Code titles the session half a second or so after its
+			// prompt, once a model has written the title, and no hook
+			// follows.
+			titled = true
+			time.AfterFunc(500*time.Millisecond, func() { setTitle("✳ " + task(line)) })
+		}
 	}
 	end := func() {
 		writeTurn(agent, session, transcript, turn, "", reply(asked))
 		stopped(turn, "stop")
 		writeStatus("idle")
 	}
-	// ask opens a dialog like Claude Code's: the call starts, the answer
-	// hook waits beside the dialog, and whichever answers first decides.
-	ask := func(tool string, input map[string]any) {
-		p := &prompt{tool: tool, call: fmt.Sprintf("u%d", n)}
-		hook("PreToolUse", map[string]any{turnKey: turn, "tool_name": tool, "tool_use_id": p.call})
-		dialog = p
-		payload := payloadOf("PermissionRequest", map[string]any{turnKey: turn, "tool_name": tool, "tool_input": input})
-		go func() {
-			cmd := exec.Command(os.Getenv("TMAG_BIN"), "answer-hook", agent)
-			cmd.Stdin = strings.NewReader(string(payload))
-			out, _ := cmd.Output()
-			decided <- decision{p, out}
-		}()
+	// ask opens a dialog like Claude Code's for each input, about calls of
+	// tool that start at once, as parallel calls do: the calls start, an
+	// answer hook waits beside each dialog, and whichever answers a dialog
+	// first decides it.
+	ask := func(tool string, inputs ...map[string]any) {
+		opened := make([]*prompt, len(inputs))
+		for i := range inputs {
+			if i > 0 {
+				n++ // a call id of its own
+			}
+			opened[i] = &prompt{tool: tool, call: fmt.Sprintf("u%d", n)}
+			hook("PreToolUse", map[string]any{turnKey: turn, "tool_name": tool, "tool_use_id": opened[i].call})
+		}
+		dialogs = append(dialogs, opened...)
+		for i, p := range opened {
+			payload := payloadOf("PermissionRequest", map[string]any{turnKey: turn, "tool_name": tool, "tool_input": inputs[i]})
+			go func() {
+				cmd := exec.Command(os.Getenv("TMAG_BIN"), "answer-hook", agent)
+				cmd.Stdin = strings.NewReader(string(payload))
+				out, _ := cmd.Output()
+				decided <- decision{p, out}
+			}()
+		}
 	}
-	// settle ends the dialog's call, run if allowed and refused otherwise,
-	// and the turn with it.
-	settle := func(allowed bool) {
-		call := map[string]any{turnKey: turn, "tool_name": dialog.tool, "tool_use_id": dialog.call}
+	// settle closes dialog p, its call run if allowed and refused otherwise.
+	// The last dialog ends the turn, once the calls' batch resolved: Claude
+	// Code reports a refused call only there.
+	settle := func(p *prompt, allowed bool) {
+		dialogs = slices.DeleteFunc(dialogs, func(o *prompt) bool { return o == p })
+		call := map[string]any{turnKey: turn, "tool_name": p.tool, "tool_use_id": p.call}
 		switch {
 		case piLike(agent):
 			hook(ev.answered, call)
 			hook(ev.toolEnd, call)
 		case allowed:
 			hook("PostToolUse", call)
-		default:
+		}
+		if len(dialogs) > 0 {
+			return
+		}
+		if !piLike(agent) {
 			hook("PostToolBatch", map[string]any{turnKey: turn})
 		}
 		end()
-		dialog = nil
 	}
 	// toolTurn is a turn on prompt whose Bash tool runs command.
 	toolTurn := func(prompt, command string) {
@@ -340,10 +382,10 @@ func main() {
 		record(line)
 		answering := os.Getenv("FAKE_ANSWER") == "1"
 		switch {
-		case dialog != nil:
-			// The person answers the dialog in the terminal.
+		case len(dialogs) > 0:
+			// The person answers the dialog on screen in the terminal.
 			record("terminal:" + line)
-			settle(line == "yes")
+			settle(dialogs[0], line == "yes")
 		case line == "/notify":
 			// The notification Claude Code sends once it has been idle a
 			// while: a hook that changes nothing.
@@ -357,15 +399,28 @@ func main() {
 		case line == "block" && answering:
 			begin(line)
 			ask("Bash", map[string]any{"command": "date"})
+		case line == "block2" && answering:
+			// Claude Code reads files at once, and asks about each read
+			// outside the project in a dialog of its own.
+			begin(line)
+			ask("Read", map[string]any{"file_path": "/etc/hostname"}, map[string]any{"file_path": "/etc/os-release"})
 		case line == "ask" && answering:
 			begin(line)
 			ask("AskUserQuestion", map[string]any{"questions": []map[string]any{{"question": "Pick a color", "options": []map[string]string{{"label": "red"}, {"label": "blue"}}}}})
+		case line == "plan" && answering:
+			// Plan mode writes the plan to its file, then asks to approve it:
+			// Claude Code hands the hook the file's plan and path.
+			begin(line)
+			file := filepath.Join(cwd, session+".plan.md")
+			_ = os.WriteFile(file, []byte(plan), 0o600)
+			ask("ExitPlanMode", map[string]any{"plan": plan, "planFilePath": file})
 		case line == "block" && piLike(agent):
 			// An extension's dialog in Pi, an approval in oh-my-pi, about a
 			// call that started, open until the next line answers it.
 			begin(line)
-			dialog = &prompt{tool: "bash", call: fmt.Sprintf("u%d", n)}
-			call := map[string]any{turnKey: turn, "tool_name": dialog.tool, "tool_use_id": dialog.call}
+			p := &prompt{tool: "bash", call: fmt.Sprintf("u%d", n)}
+			dialogs = append(dialogs, p)
+			call := map[string]any{turnKey: turn, "tool_name": p.tool, "tool_use_id": p.call}
 			hook(ev.toolStart, call)
 			hook(ev.ask, call)
 		case line == "block":
@@ -430,7 +485,7 @@ loop:
 					m.done <- errInboxIdle
 				default:
 					ends = nil
-					dialog = nil
+					dialogs = nil
 					record("interrupted")
 					if piLike(agent) {
 						stopped(turn, "aborted")
@@ -450,7 +505,7 @@ loop:
 				record(line)
 			}
 			switch {
-			case ends != nil || dialog != nil:
+			case ends != nil || len(dialogs) > 0:
 				// Working: the message is read at the agent's next step.
 				record("message " + m.text)
 			case strings.HasPrefix(lastLine(m.text), "tmag "):
@@ -463,7 +518,7 @@ loop:
 			}
 		case d := <-decided:
 			// Claude Code ignores what a hook prints once its dialog closed.
-			if d.prompt != dialog || len(d.out) == 0 {
+			if !slices.Contains(dialogs, d.prompt) || len(d.out) == 0 {
 				continue
 			}
 			var out struct {
@@ -473,6 +528,7 @@ loop:
 						Message      string `json:"message"`
 						UpdatedInput struct {
 							Answers map[string]string `json:"answers"`
+							Plan    string            `json:"plan"`
 						} `json:"updatedInput"`
 					} `json:"decision"`
 				} `json:"hookSpecificOutput"`
@@ -488,8 +544,13 @@ loop:
 			for q, a := range dec.UpdatedInput.Answers {
 				got += " " + q + "=" + a
 			}
+			if dec.UpdatedInput.Plan != "" {
+				// An approved plan goes on with the plan the decision gives.
+				heading, _, _ := strings.Cut(dec.UpdatedInput.Plan, "\n")
+				got += " plan=" + heading
+			}
 			record(got)
-			settle(dec.Behavior == "allow")
+			settle(d.prompt, dec.Behavior == "allow")
 		}
 		for ends == nil && len(waiting) > 0 {
 			line := waiting[0]
@@ -508,6 +569,19 @@ loop:
 func reply(prompt string) string {
 	lines := strings.Split(prompt, "\n")
 	return "answered: " + lines[len(lines)-1]
+}
+
+// plan is the plan the prompt "plan" asks to have approved, in Markdown.
+const plan = "# Fix the parser\n\n1. Read `parse.go`\n2. Fix the off-by-one\n3. Run the tests\n"
+
+// setTitle sets the terminal's title with OSC 0, as the agents do.
+func setTitle(title string) { fmt.Printf("\033]0;%s\007", title) }
+
+// task stands for the title Claude Code has a model write from a session's
+// first prompt: the prompt's first words.
+func task(prompt string) string {
+	words := strings.Fields(prompt)
+	return strings.Join(words[:min(len(words), 5)], " ")
 }
 
 // writeTurn appends a turn's start (its prompt) or its end (its reply) to

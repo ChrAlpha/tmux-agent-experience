@@ -103,3 +103,30 @@ func TestInspectShowsTheTitleAnAgentSet(t *testing.T) {
 		t.Fatalf("inspect a pane without a session: %d %s", r.code, r.out)
 	}
 }
+
+// Claude Code titles its pane with the session's task once its first prompt
+// names one, and keeps that title: inspect reads it when asked, so it says
+// what the session works on while a turn runs.
+func TestInspectReadsTheTaskTitleAsTheAgentSetsIt(t *testing.T) {
+	h := start(t)
+	a := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1", "FAKE_TASK_TITLE": "1"}, filepath.Join(bin, "claude"))
+	h.waitPane(a, "idle", "process")
+	title := func() string { return h.tmux("display-message", "-p", "-t", a, "#{pane_title}") }
+	if got := title(); got != "✳ Claude Code" {
+		t.Fatalf("title before a task = %q", got)
+	}
+	h.tmux("send-keys", "-t", a, "sleep while reviewing the parser", "Enter")
+	h.waitSession(sidA, "working")
+	h.eventually("the task's title", func() bool { return title() == "✳ sleep while reviewing the parser" })
+	if r := h.tmag("", "inspect", sidA[:8], "--json"); r.code != 0 || !strings.Contains(r.out, `sleep while reviewing the parser"`) {
+		t.Fatalf("inspect --json: %d %s", r.code, r.out)
+	}
+	// The title stays the session's task once idle, and through later prompts.
+	h.tmux("send-keys", "-t", a, "/end", "Enter")
+	h.waitSession(sidA, "idle")
+	h.tmux("send-keys", "-t", a, "and the lexer", "Enter")
+	lastReply(t, h, sidA, "and the lexer")
+	if got := title(); got != "✳ sleep while reviewing the parser" {
+		t.Fatalf("title after a later turn = %q", got)
+	}
+}
