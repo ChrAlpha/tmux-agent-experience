@@ -249,7 +249,8 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   agents and no agent's name reaches the developer's own, in a window opened
   from a pane either: tmux gives it the `PATH` of the client that asks; a
   last argument that is no option is its first prompt, as `codex TASK`
-  takes one; as `pi` and `omp` it reports what tmag's extensions report. Run
+  takes one, but `--resume` (`resume` as `codex`) opens a resume picker;
+  as `pi` and `omp` it reports what tmag's extensions report. Run
   as `codex app-server …` it is a Codex daemon outside every pane that runs
   hooks for any thread and serves a control socket under `CODEX_HOME`
   (`internal/codexsvc/svctest` is its server end), replaying the approvals a

@@ -405,14 +405,14 @@ func TestAStartOfAMissingAgentOpensNoWindow(t *testing.T) {
 		t.Fatalf("dirs --json: %v\n%s", err, b)
 	}
 	want := []query.Template{{Name: "gone", Agent: "claude", Missing: true}, {Name: "quits", Agent: "claude"}}
-	if got := doc.Places.Agents; !slices.Equal(got, []query.Installed{{Name: "claude"}, {Name: "codex"}, {Name: "pi"}}) || !slices.Equal(doc.Places.Templates, want) {
+	if got := doc.Places.Agents; !slices.Equal(got, []query.Installed{{Name: "claude", Resume: true}, {Name: "codex", Resume: true}, {Name: "pi", Resume: true}}) || !slices.Equal(doc.Places.Templates, want) {
 		t.Fatalf("dirs lists agents %+v and templates %+v", got, doc.Places.Templates)
 	}
 
 	// serve runs with the PATH of the client that opened it, as its windows do.
 	call := serving(h)
 	before = windows()
-	if code, body := call(http.MethodGet, "/v2/dirs", ""); code != http.StatusOK || !strings.Contains(body, `"agents":[{"name":"claude","resume":false},{"name":"codex","resume":false},{"name":"pi","resume":false}]`) {
+	if code, body := call(http.MethodGet, "/v2/dirs", ""); code != http.StatusOK || !strings.Contains(body, `"agents":[{"name":"claude","resume":true},{"name":"codex","resume":true},{"name":"pi","resume":true}]`) {
 		t.Fatalf("GET /v2/dirs: %d %s", code, body)
 	}
 	if code, body := call(http.MethodPost, "/v2/act", `{"verb":"start","agent":"omp","dir":"`+h.dir+`"}`); code != http.StatusBadRequest ||
@@ -448,6 +448,120 @@ func TestAStartOfAMissingAgentOpensNoWindow(t *testing.T) {
 	person(h, `"$TMAG_BIN" start quits >"$1" 2>&1; echo "exit $?" >>"$1"`, closed)
 	readEventually(t, closed, "tmag start: claude started in %", ", and its window closed before it showed a session\n"+
 		"next: what it printed went with its window: only the person can turn on tmux's remain-on-exit, which keeps such a pane, dead, with what it printed\nexit 1")
+}
+
+// A resume opens the agent's own picker of its sessions in a window beside
+// the person's, and ends there, with the pane and the log's head: a session
+// that ran and ended shows again, under its own id and without a Start
+// event, once the person picks it there with tmag keys. Only the person
+// works a picker, so an agent's resume is refused before a window opens, as
+// one with a prompt or a worktree is. Through serve it is a start with
+// resume, and a template's options go before Codex's resume subcommand.
+func TestAResumeOpensTheAgentsPicker(t *testing.T) {
+	h := start(t)
+	f := h.follow()
+	// The session runs a turn, and ends as its agent quits.
+	ran := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidC, "FAKE_HOOKS": "1"}, filepath.Join(bin, "claude"))
+	h.waitPane(ran, "idle", "process")
+	if r := h.tmag("", "send", sidC[:8], "--wait", "hello"); r.code != 0 {
+		t.Fatalf("send --wait: %d %s", r.code, r.out)
+	}
+	h.tmux("send-keys", "-t", ran, "C-d")
+	h.eventually("the session's end", func() bool {
+		_, ok := h.sessionOf(sidC)
+		return !ok && strings.HasSuffix(h.eventNames(sidC), "SessionEnd: Detach:")
+	})
+	f.agrees(h)
+
+	startable(h, map[string]string{"FAKE_SESSION": sidC, "FAKE_HOOKS": "1"})
+	out := person(h, `"$TMAG_BIN" start claude --resume --dir "$1" --json >"$OUT" 2>&1`, h.dir)
+	readEventually(t, out, "exit 0")
+	b, _ := os.ReadFile(out)
+	var receipt map[string]json.RawMessage
+	var pane eventlog.PaneRef
+	var seq int64
+	if json.Unmarshal([]byte(strings.SplitN(string(b), "\n", 2)[0]), &receipt) != nil || len(receipt) != 5 ||
+		string(receipt["resume"]) != "true" || string(receipt["dir"]) != strconv.Quote(h.dir) ||
+		json.Unmarshal(receipt["pane"], &pane) != nil || json.Unmarshal(receipt["seq"], &seq) != nil || pane.ID == "" {
+		t.Fatalf("the resume's receipt: %s", b)
+	}
+	at := h.target(pane.ID)
+	h.eventually("the picker on the pane", func() bool {
+		r := h.tmag("", "read", at, "--lines", "20")
+		return r.code == 0 && strings.Contains(r.out, "Resume a session")
+	})
+	if _, s, ok := h.paneIn(pane.ID); !ok || s.ID != "" {
+		t.Fatalf("before a pick, the picker's pane shows %+v", s)
+	}
+	r := h.tmag("", "read", at, "--lines", "20", "--json")
+	var shot struct {
+		Screen string `json:"screen"`
+	}
+	if r.code != 0 || json.Unmarshal([]byte(r.out), &shot) != nil {
+		t.Fatalf("read --lines --json: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "keys", at, "--screen", shot.Screen, "Enter"); r.code != 0 {
+		t.Fatalf("keys Enter: %d %s", r.code, r.out)
+	}
+	// tmag list shows the session that ran running again, in the picker's
+	// pane, with the turn it ran before it ended.
+	if _, s := h.waitPane(pane.ID, "idle", "process"); s.ID != sidC {
+		t.Fatalf("the picked session shows as %+v", s)
+	}
+	if r := h.tmag("", "read", sidC[:8], "--turns", "1"); r.code != 0 || r.out != "> hello\nanswered: hello\n" {
+		t.Fatalf("read --turns 1 of the resumed session: %d %q", r.code, r.out)
+	}
+	var first, again []string
+	for _, e := range h.events(sidC) {
+		if e.Event == eventlog.Start {
+			t.Fatalf("a Start event for a session no start started: %+v", h.events(sidC))
+		}
+		if e.Seq <= seq {
+			first = append(first, e.Event+":"+e.State)
+		} else {
+			again = append(again, e.Event+":"+e.State)
+		}
+	}
+	if !strings.HasSuffix(strings.Join(first, " "), "SessionEnd: Detach:") || len(again) == 0 || again[0] != "SessionStart:idle" {
+		t.Fatalf("the session's events up to the receipt's seq %d: %v; after it: %v", seq, first, again)
+	}
+	f.agrees(h)
+
+	panes, outs := team(t, h, sidA)
+	windows := func() int { return len(strings.Split(h.tmux("list-windows", "-a"), "\n")) }
+	before := windows()
+	typed(t, h, panes[0], sidA, "tmag start claude --resume")
+	readEventually(t, outs[0], "tool 3 tmag start: refused (agent): only the person picks a session in an agent's resume picker next: only the person picks in an agent's resume picker: start a new session without --resume")
+	refused := person(h, `t="$TMAG_BIN"
+"$t" start claude --resume go on >"$OUT" 2>&1; echo "exit $?" >>"$OUT"
+"$t" start claude --resume --worktree feat/x >>"$OUT" 2>&1`)
+	readEventually(t, refused,
+		"tmag start: usage: a resume picker takes no prompt: the person prompts the session they pick there\nexit 2",
+		"tmag start: usage: a resume picker opens in the directory the sessions ran in, which a worktree to add is not\nexit 2")
+	if got := windows(); got != before+1 {
+		t.Fatalf("refused resumes opened %d windows beside the person's", got-before-1)
+	}
+
+	h.tmux("set-option", "-g", "@tmag-start-fast", filepath.Join(bin, "codex")+" -c model_reasoning_effort=low")
+	startable(h, map[string]string{"FAKE_SESSION": sidD, "FAKE_HOOKS": "1"})
+	call := serving(h)
+	code, body := call(http.MethodPost, "/v2/act", `{"verb":"start","template":"fast","dir":"`+h.dir+`","resume":true}`)
+	var doc struct {
+		Pane    eventlog.PaneRef `json:"pane"`
+		Resume  bool             `json:"resume"`
+		Session *json.RawMessage `json:"session"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &doc) != nil || !doc.Resume || doc.Session != nil || doc.Pane.ID == "" {
+		t.Fatalf("a resume through serve: %d %s", code, body)
+	}
+	// tmux may quote a start command that holds spaces.
+	if got := strings.Trim(h.tmux("display-message", "-p", "-t", doc.Pane.ID, "#{pane_start_command}"), `"`); got != "exec "+filepath.Join(bin, "codex")+" -c model_reasoning_effort=low resume" {
+		t.Fatalf("the template's resume runs %s", got)
+	}
+	h.eventually("Codex's picker on the pane", func() bool {
+		r := h.tmag("", "read", h.target(doc.Pane.ID), "--lines", "20")
+		return r.code == 0 && strings.Contains(r.out, "Resume a session")
+	})
 }
 
 // tmux expands a start directory as a format, and ends a command at an

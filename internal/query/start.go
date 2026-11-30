@@ -56,6 +56,9 @@ type StartOptions struct {
 	Name     string // the window's name; "" for the one tmux gives it
 	Text     string // the first prompt; "" for none
 	Ask      Ask
+	// Resume opens the agent's own picker of the sessions it ran in Dir
+	// instead, for the person to pick one; it takes no Text or Worktree.
+	Resume bool
 	// Shown bounds the wait for the agent to show its session; 0 leaves it
 	// to ctx, which bounds the whole start.
 	Shown time.Duration
@@ -63,12 +66,14 @@ type StartOptions struct {
 
 // Started is what a start opened: the agent's pane, the session it shows,
 // and the delivery of its first prompt, if one went through tmag's verbs
-// (Codex takes its first prompt with its command).
+// (Codex takes its first prompt with its command). A resume opened the
+// agent's picker, which shows no session yet.
 type Started struct {
 	Pane     eventlog.PaneRef `json:"pane"`
 	Session  Session          `json:"session"`
 	Dir      string           `json:"dir"`
 	Seq      int64            `json:"seq"`
+	Resume   bool             `json:"-"`
 	Delivery *Delivery        `json:"-"`
 }
 
@@ -84,9 +89,19 @@ const codexFirst = "tmag started you in this tmux window. Reply ready, and wait 
 // passes, is a NotShownError: the window stays, for the person to see what
 // holds it. A window that closes before then is ErrClosed, and a DeadError
 // too when tmux keeps its pane, dead.
+//
+// A resume opens the agent's picker of its sessions in the window instead,
+// and ends there: the session the person picks shows once they pick it, as
+// one started in a pane does, and no Start event is logged for it. Its Seq
+// is the log's head before the window opened. Only the person works a
+// picker, so an agent's resume is refused.
 func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, error) {
 	text := strings.TrimRight(tmux.SanitizePrompt(o.Text), "\n")
 	switch first, _, _ := strings.Cut(strings.TrimLeft(text, " \t\n"), "\n"); {
+	case o.Resume && o.Text != "":
+		return Started{}, fmt.Errorf("%w: a resume picker takes no prompt: the person prompts the session they pick there", errUsage)
+	case o.Resume && o.Worktree != "":
+		return Started{}, fmt.Errorf("%w: a resume picker opens in the directory the sessions ran in, which a worktree to add is not", errUsage)
 	case o.Text != "" && strings.TrimSpace(text) == "":
 		return Started{}, fmt.Errorf("%w: the prompt is empty", errUsage)
 	case strings.HasPrefix(strings.ToLower(first), Marker):
@@ -97,6 +112,9 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 	v, w, caller, err := prepareWorld(ctx, log)
 	if err != nil {
 		return Started{}, err
+	}
+	if o.Resume && caller.By != nil {
+		return Started{}, &RefusedError{RefuseAgent, "only the person picks a session in an agent's resume picker"}
 	}
 	here, ok := w.Enclosing(os.Getpid())
 	if !ok {
@@ -117,6 +135,9 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 		opens = ""
 	}
 	agent, command, err := startCommand(ctx, srv, o, opens)
+	if err == nil && o.Resume {
+		command, err = resumeCommand(agent, command)
+	}
 	if err != nil {
 		return Started{}, err
 	}
@@ -130,7 +151,7 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 			return Started{}, err
 		}
 	}
-	if agent == proc.Codex {
+	if agent == proc.Codex && !o.Resume {
 		command += " -- " + tmux.Quote(codexFirst)
 	}
 	taken := fmt.Errorf("%w: a window of tmux session %s is named %s already, and a name names one window", errUsage, here.Session, o.Name)
@@ -143,6 +164,14 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 	}
 	if o.Worktree != "" {
 		if dir, err = worktree(ctx, srv, dir, o.Worktree); err != nil {
+			return Started{}, err
+		}
+	}
+	// Every event of the session a picker resumes comes after the head
+	// read before its window opens.
+	var head int64
+	if o.Resume {
+		if head, err = log.Head(ctx); err != nil {
 			return Started{}, err
 		}
 	}
@@ -159,6 +188,9 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 		return Started{}, fmt.Errorf("opening a window for %s: %w", agent, err)
 	}
 	pane := eventlog.PaneRef{Server: here.Server, ID: id}
+	if o.Resume {
+		return Started{Pane: pane, Dir: dir, Seq: head, Resume: true}, nil
+	}
 	st := Started{Pane: pane, Dir: dir}
 	store := session.Store{Dir: log.Dir}
 	shown := ctx
@@ -312,6 +344,24 @@ func startCommand(ctx context.Context, srv tmux.Server, o StartOptions, dir stri
 		return "", "", missing(agent, o.Template, fields[0])
 	}
 	return agent, command, nil
+}
+
+// resumes are what each agent's command takes to open its own picker of
+// the sessions it ran in its directory, where the session the person picks
+// goes on: tmag was seen to open each, and to show the session picked
+// there, in Claude Code 2.1.332, Codex 0.172, Pi 1.7.0 and oh-my-pi
+// 18.18.6. Codex's is a subcommand, after which it still takes the options
+// a template gives before it, as -c and --no-daemon were seen to.
+var resumes = map[string]string{proc.Claude: "--resume", proc.Codex: "resume", proc.Pi: "--resume", proc.OMP: "--resume"}
+
+// resumeCommand is command, the agent's own or a template's, made to open
+// the agent's resume picker.
+func resumeCommand(agent, command string) (string, error) {
+	arg, ok := resumes[agent]
+	if !ok {
+		return "", fmt.Errorf("%w: tmag opens no resume picker of %s", errUsage, agent)
+	}
+	return command + " " + arg, nil
 }
 
 // missing is the refusal of a start whose program, the agent's or the

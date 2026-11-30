@@ -60,7 +60,8 @@ func installedAgents() []Installed {
 	list := []Installed{}
 	for _, a := range proc.Agents {
 		if onPath(a, "") {
-			list = append(list, Installed{Name: a})
+			_, resume := resumes[a]
+			list = append(list, Installed{Name: a, Resume: resume})
 		}
 	}
 	return list

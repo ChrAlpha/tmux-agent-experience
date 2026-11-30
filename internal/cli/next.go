@@ -178,8 +178,11 @@ func nextAfterRefusal(cmd, target, reason string) string {
 	case query.RefuseSelf:
 		return "this is your own session: use another agent's id from tmag list"
 	case query.RefuseAgent:
-		if cmd == "keys" {
+		switch cmd {
+		case "keys":
 			return "only the person types into a pane: talk to the agent with tmag send"
+		case "start":
+			return "only the person picks in an agent's resume picker: start a new session without --resume"
 		}
 		return "only the person can decide this"
 	case query.RefuseUnasked:

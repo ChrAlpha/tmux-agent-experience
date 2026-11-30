@@ -642,6 +642,7 @@ type action struct {
 	Template string            `json:"template,omitempty"`
 	Dir      string            `json:"dir,omitempty"`
 	Worktree string            `json:"worktree,omitempty"`
+	Resume   bool              `json:"resume,omitempty"`
 	Text     string            `json:"text,omitempty"`
 	Screen   string            `json:"screen,omitempty"`
 	Keys     []string          `json:"keys,omitempty"`
@@ -672,6 +673,9 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "--dir="+a.Dir)
 		if a.Worktree != "" {
 			args = append(args, "--worktree="+a.Worktree)
+		}
+		if a.Resume {
+			args = append(args, "--resume")
 		}
 		args = append(args, "--", name)
 		if a.Text != "" {

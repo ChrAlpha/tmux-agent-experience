@@ -53,7 +53,10 @@
 // OUTPUT".
 // A last argument that is no option is its first prompt, as `codex TASK`
 // takes one, except as Claude Code's background worker (`daemon run`); the
-// other arguments are ignored.
+// other arguments are ignored, but for "--resume" ("resume" as Codex): then
+// it is first the agent's picker of the sessions to resume, which lists its
+// session and waits for a line, Enter alone too, before it reports that
+// session, resumed, and it takes no first prompt.
 // Every prompt, and how each dialog was answered, goes to FAKE_OUT: in the
 // terminal "terminal:LINE", through its answer hook "hook:BEHAVIOR[:MESSAGE]",
 // followed by " QUESTION=LABEL" for each answer to a question and by
@@ -274,11 +277,24 @@ func main() {
 		hook(ev.stop, extra)
 	}
 
+	input := readInput(os.Getenv("FAKE_KEYS") == "1")
+	source, resume := "startup", "--resume"
+	if agent == "codex" {
+		resume = "resume"
+	}
+	picking := slices.Contains(os.Args[1:], resume)
+	if picking {
+		fmt.Printf("Resume a session\n> %s  answered earlier\nEnter resumes it\n", session)
+		if _, ok := <-input; !ok {
+			return
+		}
+		source = "resume"
+	}
 	// An agent takes a moment to start before its first hook.
 	if ms, err := strconv.Atoi(os.Getenv("FAKE_START_MS")); err == nil {
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 	}
-	hook(ev.start, map[string]any{"source": "startup"})
+	hook(ev.start, map[string]any{"source": source})
 	fmt.Print("\033[?2004h")
 	fmt.Println("ready")
 
@@ -438,8 +454,7 @@ func main() {
 			ends = time.After(time.Duration(turnMS) * time.Millisecond)
 		}
 	}
-	input := readInput(os.Getenv("FAKE_KEYS") == "1")
-	if prompt := argvPrompt(os.Args[1:]); prompt != "" {
+	if prompt := argvPrompt(os.Args[1:]); prompt != "" && !picking {
 		ms, _ := strconv.Atoi(os.Getenv("FAKE_FIRST_MS"))
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 		handle(prompt)

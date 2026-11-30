@@ -161,6 +161,7 @@ func TestNextKnowsWhetherAPromptWasDelivered(t *testing.T) {
 		{"send", &query.RefusedError{Reason: query.RefuseBusy}, "try once more in a few seconds"},
 		{"send", &query.RefusedError{Reason: query.RefuseUnbound}, "nothing tmag can prove reaches it"},
 		{"send", &query.RefusedError{Reason: query.RefuseUnsupported}, "only the person can do this"},
+		{"start", &query.RefusedError{Reason: query.RefuseAgent}, "only the person picks in an agent's resume picker: start a new session without --resume"},
 	} {
 		got := next(c.cmd, "%3", c.err)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {

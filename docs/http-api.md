@@ -60,9 +60,12 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 | POST /v2/credentials/revoke | JSON `{credential}` | `{schema,revoked,paired}`: the credential revoked, the request's own included, and the ids of those revoked with it, an array, empty when none |
 
 A successful action returns its `tmag/v2` CLI document, whose `schema` names the
-contract and whose `seq` is the sequence number at which tmag logged the action.
-A delivery carries `session`, `pane` and the channel in `via`, and a start
-carries `session`, `pane` and the directory in `dir`. Lists and watch snapshots
+contract and whose `seq` is the sequence number at which tmag logged the action,
+or, for a resume, which logs nothing, the last one logged before its window
+opened.
+A delivery carries `session`, `pane` and the channel in `via`, a start
+carries `session`, `pane` and the directory in `dir`, and a resume carries
+`resume: true`, `pane` and `dir`, and no session. Lists and watch snapshots
 also carry `schema` and `seq`, so clients use the verb's fields to recognize its
 receipt.
 Actions contain `verb` and `target`. A send carries `text`; an answer carries
@@ -91,6 +94,13 @@ before its session shows, as an agent that exits at once closes it, fails
 saying so, and so does one whose pane tmux keeps, dead, while
 `remain-on-exit` is on, as soon as it is dead, with the exit status tmux
 gives.
+A start with `resume: true` and no `text` or `worktree` opens the agent's
+own picker of the sessions it ran in `dir` instead (`claude --resume`,
+`codex resume`, `pi --resume`, `omp --resume`, after a template's options),
+and returns once the window opens, as a resume's receipt. The person picks
+a session there, through a read with lines and keys, and the session shows
+as one started in a pane does, from its first hook: Claude Code, Pi and
+oh-my-pi once picked, Codex from the first prompt after.
 Keys carry `target`, `screen` (as a read with lines gave it), and
 `keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, Space, BSpace, C-c,
 y, n, 0-9) after an optional `text`: they are typed only once a shot of the

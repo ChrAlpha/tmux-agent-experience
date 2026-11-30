@@ -409,8 +409,9 @@ func TestRevocationBeforeBodyCompletionPreventsAdmission(t *testing.T) {
 	}
 }
 
-// A start names an agent or a template, and an absolute directory: never a
-// command, and the name stays literal.
+// A start names an agent or a template, and an absolute directory, and may
+// open the agent's resume picker: never a command, and the name stays
+// literal.
 func TestStartNamesAnAgentOrATemplate(t *testing.T) {
 	var got []string
 	var text string
@@ -430,6 +431,10 @@ func TestStartNamesAnAgentOrATemplate(t *testing.T) {
 	r = call(s, "POST", "/v2/act", `{"verb":"start","agent":"codex","dir":"/src/api"}`, c.Token, "", "")
 	if r.Code != 200 || strings.Join(got, " ") != "start --json --dir=/src/api -- codex" || text != "" {
 		t.Fatalf("an agent start: %d %q", r.Code, got)
+	}
+	r = call(s, "POST", "/v2/act", `{"verb":"start","agent":"pi","dir":"/src/api","resume":true}`, c.Token, "", "")
+	if r.Code != 200 || strings.Join(got, " ") != "start --json --dir=/src/api --resume -- pi" || text != "" {
+		t.Fatalf("a resume: %d %q", r.Code, got)
 	}
 	got = nil
 	for _, b := range []string{
