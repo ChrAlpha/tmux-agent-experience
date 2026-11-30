@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,13 +51,15 @@ func peersWanted(ctx context.Context) bool {
 }
 
 // run retains setup's per-command limit and an earlier diagnostic parent.
-// The owned helper contains descendants and pipe drain on every exit.
+// The owned helper contains descendants and pipe drain on every exit. Stderr,
+// which a probe does not read, is the null device: a pipe would hold the
+// probe until whatever the host left running closed it.
 func run(parent context.Context, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	cmd := helper.Command(ctx, name, args...)
 	out := &hostOutput{}
-	cmd.Stdout, cmd.Stderr = out, io.Discard
+	cmd.Stdout = out
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}

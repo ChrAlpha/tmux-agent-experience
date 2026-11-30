@@ -83,6 +83,16 @@ func TestDoctorCountsHookCategories(t *testing.T) {
 	}
 }
 
+// A probe ends with the host: what the host left running with the stderr a
+// probe does not read holds nothing of the probe's.
+func TestHostProbeEndsWithTheHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if out, err := run(ctx, "/bin/sh", "-c", "printf v1.0; sleep 5 >/dev/null &"); err != nil || out != "v1.0" {
+		t.Fatalf("probe read %q: %v", out, err)
+	}
+}
+
 func TestHostProbeContainsHangingCommandAndRetainedPipe(t *testing.T) {
 	for _, script := range []string{"exec /bin/sleep 60", "/bin/sleep 60 & exit 0"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)

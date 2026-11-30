@@ -202,8 +202,10 @@ const Executions = 4
 
 var ErrLimit = errors.New("notification execution limit reached")
 
-// Run runs command with sh in env until it exits or the budget ends, returning
-// capped foreground output. Its process group and inherited slot end together.
+// Run runs command with sh in env until it exits and its output closes, or
+// the budget ends, and returns that output, capped: a part it left running
+// with the output open, as `curl … &` does, is waited for, and what it writes
+// kept. Its process group and inherited slot end together.
 func Run(parent context.Context, root, command string, env []string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(parent, Timeout)
 	defer cancel()
