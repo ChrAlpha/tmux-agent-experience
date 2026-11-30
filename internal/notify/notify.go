@@ -237,7 +237,7 @@ func Run(parent context.Context, root, command string, env []string) ([]byte, er
 			err = errors.Join(err, parent.Err())
 		}
 	}
-	return out.Bytes(), err
+	return out.buf.Bytes(), err
 }
 
 // RunAlert is `tmag notify --alert`: the process Start began. It runs the
@@ -256,12 +256,13 @@ func RunAlert(root string, environ []string) error {
 	return nil
 }
 
-// capped keeps the first maxOutput bytes written to it.
-type capped struct{ bytes.Buffer }
+// capped keeps the first maxOutput bytes written to it. Its buffer is a
+// field: io.Copy would fill an embedded one through its ReadFrom, past Write.
+type capped struct{ buf bytes.Buffer }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if room := maxOutput - c.Len(); room > 0 {
-		c.Buffer.Write(p[:min(len(p), room)])
+	if room := maxOutput - c.buf.Len(); room > 0 {
+		c.buf.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
 }

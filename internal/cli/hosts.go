@@ -66,18 +66,21 @@ func run(parent context.Context, name string, args ...string) (string, error) {
 	if out.truncated {
 		return "", errors.New("host output exceeds bound")
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSpace(out.buf.String()), nil
 }
 
+// hostOutput keeps the first MiB written to it, and whether more was. Its
+// buffer is a field: io.Copy would fill an embedded one through its
+// ReadFrom, past Write.
 type hostOutput struct {
-	bytes.Buffer
+	buf       bytes.Buffer
 	truncated bool
 }
 
 func (o *hostOutput) Write(p []byte) (int, error) {
 	n := len(p)
-	keep := min(n, (1<<20)-o.Len())
-	o.Buffer.Write(p[:keep])
+	keep := min(n, (1<<20)-o.buf.Len())
+	o.buf.Write(p[:keep])
 	o.truncated = o.truncated || keep < n
 	return n, nil
 }
