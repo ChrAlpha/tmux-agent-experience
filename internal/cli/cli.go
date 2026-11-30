@@ -318,6 +318,8 @@ func (a *app) failOn(cmd, target string, err error) int {
 		code = "not_found"
 	case errors.Is(err, query.ErrNoPatch):
 		code = "no_patch"
+	case errors.Is(err, query.ErrNoRepository):
+		code = "no_repository"
 	case errors.Is(err, query.ErrNoBase):
 		code = "no_base"
 	case errors.Is(err, query.ErrAmbiguous):

@@ -32,7 +32,10 @@ and storage. Tokens are delivered only at issuance and are never put in URLs.
 - Unreadable authorization store: 503, distinct from invalid credentials.
 - Body errors: 400; a non-JSON content type: 415.
 - Control refusal: 409, with the original `tmag/v2` refusal code.
-- Local command usage: 400; timeout: 504; other command error: 422.
+- Local command usage: 400; timeout: 504; other command error: 422, whose
+  code says what a client can tell apart: `records_unavailable`,
+  `not_found`, `no_reply`, `no_patch`, `no_base`, `no_repository` (a
+  directory in no git repository), `ambiguous`, `ended`, or `error`.
 - A local runner returning no valid JSON: 502.
 
 HTTP-layer errors have `{schema:"tmag/http/v2",error:{code,message}}`.

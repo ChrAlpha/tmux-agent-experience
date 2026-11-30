@@ -105,6 +105,10 @@ func TestChangesShowWhatAnAgentsDirectoryChanged(t *testing.T) {
 	if r := h.tmag("", "changes", sidB[:8]); r.code != 1 || !strings.Contains(r.out, "next: its directory is in no git repository") {
 		t.Fatalf("changes outside a repository: %d %s", r.code, r.out)
 	}
+	// A client tells it from a failure to read: there is nothing to read again.
+	if r := h.tmag("", "changes", sidB[:8], "--json"); r.code != 1 || !strings.Contains(r.out, `"code":"no_repository"`) {
+		t.Fatalf("changes outside a repository, as JSON: %d %s", r.code, r.out)
+	}
 }
 
 // git reads a repository for changes through a view of tmag's own, so
