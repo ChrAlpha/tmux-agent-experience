@@ -81,8 +81,14 @@ func (c Client) Shows(rec session.Record) bool {
 // suspended to.
 func (c Client) Foreground() bool { return c.Process.Foreground() }
 
-// ClientIn returns the agent client running in the pane, if any.
+// ClientIn returns the agent client running in the pane, if any. A pane
+// whose program ended runs none, whatever pid tmux still gives it: the
+// ended program's, which another process may take, or none, read as 0, the
+// root of every process.
 func (w *World) ClientIn(p tmux.Pane) (Client, bool) {
+	if p.Dead || p.PID <= 0 {
+		return Client{}, false
+	}
 	agent, kind, ok := w.Proc.FindAgent(p.PID)
 	if !ok {
 		return Client{}, false
