@@ -47,7 +47,14 @@ func parseServe(args []string) (serveFlags, error) {
 	return f, err
 }
 func (a *app) serveConfig(f serveFlags) serve.Config {
-	cfg := serve.Config{Auth: auth.Store{Dir: auth.DefaultDir()}, Hosts: f.hosts, Origins: f.origins, Version: version.Version, Log: log.New(a.stderr, "", log.Ltime)}
+	// serve runs for the tmux server --server names, as prefix + M-r names
+	// its own, or else for the caller's (see tmux.DefaultServer).
+	srv := tmux.DefaultServer()
+	if f.server != "" {
+		srv = tmux.ServerByName(f.server)
+	}
+	cfg := serve.Config{Auth: auth.Store{Dir: auth.DefaultDir()}, Hosts: f.hosts, Origins: f.origins, Version: version.Version, Log: log.New(a.stderr, "", log.Ltime),
+		TmuxOptions: srv.Options}
 	cfg.Run = func(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
 		if in == nil {
 			in = strings.NewReader("")

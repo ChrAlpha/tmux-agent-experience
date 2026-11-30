@@ -42,7 +42,7 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 
 | Method/path | Input | Result |
 | --- | --- | --- |
-| GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, supported operation names |
+| GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, supported operation names, and `notify`: true when serve's tmux server tells the person of alerts away from the terminal, its `@tmag-notify` set and its `@tmag-alert` naming an alert, false when it does not, and absent when serve could not read those options; never the command, which may hold a secret |
 | GET /v2/list | none | `list --json` |
 | GET /v2/inspect | target | `inspect --json` |
 | GET /v2/request | target, request | `request --json` |

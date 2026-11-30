@@ -87,6 +87,32 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 		return res.StatusCode, string(b)
 	}
 
+	// info says whether serve's tmux server tells the person of alerts away
+	// from the terminal, never with what.
+	tells := func() bool {
+		t.Helper()
+		var info struct{ Notify *bool }
+		if code, body := call(http.MethodGet, "/v2/info", ""); code != http.StatusOK || json.Unmarshal([]byte(body), &info) != nil ||
+			info.Notify == nil || strings.Contains(body, "secret-topic") {
+			t.Fatalf("info: %d %s", code, body)
+		}
+		return *info.Notify
+	}
+	if tells() {
+		t.Fatal("info says alerts reach the person, with no @tmag-notify set")
+	}
+	h.tmux("set-option", "-g", "@tmag-notify", ": a-secret-topic")
+	h.tmux("set-option", "-g", "@tmag-alert", "blocked,finished")
+	if !tells() {
+		t.Fatal("info says no alert reaches the person, with @tmag-notify set")
+	}
+	h.tmux("set-option", "-g", "@tmag-alert", "off")
+	if tells() {
+		t.Fatal("info says alerts reach the person, with @tmag-alert off")
+	}
+	h.tmux("set-option", "-gu", "@tmag-notify")
+	h.tmux("set-option", "-gu", "@tmag-alert")
+
 	// The stream carries the single local instance snapshot.
 	watch, _ := http.NewRequest(http.MethodGet, base+"/v2/watch", nil)
 	watch.Header.Set("Authorization", "Bearer "+token)

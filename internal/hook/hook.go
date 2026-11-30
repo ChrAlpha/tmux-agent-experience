@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
@@ -209,7 +208,7 @@ func Run(parent context.Context, in Input) error {
 	ring := Alert(prev.State(), rec.State())
 	var options []string
 	if ring != "" {
-		options = []string{notify.Option, "@tmag-alert"}
+		options = []string{notify.Option, notify.AlertOption}
 	}
 	written, missed, err := env.Project(ctx, rec, options...)
 	if err != nil {
@@ -231,7 +230,7 @@ func Run(parent context.Context, in Input) error {
 		shown = append(shown, w.Pane)
 	}
 	for _, w := range written {
-		alertWith(known[w.Pane.Server].Options["@tmag-alert"], w.Pane, ring)
+		alertWith(known[w.Pane.Server].Options[notify.AlertOption], w.Pane, ring)
 	}
 	return tell(ctx, rec, shown, ring, known)
 }
@@ -392,14 +391,15 @@ func reconcileEvent(event string) bool {
 	return false
 }
 
-// Alert names the change worth a bell, or "": "blocked" when an agent starts
-// waiting for the user, "finished" when a turn ends.
+// Alert names the change worth a bell, one of notify.Kinds, or "":
+// notify.Blocked when an agent starts waiting for the user,
+// notify.Finished when a turn ends.
 func Alert(prev, next string) string {
 	switch {
 	case next == adapter.Blocked && prev != adapter.Blocked:
-		return "blocked"
+		return notify.Blocked
 	case next == adapter.Idle && prev == adapter.Working:
-		return "finished"
+		return notify.Finished
 	}
 	return ""
 }
@@ -411,25 +411,16 @@ func alert(ctx context.Context, srv tmux.Server, pane tmux.Pane, kind string) {
 	if kind == "" || pane.Watched {
 		return
 	}
-	enabled, _ := srv.Option(ctx, "@tmag-alert")
+	enabled, _ := srv.Option(ctx, notify.AlertOption)
 	alertWith(enabled, pane, kind)
 }
 
 // alertWith rings a pane's bell when enabled names this kind of alert and
 // nobody is looking at the pane.
 func alertWith(enabled string, pane tmux.Pane, kind string) {
-	if kind != "" && !pane.Watched && alertNames(enabled, kind) {
+	if kind != "" && !pane.Watched && notify.Names(enabled, kind) {
 		_ = pane.Bell()
 	}
-}
-
-func alertNames(enabled, kind string) bool {
-	for _, name := range strings.Split(enabled, ",") {
-		if strings.TrimSpace(name) == kind {
-			return true
-		}
-	}
-	return false
 }
 
 // tell runs the person's @tmag-notify for an alert, for every session,
@@ -453,12 +444,12 @@ func tell(ctx context.Context, rec session.Record, shown []tmux.Pane, kind strin
 	for _, srv := range servers {
 		values := known[srv.Socket].Options
 		if _, ok := known[srv.Socket]; !ok {
-			if values, err = srv.Options(ctx, notify.Option, "@tmag-alert"); err != nil {
+			if values, err = srv.Options(ctx, notify.Option, notify.AlertOption); err != nil {
 				continue
 			}
 		}
-		command, enabled := values[notify.Option], values["@tmag-alert"]
-		if command == "" || slices.Contains(commands, command) || !alertNames(enabled, kind) {
+		command, enabled := values[notify.Option], values[notify.AlertOption]
+		if command == "" || slices.Contains(commands, command) || !notify.Names(enabled, kind) {
 			continue
 		}
 		commands = append(commands, command)
@@ -470,7 +461,7 @@ func tell(ctx context.Context, rec session.Record, shown []tmux.Pane, kind strin
 		return nil
 	}
 	a := notify.Alert{Kind: kind, Agent: rec.Agent, Session: rec.ID, State: rec.State(), StateKind: rec.Kind(), Cwd: rec.Cwd}
-	if refs := rec.RequestRefs(); kind == "blocked" && len(refs) > 0 {
+	if refs := rec.RequestRefs(); kind == notify.Blocked && len(refs) > 0 {
 		q := refs[len(refs)-1] // the prompt that just opened
 		a.Request, a.RequestKind, a.Tool = q.ID, q.Kind, q.Tool
 	}

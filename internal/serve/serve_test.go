@@ -145,6 +145,63 @@ func TestReadTakesOneOfLastLinesOrTurns(t *testing.T) {
 		}
 	}
 }
+
+// info says whether serve's tmux server tells the person of alerts away from
+// the terminal, as hooks decide it, from one read of its options per request,
+// and never what its command runs; when it cannot read them, it says nothing
+// of alerts, rather than that they are off.
+func TestInfoSaysWhetherAlertsReachThePerson(t *testing.T) {
+	run := func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 }
+	bare, store, c := fixture(t, run)
+	if info := call(bare, "GET", "/v2/info", "", c.Token, "", ""); info.Code != 200 || strings.Contains(info.Body.String(), `"notify"`) {
+		t.Fatalf("info of a serve that reads no tmux server: %d %s", info.Code, info.Body)
+	}
+
+	var values map[string]string
+	var readErr error
+	reads := 0
+	s, err := New(Config{Auth: store, Run: run, TmuxOptions: func(_ context.Context, names ...string) (map[string]string, error) {
+		reads++
+		if !slices.Equal(names, []string{"@tmag-notify", "@tmag-alert"}) {
+			t.Errorf("info read the options %v", names)
+		}
+		return values, readErr
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const command = `curl -d "$TMAG_MESSAGE" ntfy.sh/a-secret-topic`
+	off, on := "false", "true"
+	for i, v := range []struct {
+		values map[string]string
+		err    error
+		want   string // "" for no notify
+	}{
+		{map[string]string{"@tmag-alert": "blocked,finished"}, nil, off},
+		{map[string]string{"@tmag-notify": command, "@tmag-alert": "blocked,finished"}, nil, on},
+		{map[string]string{"@tmag-notify": command, "@tmag-alert": "blocked"}, nil, on},
+		{map[string]string{"@tmag-notify": command, "@tmag-alert": " finished"}, nil, on},
+		{map[string]string{"@tmag-notify": command, "@tmag-alert": "off"}, nil, off},
+		// Without the tmux plugin, which sets @tmag-alert, hooks run the
+		// command for no alert.
+		{map[string]string{"@tmag-notify": command}, nil, off},
+		{nil, context.DeadlineExceeded, ""},
+	} {
+		values, readErr = v.values, v.err
+		res := call(s, "GET", "/v2/info", "", c.Token, "", "")
+		var doc map[string]json.RawMessage
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &doc) != nil || string(doc["notify"]) != v.want {
+			t.Errorf("%v, %v: %d %s", v.values, v.err, res.Code, res.Body)
+		}
+		if strings.Contains(res.Body.String(), "secret-topic") {
+			t.Errorf("info shows the command: %s", res.Body)
+		}
+		if reads != i+1 {
+			t.Fatalf("%d requests read the options %d times", i+1, reads)
+		}
+	}
+}
+
 func TestPairingIssuesIndependentCredentials(t *testing.T) {
 	s, store, c := fixture(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 })
 	p, err := store.Pair(context.Background(), "phone", time.Hour)
