@@ -189,11 +189,29 @@ func TestInspectReadsTheTaskTitleAsTheAgentSetsIt(t *testing.T) {
 	if got := title(); got != "✳ Claude Code" {
 		t.Fatalf("title before a task = %q", got)
 	}
+	// What the pane shows comes without a title while it names no task.
+	read := func() map[string]any {
+		r := h.tmag("", "read", h.target(a), "--lines", "5", "--json")
+		var doc map[string]any
+		if r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil {
+			t.Fatalf("read --lines --json: %d %s", r.code, r.out)
+		}
+		return doc
+	}
+	before := read()
+	if _, ok := before["title"]; ok {
+		t.Fatalf("read before a task: %v", before)
+	}
 	h.tmux("send-keys", "-t", a, "sleep while reviewing the parser", "Enter")
 	h.waitSession(sidA, "working")
 	h.eventually("the task's title", func() bool { return title() == "✳ sleep while reviewing the parser" })
 	if r := h.tmag("", "inspect", sidA[:8], "--json"); r.code != 0 || !strings.Contains(r.out, `sleep while reviewing the parser"`) {
 		t.Fatalf("inspect --json: %d %s", r.code, r.out)
+	}
+	// What the pane shows carries the task, without the glyph.
+	working := read()
+	if working["title"] != "sleep while reviewing the parser" {
+		t.Fatalf("read while it works: %v", working)
 	}
 	// The title stays the session's task once idle, and through later prompts.
 	h.tmux("send-keys", "-t", a, "/end", "Enter")

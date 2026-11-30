@@ -406,9 +406,15 @@ func (a *app) cmdRead(args []string) int {
 			return a.failOn("read", pos[0], err)
 		}
 		// ansi, cursor, width and height show the reader what the digest
-		// tells apart, a menu's selection among them, at the pane's size.
-		a.emit(map[string]any{"pane": t.Pane, "lines": *lines, "text": shot.Text, "ansi": shot.Ansi, "cursor": shot.Cursor,
-			"width": shot.Width, "height": shot.Height, "screen": query.Screen(*lines, shot)})
+		// tells apart, a menu's selection among them, at the pane's size;
+		// title, what the agent says it works on, comes from the same shot
+		// and is no part of the screen.
+		doc := map[string]any{"pane": t.Pane, "lines": *lines, "text": shot.Text, "ansi": shot.Ansi, "cursor": shot.Cursor,
+			"width": shot.Width, "height": shot.Height, "screen": query.Screen(*lines, shot)}
+		if title := query.TitleOf(shot.Title, shot.Path); title != "" {
+			doc["title"] = title
+		}
+		a.emit(doc)
 		return ExitOK
 	}
 	text, err := srv.Capture(ctx, t.Pane.ID, *lines)

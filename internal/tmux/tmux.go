@@ -360,7 +360,8 @@ const nameTaken = "tmag-name-taken"
 // lines with tmux's escapes for their colours and attributes, where the
 // cursor is, the pane's size, and a digest of all of them, so that a menu
 // whose selection moved, or a pane resized, reads, and shows, as another
-// screen.
+// screen; and, beside them, the pane's title and directory, which the
+// digest leaves out: a title an agent animates is no other screen.
 type Shot struct {
 	Text   string
 	Ansi   string
@@ -368,13 +369,17 @@ type Shot struct {
 	// Width and Height are the pane's size in cells.
 	Width, Height int
 	Digest        string
+	// Title and Path are the pane's title and current directory, control
+	// characters removed.
+	Title, Path string
 }
 
-// Shot captures the pane's last lines, its cursor and its size in one tmux
-// command.
+// Shot captures the pane's last lines, its cursor, its size, its title and
+// its directory in one tmux command.
 func (s Server) Shot(ctx context.Context, pane string, lines int) (Shot, error) {
 	out, err := s.Run(ctx, "capture-pane", "-p", "-e", "-J", "-t", pane, "-S", strconv.Itoa(-lines),
-		";", "display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y} #{pane_width},#{pane_height}")
+		";", "display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y} #{pane_width},#{pane_height}",
+		";", "display-message", "-p", "-t", pane, clean("pane_current_path")+sep+clean("pane_title"))
 	if err != nil {
 		return Shot{}, err
 	}
@@ -382,8 +387,13 @@ func (s Server) Shot(ctx context.Context, pane string, lines int) (Shot, error) 
 }
 
 // shot reads capture-pane -e's output followed by the line of the cursor and
-// the pane's size.
+// the pane's size, and the line of its directory and title.
 func shot(out string) Shot {
+	out, about := strings.TrimRight(out, "\n"), ""
+	if i := strings.LastIndexByte(out, '\n'); i >= 0 {
+		out, about = out[:i+1], out[i+1:]
+	}
+	path, title, _ := strings.Cut(about, sep)
 	sum := sha256.Sum256([]byte(out))
 	ansi, last := strings.TrimRight(out, "\n"), ""
 	if i := strings.LastIndexByte(ansi, '\n'); i >= 0 {
@@ -392,7 +402,7 @@ func shot(out string) Shot {
 		ansi, last = "", ansi
 	}
 	ansi = strings.TrimRight(ansi, "\n") + "\n"
-	s := Shot{Text: escapes.ReplaceAllString(ansi, ""), Ansi: ansi, Digest: hex.EncodeToString(sum[:])}
+	s := Shot{Text: escapes.ReplaceAllString(ansi, ""), Ansi: ansi, Digest: hex.EncodeToString(sum[:]), Title: title, Path: path}
 	s.Cursor, last, _ = strings.Cut(last, " ")
 	width, height, _ := strings.Cut(last, ",")
 	s.Width, _ = strconv.Atoi(width)
