@@ -18,7 +18,15 @@
 //	              or Pi's and oh-my-pi's extension framing
 //	FAKE_INBOX_DROP "1" to take a send and drop the extension's answer
 //	FAKE_STATUS   "1" to write Claude Code's session status file, under
-//	              CLAUDE_CONFIG_DIR or $HOME/.claude
+//	              CLAUDE_CONFIG_DIR or $HOME/.claude, naming its own start as
+//	              Claude Code does (/proc's start time on Linux, elsewhere
+//	              ps's lstart in the C locale and UTC): idle, busy while a turn
+//	              runs, and waiting while any dialog is up. Dialogs then go as
+//	              in Claude Code 2.1.332: each answer hook runs in a session of
+//	              its own, which outlives the agent, and an answer in the
+//	              terminal tells no hook: "yes" runs the call for the rest of
+//	              the turn while its hook waits on, and anything else ends the
+//	              hooks and the turn
 //	FAKE_PERMISSION_MODE the permission_mode its hooks report
 //	FAKE_ANSWER   "1" to open dialogs as Claude Code does, an answer hook
 //	              waiting beside each: "block" asks about a Bash call,
@@ -88,6 +96,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -98,10 +107,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc"
@@ -169,20 +180,31 @@ func main() {
 	}
 	session := os.Getenv("FAKE_SESSION")
 	cwd, _ := os.Getwd()
-	writeStatus := func(string) {}
+	// writeStatus writes Claude Code's status file, whole, with what waits on
+	// the person while a dialog is up; native says the fake writes one.
+	writeStatus := func(status, waitingFor string) {}
+	native := false
 	if agent == "claude" && os.Getenv("FAKE_STATUS") == "1" {
 		if path, start, ok := claudeStatus(); ok {
-			writeStatus = func(status string) {
+			native = true
+			writeStatus = func(status, waitingFor string) {
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					return
 				}
-				b, _ := json.Marshal(map[string]any{
-					"sessionId": session, "status": status,
-					"statusUpdatedAt": time.Now().UnixMilli(), "procStart": start,
-				})
-				_ = os.WriteFile(path, b, 0o600)
+				now := time.Now().UnixMilli()
+				doc := map[string]any{
+					"sessionId": session, "kind": "interactive", "status": status, "waitingFor": nil,
+					"statusUpdatedAt": now, "updatedAt": now, "procStart": start,
+				}
+				if waitingFor != "" {
+					doc["waitingFor"] = waitingFor
+				}
+				b, _ := json.Marshal(doc)
+				if os.WriteFile(path+".tmp", b, 0o600) == nil {
+					_ = os.Rename(path+".tmp", path)
+				}
 			}
-			writeStatus("idle")
+			writeStatus("idle", "")
 		}
 	}
 	turnMS, err := strconv.Atoi(os.Getenv("FAKE_TURN_MS"))
@@ -317,16 +339,20 @@ func main() {
 		ends    <-chan time.Time
 		waiting []string
 		// dialogs are the permission dialogs open, which Claude Code shows on
-		// screen one after another while their PermissionRequest hooks run.
+		// screen one after another while their PermissionRequest hooks run;
+		// allowed are the calls a Yes in the terminal, told to no hook, let run
+		// until the turn ends.
 		dialogs []*prompt
+		allowed []*prompt
 		decided = make(chan decision)
 	)
-	// begin starts a turn of the prompt, end finishes it with its reply.
+	// begin starts a turn of the prompt; end ends the calls allowed to run
+	// until then, and their batch, and finishes the turn with its reply.
 	begin := func(line string) {
 		turn, asked = fmt.Sprintf("t%d", n), line
 		writeTurn(agent, session, transcript, turn, line, "")
 		hook(ev.prompt, map[string]any{turnKey: turn, "prompt": line})
-		writeStatus("busy")
+		writeStatus("busy", "")
 		if taskTitle && !titled {
 			// Claude Code titles the session half a second or so after its
 			// prompt, once a model has written the title, and no hook
@@ -336,14 +362,21 @@ func main() {
 		}
 	}
 	end := func() {
+		if len(allowed) > 0 {
+			for _, p := range allowed {
+				hook("PostToolUse", map[string]any{turnKey: turn, "tool_name": p.tool, "tool_use_id": p.call})
+			}
+			hook("PostToolBatch", map[string]any{turnKey: turn})
+			allowed = nil
+		}
 		writeTurn(agent, session, transcript, turn, "", reply(asked))
 		stopped(turn, "stop")
-		writeStatus("idle")
+		writeStatus("idle", "")
 	}
 	// ask opens a dialog like Claude Code's for each input, about calls of
-	// tool that start at once, as parallel calls do: the calls start, an
-	// answer hook waits beside each dialog, and whichever answers a dialog
-	// first decides it.
+	// tool that start at once, as parallel calls do: the calls start, the
+	// agent waits on the person, an answer hook waits beside each dialog, and
+	// whichever answers a dialog first decides it.
 	ask := func(tool string, inputs ...map[string]any) {
 		opened := make([]*prompt, len(inputs))
 		for i := range inputs {
@@ -354,36 +387,82 @@ func main() {
 			hook("PreToolUse", map[string]any{turnKey: turn, "tool_name": tool, "tool_use_id": opened[i].call})
 		}
 		dialogs = append(dialogs, opened...)
+		waitingFor := "permission prompt"
+		if tool == "AskUserQuestion" {
+			waitingFor = "input needed"
+		}
+		writeStatus("waiting", waitingFor)
 		for i, p := range opened {
 			payload := payloadOf("PermissionRequest", map[string]any{turnKey: turn, "tool_name": tool, "tool_input": inputs[i]})
+			cmd := exec.Command(os.Getenv("TMAG_BIN"), "answer-hook", agent)
+			cmd.Stdin = strings.NewReader(string(payload))
+			var out bytes.Buffer
+			cmd.Stdout = &out
+			// Claude Code runs a hook in a session of its own, with no
+			// terminal: the hook outlives an agent killed with SIGKILL.
+			cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: native}
+			if err := cmd.Start(); err != nil {
+				note("answer hook: %v", err)
+				continue
+			}
+			p.hook = cmd.Process
 			go func() {
-				cmd := exec.Command(os.Getenv("TMAG_BIN"), "answer-hook", agent)
-				cmd.Stdin = strings.NewReader(string(payload))
-				out, _ := cmd.Output()
-				decided <- decision{p, out}
+				_ = cmd.Wait()
+				decided <- decision{p, out.Bytes()}
 			}()
 		}
 	}
-	// settle closes dialog p, its call run if allowed and refused otherwise.
-	// The last dialog ends the turn, once the calls' batch resolved: Claude
-	// Code reports a refused call only there.
-	settle := func(p *prompt, allowed bool) {
+	// settle closes dialog p, its call run if allowed and refused otherwise, as
+	// its answer hook decided, or the terminal of an agent that writes no
+	// status. The last dialog lets the agent go on, and the turn ends once the
+	// calls' batch resolved, at once or as the calls a Yes in the terminal let
+	// run end: Claude Code reports a refused call only there.
+	settle := func(p *prompt, allow bool) {
 		dialogs = slices.DeleteFunc(dialogs, func(o *prompt) bool { return o == p })
+		if len(dialogs) == 0 {
+			writeStatus("busy", "")
+		}
 		call := map[string]any{turnKey: turn, "tool_name": p.tool, "tool_use_id": p.call}
 		switch {
 		case piLike(agent):
 			hook(ev.answered, call)
 			hook(ev.toolEnd, call)
-		case allowed:
+		case allow:
 			hook("PostToolUse", call)
 		}
 		if len(dialogs) > 0 {
+			return
+		}
+		if len(allowed) > 0 {
+			ends = time.After(time.Duration(turnMS) * time.Millisecond)
 			return
 		}
 		if !piLike(agent) {
 			hook("PostToolBatch", map[string]any{turnKey: turn})
 		}
 		end()
+	}
+	// answered answers the dialog on screen in the terminal as Claude Code
+	// 2.1.332 does, telling no hook: Yes lets its call run until the turn
+	// ends, its answer hook left waiting, and shows the next dialog, or lets
+	// the agent go on once none is left; anything else interrupts the turn and
+	// ends every hook its dialogs left waiting.
+	answered := func(yes bool) {
+		if !yes {
+			for _, p := range slices.Concat(dialogs, allowed) {
+				if p.hook != nil {
+					_ = p.hook.Signal(syscall.SIGTERM)
+				}
+			}
+			dialogs, allowed = nil, nil
+			writeStatus("idle", "")
+			return
+		}
+		allowed, dialogs = append(allowed, dialogs[0]), dialogs[1:]
+		if len(dialogs) == 0 {
+			writeStatus("busy", "")
+			ends = time.After(time.Duration(turnMS) * time.Millisecond)
+		}
 	}
 	// toolTurn is a turn on prompt whose Bash tool runs command.
 	toolTurn := func(prompt, command string) {
@@ -400,6 +479,11 @@ func main() {
 		record(line)
 		answering := os.Getenv("FAKE_ANSWER") == "1"
 		switch {
+		case len(dialogs) > 0 && native:
+			// The person answers the dialog on screen in the terminal, which
+			// the agent tells its hooks nothing of.
+			record("terminal:" + line)
+			answered(line == "yes")
 		case len(dialogs) > 0:
 			// The person answers the dialog on screen in the terminal.
 			record("terminal:" + line)
@@ -469,8 +553,8 @@ loop:
 			case in.escape && ends != nil:
 				// Claude Code reports an interrupt to no hook; Codex does,
 				// and Pi and oh-my-pi end the turn aborted.
-				ends = nil
-				writeStatus("idle")
+				ends, allowed = nil, nil
+				writeStatus("idle", "")
 				record("interrupted")
 				switch {
 				case agent == "codex":
@@ -504,8 +588,7 @@ loop:
 				case ends == nil:
 					m.done <- errInboxIdle
 				default:
-					ends = nil
-					dialogs = nil
+					ends, dialogs, allowed = nil, nil, nil
 					record("interrupted")
 					if piLike(agent) {
 						stopped(turn, "aborted")
@@ -796,9 +879,11 @@ func envelope(content string) message {
 	return m
 }
 
-// claudeStatus names Claude Code's status file for this process and its
-// start, as the hooks record it: CLAUDE_CONFIG_DIR/sessions or
-// HOME/.claude/sessions, under the pid.
+// claudeStatus names Claude Code's status file for this process, and the
+// process's start as Claude Code 2.1.332 writes its own there: /proc's start
+// time on Linux, which tmag's process table reads too, and elsewhere ps's
+// lstart in the C locale and UTC, trimmed, where tmag reads ps in its own
+// locale and time zone.
 func claudeStatus() (path, start string, ok bool) {
 	dir := os.Getenv("CLAUDE_CONFIG_DIR")
 	if dir == "" {
@@ -807,19 +892,32 @@ func claudeStatus() (path, start string, ok bool) {
 	if !filepath.IsAbs(dir) {
 		return "", "", false
 	}
-	tb, err := proc.Snapshot(context.Background())
-	if err != nil {
+	if runtime.GOOS == "linux" {
+		tb, err := proc.Snapshot(context.Background())
+		if err != nil {
+			return "", "", false
+		}
+		self, found := tb.Get(os.Getpid())
+		start = self.Start
+		ok = found
+	} else {
+		ps := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(os.Getpid()))
+		ps.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
+		out, err := ps.Output()
+		start, ok = strings.TrimSpace(string(out)), err == nil
+	}
+	if !ok || start == "" {
 		return "", "", false
 	}
-	self, found := tb.Get(os.Getpid())
-	if !found || self.Start == "" {
-		return "", "", false
-	}
-	return filepath.Join(dir, "sessions", fmt.Sprint(os.Getpid())+".json"), self.Start, true
+	return filepath.Join(dir, "sessions", fmt.Sprint(os.Getpid())+".json"), start, true
 }
 
-// prompt is a permission dialog of a tool call.
-type prompt struct{ tool, call string }
+// prompt is a permission dialog of a tool call, and the answer hook that
+// waits beside it, once it runs.
+type prompt struct {
+	tool, call string
+	hook       *os.Process
+}
 
 // decision is what an answer hook printed for a dialog.
 type decision struct {

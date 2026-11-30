@@ -1339,6 +1339,7 @@ func eventOf(doc map[string]any) map[string]any {
 // and the pane list of the latest panes document.
 type follower struct {
 	t         *testing.T
+	cmd       *exec.Cmd
 	lines     chan []byte
 	seq       int64
 	sessions  map[string]query.Session
@@ -1356,7 +1357,7 @@ func (h *harness) follow() *follower {
 	if err := cmd.Start(); err != nil {
 		h.t.Fatal(err)
 	}
-	f := &follower{t: h.t, lines: make(chan []byte, 1024), sessions: map[string]query.Session{}}
+	f := &follower{t: h.t, cmd: cmd, lines: make(chan []byte, 1024), sessions: map[string]query.Session{}}
 	go func() {
 		sc := bufio.NewScanner(out)
 		sc.Buffer(make([]byte, 64<<10), 16<<20)
@@ -1365,11 +1366,15 @@ func (h *harness) follow() *follower {
 		}
 		close(f.lines)
 	}()
-	h.t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
+	h.t.Cleanup(f.stop)
 	return f
+}
+
+// stop ends the follower's watch, whose rescans read sessions as any read
+// does, for a test to see what happens while nothing reads.
+func (f *follower) stop() {
+	_ = f.cmd.Process.Kill()
+	_ = f.cmd.Wait()
 }
 
 func (f *follower) apply(line []byte) {
