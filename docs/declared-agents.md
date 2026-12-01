@@ -90,7 +90,7 @@ Each keeps the meaning Claude Code's and Codex's hooks give it.
 | `PreToolUse` | a tool call starts | the call |
 | `PostToolUse`, `PostToolUseFailure` | a tool call ends | the call's end, and of a permission prompt about it |
 | `PostToolBatch`, `PreModelRequest` | the calls of a step are settled, or the agent asks its model again | every call and prompt of that agent settled |
-| `PermissionRequest` | the agent asks the person to approve a tool call | blocked on a permission |
+| `PermissionRequest` | the agent asks the person to approve a tool call | blocked on a permission, whatever the tool is named |
 | `Elicitation`, `ElicitationResult` | the agent asks the person a question that is about no tool call, and has its answer | blocked on a question, then not |
 | `SubagentStart`, `SubagentStop` | a subagent (`agent_id`) starts or stops | the subagents running |
 | `Stop`, `Interrupt` | a turn ends, or an interrupt ended it | idle |

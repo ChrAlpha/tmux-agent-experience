@@ -818,3 +818,19 @@ func TestEventsReportWhatASessionOwes(t *testing.T) {
 		t.Fatalf("event owes = %+v", ev.Owes)
 	}
 }
+
+// A declared agent's tools are its own: a permission request about one
+// named as Claude Code's question or plan tool asks for permission, names
+// its tool, and closes when a call of that tool ends.
+func TestADeclaredAgentsPromptIsLiteral(t *testing.T) {
+	cur := Record{Agent: "gemini", ID: "g1", Main: adapter.Working, Turn: "t1", Since: t0}
+	for _, tool := range []string{"AskUserQuestion", "ExitPlanMode", "@mcp"} {
+		rec, _ := Apply(cur, adapter.Map("gemini", adapter.Payload{HookEventName: "PermissionRequest", TurnID: "t1", ToolName: tool}), t0)
+		is(t, rec, adapter.Blocked, adapter.KindPermission)
+		if refs := rec.RequestRefs(); len(refs) != 1 || refs[0].Kind != adapter.KindPermission || refs[0].Tool != tool {
+			t.Fatalf("%s: requests %+v", tool, refs)
+		}
+		rec, _ = Apply(rec, adapter.Map("gemini", adapter.Payload{HookEventName: "PostToolUse", TurnID: "t1", ToolName: tool, ToolUseID: "c1"}), t0)
+		is(t, rec, adapter.Working, "")
+	}
+}
