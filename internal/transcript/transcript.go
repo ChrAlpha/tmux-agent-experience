@@ -97,6 +97,30 @@ func Last(ctx context.Context, path, format string) (Turn, error) {
 	return turns[0], nil
 }
 
+// Whole returns the turn named id among the last MaxTurns turns the
+// transcript at path holds, as far as it is written, nothing of it cut, or
+// ErrNoTurn when none of them is that turn.
+func Whole(ctx context.Context, path, format, id string) (Turn, error) {
+	turns, err := read(ctx, path, format, MaxTurns, maxLine)
+	if err != nil {
+		return Turn{}, err
+	}
+	return Named(turns, id)
+}
+
+// Named is the turn named id among turns, whole, or ErrNoTurn.
+func Named(turns []Turn, id string) (Turn, error) {
+	for _, t := range turns {
+		if t.ID == id {
+			if t.Prompts == nil {
+				t.Prompts = []Prompt{}
+			}
+			return t, nil
+		}
+	}
+	return Turn{}, ErrNoTurn
+}
+
 // A turnReader takes a transcript's lines, last first, and gives each turn
 // once it has read the turn whole, with its prompts in the order they came.
 type turnReader interface {

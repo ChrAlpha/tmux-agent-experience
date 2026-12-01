@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
@@ -362,6 +363,7 @@ func (a *app) cmdRead(args []string) int {
 	lines := fs.Int("lines", 100, "")
 	last := fs.Bool("last", false, "")
 	turns := fs.Int("turns", 0, "")
+	turn := fs.String("turn", "", "")
 	pos, err := parse(fs, args)
 	if err == nil && len(pos) != 1 {
 		err = errors.New("expected one target")
@@ -378,11 +380,29 @@ func (a *app) cmdRead(args []string) int {
 	if err == nil && *last && flagSet(fs, "lines") {
 		err = errors.New("--last reads the agent's reply, not lines of its pane; drop --lines")
 	}
+	if err == nil && flagSet(fs, "turn") && (*last || flagSet(fs, "lines") || flagSet(fs, "turns")) {
+		err = errors.New("--turn reads one turn whole, not the last reply, turns or lines of its pane; drop --last, --turns and --lines")
+	}
+	if err == nil && flagSet(fs, "turn") && (*turn == "" || len(*turn) > adapter.MaxName || strings.ContainsFunc(*turn, unicode.IsControl)) {
+		err = errors.New("--turn takes a turn's id, as --turns gives it")
+	}
 	if err != nil {
 		return a.usageError("read", err)
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
+	if flagSet(fs, "turn") {
+		s, t, err := query.Turn(ctx, a.store(), pos[0], *turn)
+		if err != nil {
+			return a.failOn("read", pos[0], err)
+		}
+		if a.json {
+			a.emit(map[string]any{"session": s, "turns": []transcript.Turn{t}})
+			return ExitOK
+		}
+		printTurns(a.stdout, []transcript.Turn{t})
+		return ExitOK
+	}
 	if flagSet(fs, "turns") {
 		s, ts, err := query.Turns(ctx, a.store(), pos[0], *turns)
 		if err != nil {

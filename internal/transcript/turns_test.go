@@ -3,6 +3,8 @@ package transcript
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -172,5 +174,33 @@ func TestATurnSaysWhenItsReplyWasCut(t *testing.T) {
 	}
 	if whole, err := Last(context.Background(), write(t, turn("p1", long)...), ClaudeJSONL); err != nil || whole.ID != "p1" || whole.Reply != long || whole.Cut {
 		t.Errorf("Last gives turn %q, %d bytes, cut %v, %v", whole.ID, len(whole.Reply), whole.Cut, err)
+	}
+}
+
+// Whole gives any of the last turns, by its id, with nothing cut, and none
+// older than those.
+func TestWholeGivesATurnByItsID(t *testing.T) {
+	turn := func(id, prompt, reply string) []string {
+		return []string{
+			`{"type":"user","promptId":"` + id + `","isSidechain":false,"origin":{"kind":"human"},"message":{"role":"user","content":"` + prompt + `"}}`,
+			`{"type":"assistant","isSidechain":false,"message":{"id":"m` + id + `","role":"assistant","content":[{"type":"text","text":"` + reply + `"}]}}`,
+		}
+	}
+	long := strings.Repeat("中", maxText/3+1)
+	lines := turn("p0", "oldest", "gone")
+	lines = append(lines, turn("p1", long, long)...)
+	for i := 2; i <= MaxTurns; i++ {
+		lines = append(lines, turn(fmt.Sprintf("p%d", i), "go on", "done")...)
+	}
+	path := write(t, lines...)
+	got, err := Whole(context.Background(), path, ClaudeJSONL, "p1")
+	if err != nil || got.ID != "p1" || got.Reply != long || got.Cut || len(got.Prompts) != 1 || got.Prompts[0].Text != long {
+		t.Errorf("Whole p1 = %q, reply %d bytes, prompts %d, cut %v, %v", got.ID, len(got.Reply), len(got.Prompts), got.Cut, err)
+	}
+	if _, err := Whole(context.Background(), path, ClaudeJSONL, "p0"); !errors.Is(err, ErrNoTurn) {
+		t.Errorf("a turn older than the last %d: %v", MaxTurns, err)
+	}
+	if b, _ := json.Marshal(Turn{ID: "x", Prompts: []Prompt{}}); strings.Contains(string(b), "cut") {
+		t.Errorf("a whole turn says cut: %s", b)
 	}
 }

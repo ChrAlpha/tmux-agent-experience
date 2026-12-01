@@ -130,6 +130,39 @@ func turnsGate(s Session) error {
 	return nil
 }
 
+// ErrTurnNotHeld reports a turn that is none of the last turns tmag reads
+// of its session.
+var ErrTurnNotHeld = fmt.Errorf("%w: no such turn among the last %d", ErrNotFound, transcript.MaxTurns)
+
+// Turn returns the turn of a session named id, one of its last
+// transcript.MaxTurns, whole: as Turns reads them, with no text cut.
+func Turn(ctx context.Context, store session.Store, target, id string) (Session, transcript.Turn, error) {
+	v, _, err := Load(ctx, store)
+	if err != nil {
+		return Session{}, transcript.Turn{}, err
+	}
+	s, _, err := controlled(ctx, v, target)
+	if err != nil {
+		return Session{}, transcript.Turn{}, err
+	}
+	var t transcript.Turn
+	switch {
+	case s.Transcript == nil && proc.Declarable(s.Agent):
+		var turns []transcript.Turn
+		if turns, err = inboxTurns(ctx, v, s, transcript.MaxTurns); err == nil {
+			t, err = transcript.Named(turns, id)
+		}
+	case s.Transcript == nil:
+		return s, transcript.Turn{}, fmt.Errorf("%w: the hooks of %s did not say where its transcript is", ErrNoReply, s.ID)
+	default:
+		t, err = transcript.Whole(ctx, s.Transcript.Path, s.Transcript.Format, id)
+	}
+	if errors.Is(err, transcript.ErrNoTurn) || errors.Is(err, fs.ErrNotExist) {
+		err = fmt.Errorf("%w: turn %s of %s", ErrTurnNotHeld, id, s.ID)
+	}
+	return s, t, err
+}
+
 // Turns returns the last n turns of a session, in any state, as the agent's
 // transcript holds them, or a declared agent's inbox gives them: the last
 // one may be running. A session whose transcript is not written yet has

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/transcript"
 )
 
 // nextPrefix starts the line after an error that says what to do next.
@@ -98,6 +99,8 @@ func next(cmd, target string, err error) string {
 		return "the state did not come in time: run the same tmag wait again"
 	case errors.Is(err, query.ErrUnlisted):
 		return fmt.Sprintf("nothing was done: run the same tmag %s again", cmd)
+	case errors.Is(err, query.ErrTurnNotHeld):
+		return fmt.Sprintf("tmag read %s --turns %d lists the turns tmag reads whole by id", target, transcript.MaxTurns)
 	case errors.Is(err, query.ErrEnded), errors.Is(err, query.ErrNotFound):
 		return "tmag list shows the agents that run"
 	case errors.Is(err, query.ErrAmbiguous):

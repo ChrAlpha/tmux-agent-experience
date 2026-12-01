@@ -213,6 +213,14 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 		!strings.Contains(body, `"prompts":[{"text":"from the phone"}],"reply":"answered: from the phone"`) {
 		t.Fatalf("the turn on the page: %d %s", code, body)
 	}
+	turn, _ := h.sessionOf(sidA)
+	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&turn="+turn.Turn, ""); code != http.StatusOK ||
+		!strings.Contains(body, `"turns":[{"id":"`+turn.Turn+`","prompts":[{"text":"from the phone"}],"reply":"answered: from the phone"}]`) {
+		t.Fatalf("the turn by its id: %d %s", code, body)
+	}
+	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&turn="+turn.Turn+"&last=1", ""); code != http.StatusBadRequest {
+		t.Fatalf("a turn and the last reply: %d %s", code, body)
+	}
 
 	// A request: what it asks, then the answer.
 	h.tmux("send-keys", "-t", pane, "block", "Enter")
