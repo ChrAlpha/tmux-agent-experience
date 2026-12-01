@@ -203,42 +203,65 @@ func ProgramKind(p Process) string {
 		// command it was started as.
 		return OMP
 	case runtimeOf(p) == "node" || runtimeOf(p) == "bun":
-		script, _ := launcherScript(p)
-		switch {
-		case strings.Contains(script, "claude-code") || claudeScriptRE.MatchString(script):
-			return Claude
-		case strings.Contains(script, codexPackage):
-			return Codex
-		case strings.Contains(script, ompScript) || ompScriptRE.MatchString(script):
-			return OMP
-		case strings.Contains(script, piScript):
-			return Pi
+		if script, _, ok := launcher(p, func(s string) bool { return launcherKind(s) != "" }); ok {
+			return launcherKind(script)
 		}
 	}
 	return ""
 }
 
-// launcherScript is the script an interpreter p runs, by which tmag knows an
-// agent's launcher, and the arguments after it: its first argument that is
-// no option, after bun's or deno's run. What follows it, a prompt among
-// them, names no program. It is "" for a process that runs no interpreter.
-func launcherScript(p Process) (string, []string) {
+// launcher finds the script an interpreter p runs when is tells it for an
+// agent's launcher, and returns it with the arguments after it. The script
+// is the interpreter's first argument that is no option, after bun's or
+// deno's run; one right after an option may be that option's value (`node
+// --require preload.cjs SCRIPT`), so a path after it may be the script
+// instead. The search ends at the first argument no option can take: what
+// follows the script, a prompt among it, names no program.
+func launcher(p Process, is func(script string) bool) (string, []string, bool) {
 	rt := runtimeOf(p)
 	if rt == "" {
-		return "", nil
+		return "", nil, false
 	}
 	argv := commandLine(p)
+	first, operand := true, false
 	for i := 1; i < len(argv); i++ {
-		if strings.HasPrefix(argv[i], "-") || i == 1 && argv[i] == "run" && (rt == "bun" || rt == "deno") {
+		switch a := argv[i]; {
+		case strings.HasPrefix(a, "-"):
+			operand = !strings.Contains(a, "=")
+			continue
+		case i == 1 && a == "run" && (rt == "bun" || rt == "deno"):
 			continue
 		}
-		if p.Argv != nil {
-			return argv[i], argv[i+1:]
+		script, next := argv[i], i+1
+		if p.Argv == nil {
+			script = pathOf(argv[i:])
+			next = i + len(strings.Fields(script))
 		}
-		script := pathOf(argv[i:])
-		return script, argv[i+len(strings.Fields(script)):]
+		if (first || strings.Contains(script, "/")) && is(script) {
+			return script, argv[next:], true
+		}
+		if !operand {
+			break
+		}
+		first, operand, i = false, false, next-1
 	}
-	return "", nil
+	return "", nil, false
+}
+
+// launcherKind names the agent whose launcher script an interpreter runs,
+// or returns "".
+func launcherKind(script string) string {
+	switch {
+	case strings.Contains(script, "claude-code") || claudeScriptRE.MatchString(script):
+		return Claude
+	case strings.Contains(script, codexPackage):
+		return Codex
+	case strings.Contains(script, ompScript) || ompScriptRE.MatchString(script):
+		return OMP
+	case strings.Contains(script, piScript):
+		return Pi
+	}
+	return ""
 }
 
 // serves reports whether p, a program of agent kind, is one of its services
@@ -314,7 +337,7 @@ func IsClaudeService(p Process) bool {
 	if isClaude(filepath.Base(argv[0])) || strings.Contains(argv[0], "claude-code") {
 		return len(argv) > 1 && claudeServices[argv[1]]
 	}
-	if script, rest := launcherScript(p); strings.Contains(script, "claude-code") {
+	if _, rest, ok := launcher(p, func(s string) bool { return strings.Contains(s, "claude-code") }); ok {
 		return len(rest) > 0 && claudeServices[rest[0]]
 	}
 	return false
@@ -547,13 +570,14 @@ func IsCodexService(p Process) bool {
 	codex := func(arg string) bool {
 		return strings.HasPrefix(filepath.Base(arg), "codex") || strings.Contains(arg, codexPackage)
 	}
-	var args []string
-	switch script, rest := launcherScript(p); {
-	case len(argv) > 0 && codex(argv[0]):
+	// The codex executable, or the launcher script an interpreter runs.
+	args, ok := []string(nil), len(argv) > 0 && codex(argv[0])
+	if ok {
 		args = argv[1:]
-	case codex(script):
-		args = rest
-	default:
+	} else {
+		_, args, ok = launcher(p, codex)
+	}
+	if !ok {
 		return false
 	}
 	cmd, rest := codexCommand(args)

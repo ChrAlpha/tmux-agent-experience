@@ -94,9 +94,18 @@ func TestAPromptNamesNoProgram(t *testing.T) {
 		{"node", "node /home/me/tool.js /usr/local/bin/claude", "", ""},
 		{"bun", "bun /home/me/tool.ts read @oh-my-pi/pi-coding-agent/dist/ and /x/omp", "", ""},
 		{"vim", "vim codex app-server", "", ""},
-		// Options before the script, and bun's run, are the interpreter's.
+		// Options before the script, and bun's run, are the interpreter's,
+		// and an option's value may come between them.
 		{"node", "node --no-warnings /usr/local/bin/claude --model haiku", Claude, ""},
 		{"bun", "bun run /home/me/.bun/bin/omp", OMP, ""},
+		{"node", "node --require /home/me/preload.cjs /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", Claude, ""},
+		{"node", "node -r preload.cjs -r ./trace.cjs /usr/local/bin/claude --model haiku", Claude, ""},
+		{"node", "node --require preload.cjs /usr/lib/node_modules/@openai/codex/bin/codex.js app-server", "", Codex},
+		{"node", "node --require preload.cjs /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js daemon run", "", Claude},
+		{"bun", "bun --preload ./p.ts /home/me/.bun/bin/omp", OMP, ""},
+		// The script, whatever came before it, ends the search.
+		{"node", "node --inspect /home/me/sandpiper claude-code", "", ""},
+		{"node", "node -r preload.cjs /home/me/sandpiper /usr/local/bin/claude", "", ""},
 		{"node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js daemon run", "", Claude},
 		{"node", "node /usr/lib/node_modules/@openai/codex/bin/codex.js app-server", "", Codex},
 	} {
