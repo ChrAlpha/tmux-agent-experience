@@ -103,9 +103,12 @@ func TestAPromptNamesNoProgram(t *testing.T) {
 		{"node", "node --require preload.cjs /usr/lib/node_modules/@openai/codex/bin/codex.js app-server", "", Codex},
 		{"node", "node --require preload.cjs /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js daemon run", "", Claude},
 		{"bun", "bun --preload ./p.ts /home/me/.bun/bin/omp", OMP, ""},
-		// The script, whatever came before it, ends the search.
+		// The script, whatever came before it, ends the search: an option
+		// tmag does not list takes no value.
 		{"node", "node --inspect /home/me/sandpiper claude-code", "", ""},
 		{"node", "node -r preload.cjs /home/me/sandpiper /usr/local/bin/claude", "", ""},
+		{"node", "node --no-warnings /home/me/lapwing.cjs /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", "", ""},
+		{"node", "node --title x /usr/local/bin/claude", "", ""},
 		{"node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js daemon run", "", Claude},
 		{"node", "node /usr/lib/node_modules/@openai/codex/bin/codex.js app-server", "", Codex},
 	} {

@@ -203,49 +203,48 @@ func ProgramKind(p Process) string {
 		// command it was started as.
 		return OMP
 	case runtimeOf(p) == "node" || runtimeOf(p) == "bun":
-		if script, _, ok := launcher(p, func(s string) bool { return launcherKind(s) != "" }); ok {
-			return launcherKind(script)
-		}
+		script, _ := launcherScript(p)
+		return launcherKind(script)
 	}
 	return ""
 }
 
-// launcher finds the script an interpreter p runs when is tells it for an
-// agent's launcher, and returns it with the arguments after it. The script
-// is the interpreter's first argument that is no option, after bun's or
-// deno's run; one right after an option may be that option's value (`node
-// --require preload.cjs SCRIPT`), so a path after it may be the script
-// instead. The search ends at the first argument no option can take: what
-// follows the script, a prompt among it, names no program.
-func launcher(p Process, is func(script string) bool) (string, []string, bool) {
+// launcherScript is the script an interpreter p runs, by which tmag knows
+// an agent's launcher, and the arguments after it: its first argument that
+// is no option nor an option's value, after bun's run. What follows it, a
+// prompt among it, names no program. It is "" for a process that runs no
+// interpreter.
+func launcherScript(p Process) (string, []string) {
 	rt := runtimeOf(p)
 	if rt == "" {
-		return "", nil, false
+		return "", nil
 	}
 	argv := commandLine(p)
-	first, operand := true, false
 	for i := 1; i < len(argv); i++ {
 		switch a := argv[i]; {
-		case strings.HasPrefix(a, "-"):
-			operand = !strings.Contains(a, "=")
+		case valued[rt][a]:
+			i++ // its value
 			continue
-		case i == 1 && a == "run" && (rt == "bun" || rt == "deno"):
+		case strings.HasPrefix(a, "-"), i == 1 && a == "run" && (rt == "bun" || rt == "deno"):
 			continue
 		}
-		script, next := argv[i], i+1
-		if p.Argv == nil {
-			script = pathOf(argv[i:])
-			next = i + len(strings.Fields(script))
+		if p.Argv != nil {
+			return argv[i], argv[i+1:]
 		}
-		if (first || strings.Contains(script, "/")) && is(script) {
-			return script, argv[next:], true
-		}
-		if !operand {
-			break
-		}
-		first, operand, i = false, false, next-1
+		script := pathOf(argv[i:])
+		return script, argv[i+len(strings.Fields(script)):]
 	}
-	return "", nil, false
+	return "", nil
+}
+
+// valued are the options of node and bun that take their value as the next
+// argument and that a launcher is run with: a module to load first, as an
+// instrumented start does. Any other option is taken to stand alone: which
+// options take a value is the interpreter's to say and changes with it, so
+// a launcher behind another such option is no agent's.
+var valued = map[string]map[string]bool{
+	"node": {"-r": true, "--require": true, "--import": true, "--loader": true, "--experimental-loader": true},
+	"bun":  {"-r": true, "--preload": true},
 }
 
 // launcherKind names the agent whose launcher script an interpreter runs,
@@ -337,7 +336,7 @@ func IsClaudeService(p Process) bool {
 	if isClaude(filepath.Base(argv[0])) || strings.Contains(argv[0], "claude-code") {
 		return len(argv) > 1 && claudeServices[argv[1]]
 	}
-	if _, rest, ok := launcher(p, func(s string) bool { return strings.Contains(s, "claude-code") }); ok {
+	if script, rest := launcherScript(p); strings.Contains(script, "claude-code") {
 		return len(rest) > 0 && claudeServices[rest[0]]
 	}
 	return false
@@ -571,13 +570,13 @@ func IsCodexService(p Process) bool {
 		return strings.HasPrefix(filepath.Base(arg), "codex") || strings.Contains(arg, codexPackage)
 	}
 	// The codex executable, or the launcher script an interpreter runs.
-	args, ok := []string(nil), len(argv) > 0 && codex(argv[0])
-	if ok {
+	var args []string
+	switch script, rest := launcherScript(p); {
+	case len(argv) > 0 && codex(argv[0]):
 		args = argv[1:]
-	} else {
-		_, args, ok = launcher(p, codex)
-	}
-	if !ok {
+	case codex(script):
+		args = rest
+	default:
 		return false
 	}
 	cmd, rest := codexCommand(args)
