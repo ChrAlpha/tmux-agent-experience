@@ -371,7 +371,6 @@ func TestJumpShowsTheSessionNamed(t *testing.T) {
 		_ = client.Wait()
 	})
 	h.eventually("an attached client", func() bool { return h.tmux("list-clients") != "" })
-	shows := func(name string) string { return h.tmux("display-message", "-p", "-c", name, "#{pane_id}") }
 	for _, i := range []int{1, 0} {
 		r := h.tmag("", "jump", []string{sidA, sidB}[i][:8], "--json")
 		var doc struct {
@@ -381,10 +380,22 @@ func TestJumpShowsTheSessionNamed(t *testing.T) {
 		if r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil || doc.Pane.ID != panes[i] || doc.Client == "" {
 			t.Fatalf("jump to %s: %d %s", panes[i], r.code, r.out)
 		}
-		if got := shows(doc.Client); got != panes[i] {
+		if got := clientPane(h, doc.Client); got != panes[i] {
 			t.Fatalf("the client shows %s after a jump to %s", got, panes[i])
 		}
 	}
+}
+
+// clientPane is the pane the client named shows, as list-clients gives it:
+// tmux 3.2a's display-message takes no -c with a format.
+func clientPane(h *harness, client string) string {
+	h.t.Helper()
+	for line := range strings.Lines(h.tmux("list-clients", "-F", "#{client_name}\t#{pane_id}")) {
+		if name, pane, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && name == client {
+			return pane
+		}
+	}
+	return ""
 }
 
 func TestSetupInstallsAgentPlugins(t *testing.T) {
