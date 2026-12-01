@@ -81,6 +81,35 @@ func TestAgentKind(t *testing.T) {
 	}
 }
 
+// An interpreter runs the program its script is: what the script is given
+// after it, a task naming an agent or one of its services among them, names
+// no program.
+func TestAPromptNamesNoProgram(t *testing.T) {
+	for _, c := range []struct {
+		comm, args, agent, service string
+	}{
+		{"node-MainThread", "node /home/me/sandpiper review the claude-code adapter", "", ""},
+		{"node", "node /home/me/sandpiper explain the claude-code daemon", "", ""},
+		{"node", "node /home/me/sandpiper ask @openai/codex app-server", "", ""},
+		{"node", "node /home/me/tool.js /usr/local/bin/claude", "", ""},
+		{"bun", "bun /home/me/tool.ts read @oh-my-pi/pi-coding-agent/dist/ and /x/omp", "", ""},
+		{"vim", "vim codex app-server", "", ""},
+		// Options before the script, and bun's run, are the interpreter's.
+		{"node", "node --no-warnings /usr/local/bin/claude --model haiku", Claude, ""},
+		{"bun", "bun run /home/me/.bun/bin/omp", OMP, ""},
+		{"node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js daemon run", "", Claude},
+		{"node", "node /usr/lib/node_modules/@openai/codex/bin/codex.js app-server", "", Codex},
+	} {
+		p := Process{Comm: c.comm, Args: c.args}
+		if got := AgentKind(p); got != c.agent {
+			t.Errorf("AgentKind(%q) = %q, want %q", c.args, got, c.agent)
+		}
+		if got := ServiceKind(p); got != c.service {
+			t.Errorf("ServiceKind(%q) = %q, want %q", c.args, got, c.service)
+		}
+	}
+}
+
 // Pi's and oh-my-pi's modes that serve another program host sessions no
 // person types into; their helper processes host none.
 func TestPiServices(t *testing.T) {
