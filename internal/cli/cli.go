@@ -69,6 +69,8 @@ Usage:
   tmag prune    [--server S]                   reconcile panes with the sessions
   tmag jump     [--client C] [--server S] [--from %N] [--json]
                                                go to the agent waiting longest
+                <target> [--client C] [--json] show the person the target's pane, on the
+                                               client they used last
   tmag notify   [--json]                       send a test alert through @tmag-notify
   tmag serve    [--addr ADDR] [--host HOST]... [--origin ORIGIN]...
                                                local HTTP API, until stopped

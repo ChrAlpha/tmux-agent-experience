@@ -434,7 +434,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc := map[string]any{"schema": Schema, "state_schema": version.Schema, "version": s.cfg.Version, "instance": instance,
-		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys", "credentials"}}
+		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys", "jump", "credentials"}}
 	if tells, known := s.tells(r.Context()); known {
 		doc["notify"] = tells
 	}
@@ -687,7 +687,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	case "send":
 		args = append(args, "--", a.Target, "-")
 		input = strings.NewReader(a.Text)
-	case "interrupt":
+	case "interrupt", "jump":
 		args = append(args, "--", a.Target)
 	case "keys":
 		if a.Screen == "" {
