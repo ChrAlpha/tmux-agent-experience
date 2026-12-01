@@ -85,7 +85,8 @@ type Record struct {
 	// Sent, not part of what an event reports.
 	Replying []Claim `json:"replying,omitempty"`
 	Notified []Told  `json:"notified,omitempty"`
-	// Calls are the tool calls started and not yet over.
+	// Calls are the tool calls started and not yet over, each since the
+	// hook that reported its start.
 	Calls []adapter.Call `json:"calls,omitempty"`
 	// Done are calls that finished before their start was seen; a late start
 	// for one of them is not a running call. Cleared with every Set.
@@ -281,6 +282,16 @@ func (r Record) RequestRefs() []eventlog.Request {
 	return out
 }
 
+// CallRefs are the tool calls the session runs, oldest first, each by the
+// name its agent gives the tool.
+func (r Record) CallRefs() []eventlog.Call {
+	var out []eventlog.Call
+	for _, c := range r.Calls {
+		out = append(out, eventlog.Call{Tool: c.Named(r.Agent), Agent: c.Agent, Since: c.Since})
+	}
+	return out
+}
+
 // Report is what an event reports of a session, contact time aside. Lists
 // are joined, so that reports compare with ==.
 type Report struct {
@@ -292,6 +303,7 @@ type Report struct {
 	Runtime    string
 	Transcript string
 	Subagents  string
+	Calls      string
 	Requests   string
 	Owes       string
 	StartedBy  eventlog.Actor
@@ -304,7 +316,7 @@ type Report struct {
 func (r Record) Reports() Report {
 	rep := Report{
 		State: r.State(), Kind: r.Kind(), Reason: r.Reason, Turn: r.Turn, Cwd: r.Cwd, Runtime: string(r.Host.Role),
-		Transcript: r.Transcript, Subagents: strings.Join(r.RunningSubagents(), "\n"),
+		Transcript: r.Transcript, Subagents: strings.Join(r.RunningSubagents(), "\n"), Calls: strings.Join(r.callIDs(), "\n"),
 		Requests: strings.Join(r.requestIDs(), "\n"), Owes: strings.Join(r.owedIDs(), "\n"), Since: r.Since.UTC(),
 	}
 	if r.StartedBy != nil {
@@ -319,6 +331,14 @@ func (r Record) owedIDs() []string {
 	var out []string
 	for _, o := range r.Owes {
 		out = append(out, o.ID+"/"+o.Turn)
+	}
+	return out
+}
+
+func (r Record) callIDs() []string {
+	var out []string
+	for _, c := range r.Calls {
+		out = append(out, c.ID)
 	}
 	return out
 }
@@ -344,6 +364,7 @@ func (r Record) Report(ev *eventlog.Event) {
 	ev.Runtime = string(r.Host.Role)
 	ev.Transcript = r.TranscriptRef()
 	ev.Subagents = r.RunningSubagents()
+	ev.Calls = r.CallRefs()
 	ev.Capabilities = r.Capabilities()
 	ev.Requests = r.RequestRefs()
 	ev.Owes = slices.Clone(r.Owes)
@@ -601,11 +622,11 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 		if tr.Request == "" {
 			tr.Request = NewRequestID()
 		}
-		rec.Calls = startCall(rec.Calls, rec.Done, tr.Call)
+		rec.Calls = startCall(rec.Calls, rec.Done, tr.Call, now)
 		rec.Requests = request(rec.Requests, tr, asked(rec.Calls, tr), now)
 		rec.running(main)
 	case adapter.Start:
-		rec.Calls = startCall(rec.Calls, rec.Done, tr.Call)
+		rec.Calls = startCall(rec.Calls, rec.Done, tr.Call, now)
 		rec.running(main)
 	case adapter.Finish:
 		c := tr.Call
@@ -747,10 +768,12 @@ func (r *Record) settle(agent string) {
 	r.Requests = slices.DeleteFunc(r.Requests, func(q Request) bool { return q.Prompt.Agent == agent || q.Prompt.Tool == "" })
 }
 
-func startCall(calls []adapter.Call, done []string, c adapter.Call) []adapter.Call {
+// startCall adds call c, started at now, unless it is known or already over.
+func startCall(calls []adapter.Call, done []string, c adapter.Call, now time.Time) []adapter.Call {
 	if c.ID == "" || slices.Contains(done, c.ID) || slices.ContainsFunc(calls, func(o adapter.Call) bool { return o.ID == c.ID }) {
 		return calls
 	}
+	c.Since = now.UTC().Truncate(time.Second)
 	return append(calls, c)
 }
 

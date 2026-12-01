@@ -337,8 +337,8 @@ func save(ctx context.Context, env attach.Env, in Input, p adapter.Payload, tr a
 		if contact.After(next.LastHookAt) {
 			next.LastHookAt = contact
 		}
-		// Calls and other background work change without an event; whatever
-		// an event reports of the session (session.Report) is logged.
+		// Whatever an event reports of the session (session.Report) is
+		// logged; the record's own bookkeeping changes without an event.
 		if err := env.Store.Save(ctx, in.Log, cur, next, ev); err != nil {
 			return err
 		}

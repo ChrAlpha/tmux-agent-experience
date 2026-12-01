@@ -307,6 +307,22 @@ func (a *app) cmdInspect(args []string) int {
 			fmt.Fprintf(a.stdout, "shown in: %s (%s, %s)\n", paneName(here, p.Server, p.ID), p.Evidence, p.View)
 		}
 
+		// Tool calls that run, by the names the agent gives their tools.
+		for _, c := range s.Calls {
+			var what []string
+			if !c.Since.IsZero() {
+				what = append(what, "since "+c.Since.Local().Format("15:04:05"))
+			}
+			if c.Agent != "" {
+				what = append(what, "subagent "+c.Agent)
+			}
+			line := "running: " + c.Tool
+			if len(what) > 0 {
+				line += " (" + strings.Join(what, ", ") + ")"
+			}
+			fmt.Fprintln(a.stdout, line)
+		}
+
 		// Open requests, by the ids request and answer take.
 		for _, r := range s.Requests {
 			what := r.Kind

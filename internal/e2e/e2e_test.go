@@ -686,8 +686,9 @@ func TestClaudeAnswersThroughTheHook(t *testing.T) {
 	}
 	h.received(out, "hook:allow")
 	h.waitSession(sidA, "idle")
-	// The answer closes the request at once; the call runs on.
-	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PermissionRequest:blocked Answer:working Stop:idle") {
+	// The answer closes the request at once; the call runs on, and ends
+	// before the turn does.
+	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PreToolUse:working PermissionRequest:blocked Answer:working PostToolUse:working Stop:idle") {
 		t.Fatalf("events = %s", got)
 	}
 	f.agrees(h)
@@ -789,7 +790,7 @@ func TestClaudePlanIsApprovedThroughTheHook(t *testing.T) {
 	ok(t, h.tmag("", "answer", sidA[:8], req.ID, "allow"))
 	h.received(out, "hook:allow plan=# Fix the parser")
 	h.waitSession(sidA, "idle")
-	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PermissionRequest:blocked Answer:working Stop:idle") {
+	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PreToolUse:working PermissionRequest:blocked Answer:working PostToolUse:working Stop:idle") {
 		t.Fatalf("events = %s", got)
 	}
 	f.agrees(h)
@@ -850,7 +851,7 @@ func TestClaudeAnswersParallelRequests(t *testing.T) {
 	ok(t, h.tmag("", "answer", sidA[:8], hostname, "deny", "--message", "not that one"))
 	h.received(out, "hook:deny:not that one")
 	h.waitSession(sidA, "idle")
-	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PermissionRequest:blocked PermissionRequest:blocked Answer:blocked Answer:working Stop:idle") {
+	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PreToolUse:working PreToolUse:working PermissionRequest:blocked PermissionRequest:blocked Answer:blocked PostToolUse:blocked Answer:working PostToolBatch:working Stop:idle") {
 		t.Fatalf("events = %s", got)
 	}
 	f.agrees(h)
@@ -1418,7 +1419,7 @@ func (f *follower) apply(line []byte) {
 			}
 			f.sessions[key] = query.Session{
 				LastHookAt: e.LastHookAt, ID: e.Session, Agent: e.Agent, State: e.State, Kind: e.Kind, Reason: e.Reason, Turn: e.Turn, Since: since,
-				Cwd: e.Cwd, Runtime: e.Runtime, Transcript: e.Transcript, Subagents: e.Subagents,
+				Cwd: e.Cwd, Runtime: e.Runtime, Transcript: e.Transcript, Subagents: e.Subagents, Calls: e.Calls,
 				Capabilities: e.Capabilities, Requests: e.Requests, Owes: e.Owes, StartedBy: e.StartedBy,
 			}
 		}
@@ -1503,6 +1504,9 @@ func reported(s query.Session) query.Session {
 	if len(s.Subagents) == 0 {
 		s.Subagents = nil
 	}
+	if len(s.Calls) == 0 {
+		s.Calls = nil
+	}
 	if len(s.Capabilities) == 0 {
 		s.Capabilities = nil
 	}
@@ -1545,6 +1549,46 @@ func TestWatchResumes(t *testing.T) {
 	if doc := h.watch("--since", "1").next(); doc["type"] != "snapshot" {
 		t.Fatalf("stale cursor line = %v", doc)
 	}
+}
+
+// The tool calls a session runs are part of what it reports: each start and
+// end is an event, which a follower rebuilds as list shows them.
+func TestWatchReportsRunningCalls(t *testing.T) {
+	h := start(t)
+	f := h.follow()
+	w := h.watch()
+	w.next() // the snapshot
+	hook := func(event, call, agent string) {
+		h.externalHook(map[string]any{"hook_event_name": event, "session_id": sidA, "cwd": h.dir, "prompt_id": "p1",
+			"tool_name": "Bash", "tool_use_id": call, "agent_id": agent})
+	}
+	h.externalHook(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": sidA, "cwd": h.dir, "prompt_id": "p1"})
+	hook("PreToolUse", "u1", "")
+	doc := w.until("the call's start", func(doc map[string]any) bool { return doc["type"] == "event" && eventOf(doc)["event"] == "PreToolUse" })
+	calls, _ := eventOf(doc)["calls"].([]any)
+	if len(calls) != 1 || calls[0].(map[string]any)["tool"] != "Bash" || calls[0].(map[string]any)["since"] == nil {
+		t.Fatalf("PreToolUse event = %v", doc)
+	}
+	hook("PreToolUse", "u2", "a1")
+	s, _ := h.sessionOf(sidA)
+	if len(s.Calls) != 2 || s.Calls[0].Agent != "" || s.Calls[1].Agent != "a1" || s.Calls[1].Since.IsZero() {
+		t.Fatalf("listed calls = %+v", s.Calls)
+	}
+	f.agrees(h)
+	hook("PostToolUseFailure", "u1", "")
+	doc = w.until("the call's end", func(doc map[string]any) bool {
+		return doc["type"] == "event" && eventOf(doc)["event"] == "PostToolUseFailure"
+	})
+	if calls, _ := eventOf(doc)["calls"].([]any); len(calls) != 1 || calls[0].(map[string]any)["agent"] != "a1" {
+		t.Fatalf("PostToolUseFailure event = %v", doc)
+	}
+	f.agrees(h)
+	h.externalHook(map[string]any{"hook_event_name": "SubagentStop", "session_id": sidA, "cwd": h.dir, "agent_id": "a1"})
+	h.externalHook(map[string]any{"hook_event_name": "Stop", "session_id": sidA, "cwd": h.dir, "prompt_id": "p1"})
+	if s, _ := h.sessionOf(sidA); s.State != "idle" || len(s.Calls) != 0 {
+		t.Fatalf("after the turn = %+v", s)
+	}
+	f.agrees(h)
 }
 
 func TestWatchSendsASnapshotWhenItsHistoryIsGone(t *testing.T) {
