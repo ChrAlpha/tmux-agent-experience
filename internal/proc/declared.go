@@ -144,22 +144,26 @@ func ProgramName(p Process) string {
 
 // pathOf is the path the first of words begins, for a command line ps
 // joined with spaces (macOS): an absolute path that names no file alone, but
-// with the words after it names one, holds those spaces.
+// with the words after it names one, holds those spaces. A file whose name
+// is the part of the path before a space reads as the script; nothing in a
+// joined command line tells them apart.
 func pathOf(words []string) string {
-	if !filepath.IsAbs(words[0]) || exists(words[0]) {
+	if !filepath.IsAbs(words[0]) || isFile(words[0]) {
 		return words[0]
 	}
 	for i := 2; i <= len(words); i++ {
-		if path := strings.Join(words[:i], " "); exists(path) {
+		if path := strings.Join(words[:i], " "); isFile(path) {
 			return path
 		}
 	}
 	return words[0]
 }
 
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+// isFile reports whether path names a file, as a script is, and no
+// directory.
+func isFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
 }
 
 // DeclaredHost is the process a declared agent's hook runs under, as HostOf

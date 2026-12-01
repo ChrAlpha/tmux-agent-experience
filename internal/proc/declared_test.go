@@ -92,6 +92,11 @@ func TestProgramNameOfAScriptPathWithSpaces(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// A directory named as the path's first word, as a checkout beside it
+	// may be, is no script.
+	if err := os.Mkdir(filepath.Join(filepath.Dir(filepath.Dir(dir)), "Test"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	script := filepath.Join(dir, "lapwing")
 	if err := os.WriteFile(script, nil, 0o755); err != nil {
 		t.Fatal(err)
