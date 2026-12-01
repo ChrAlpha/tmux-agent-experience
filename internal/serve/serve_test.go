@@ -145,6 +145,63 @@ func TestReadTakesOneOfLastLinesOrTurns(t *testing.T) {
 		}
 	}
 }
+
+// info says whether serve's tmux server tells the person of alerts away from
+// the terminal, as hooks decide it, from one read of its options per request,
+// and never what its command runs; when it cannot read them, it says nothing
+// of alerts, rather than that they are off.
+func TestInfoSaysWhetherAlertsReachThePerson(t *testing.T) {
+	run := func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 }
+	bare, store, c := fixture(t, run)
+	if info := call(bare, "GET", "/v2/info", "", c.Token, "", ""); info.Code != 200 || strings.Contains(info.Body.String(), `"notify"`) {
+		t.Fatalf("info of a serve that reads no tmux server: %d %s", info.Code, info.Body)
+	}
+
+	var values map[string]string
+	var readErr error
+	reads := 0
+	s, err := New(Config{Auth: store, Run: run, TmuxOptions: func(_ context.Context, names ...string) (map[string]string, error) {
+		reads++
+		if !slices.Equal(names, []string{"@tmag-notify", "@tmag-alert"}) {
+			t.Errorf("info read the options %v", names)
+		}
+		return values, readErr
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const command = `curl -d "$TMAG_MESSAGE" ntfy.sh/a-secret-topic`
+	off, on := "false", "true"
+	for i, v := range []struct {
+		values map[string]string
+		err    error
+		want   string // "" for no notify
+	}{
+		{map[string]string{"@tmag-alert": "blocked,finished"}, nil, off},
+		{map[string]string{"@tmag-notify": command, "@tmag-alert": "blocked,finished"}, nil, on},
+		{map[string]string{"@tmag-notify": command, "@tmag-alert": "blocked"}, nil, on},
+		{map[string]string{"@tmag-notify": command, "@tmag-alert": " finished"}, nil, on},
+		{map[string]string{"@tmag-notify": command, "@tmag-alert": "off"}, nil, off},
+		// Without the tmux plugin, which sets @tmag-alert, hooks run the
+		// command for no alert.
+		{map[string]string{"@tmag-notify": command}, nil, off},
+		{nil, context.DeadlineExceeded, ""},
+	} {
+		values, readErr = v.values, v.err
+		res := call(s, "GET", "/v2/info", "", c.Token, "", "")
+		var doc map[string]json.RawMessage
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &doc) != nil || string(doc["notify"]) != v.want {
+			t.Errorf("%v, %v: %d %s", v.values, v.err, res.Code, res.Body)
+		}
+		if strings.Contains(res.Body.String(), "secret-topic") {
+			t.Errorf("info shows the command: %s", res.Body)
+		}
+		if reads != i+1 {
+			t.Fatalf("%d requests read the options %d times", i+1, reads)
+		}
+	}
+}
+
 func TestPairingIssuesIndependentCredentials(t *testing.T) {
 	s, store, c := fixture(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 })
 	p, err := store.Pair(context.Background(), "phone", time.Hour)
@@ -162,6 +219,63 @@ func TestPairingIssuesIndependentCredentials(t *testing.T) {
 	}
 	if res = call(s, "POST", "/v2/pair", string(b), "", "box.example", ""); res.Code != 403 {
 		t.Fatal("pairing code reused")
+	}
+}
+
+// A device manages the credentials as the terminal does: it lists them,
+// pairs another device on its own account, and revokes one, itself and
+// what it paired included; a revoked one does none of it.
+func TestCredentialsAreManagedFromADevice(t *testing.T) {
+	s, store, c := fixture(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 })
+	var list struct {
+		Schema      string
+		Instance    string
+		Credentials []auth.Credential
+	}
+	res := call(s, "GET", "/v2/credentials", "", c.Token, "", "")
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &list) != nil || list.Schema != Schema || list.Instance == "" ||
+		len(list.Credentials) != 1 || list.Credentials[0].ID != c.ID || strings.Contains(res.Body.String(), c.Token) {
+		t.Fatalf("list: %d %s", res.Code, res.Body)
+	}
+	if res = call(s, "POST", "/v2/credentials/pair", `{"label":""}`, c.Token, "", ""); res.Code != 400 {
+		t.Fatalf("an empty label: %d", res.Code)
+	}
+	res = call(s, "POST", "/v2/credentials/pair", `{"label":"tablet"}`, c.Token, "", "")
+	var invited struct{ Pairing auth.Invitation }
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &invited) != nil || invited.Pairing.Code == "" {
+		t.Fatalf("pair: %d %s", res.Code, res.Body)
+	}
+	b, _ := json.Marshal(map[string]string{"code": invited.Pairing.Code})
+	var redeemed struct{ Credential auth.Issued }
+	if res = call(s, "POST", "/v2/pair", string(b), "", "", ""); res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &redeemed) != nil ||
+		redeemed.Credential.Label != "tablet" || redeemed.Credential.PairedBy != c.ID {
+		t.Fatalf("redeem: %d %s", res.Code, res.Body)
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{"credential":"0123456789abcdef"}`, c.Token, "", ""); res.Code != 404 {
+		t.Fatalf("revoke of none: %d", res.Code)
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{}`, c.Token, "", ""); res.Code != 400 {
+		t.Fatalf("revoke naming none: %d", res.Code)
+	}
+	other, err := store.Issue(context.Background(), "script", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{"credential":"`+other.ID+`"}`, c.Token, "", ""); res.Code != 200 || !strings.Contains(res.Body.String(), `"paired":[]`) {
+		t.Fatalf("revoke one that paired none: %d %s", res.Code, res.Body)
+	}
+	var revoked struct {
+		Revoked string
+		Paired  []string
+	}
+	if res = call(s, "POST", "/v2/credentials/revoke", `{"credential":"`+c.ID+`"}`, c.Token, "", ""); res.Code != 200 ||
+		json.Unmarshal(res.Body.Bytes(), &revoked) != nil || revoked.Revoked != c.ID || !slices.Equal(revoked.Paired, []string{redeemed.Credential.ID}) {
+		t.Fatalf("revoke itself: %d %s", res.Code, res.Body)
+	}
+	for _, token := range []string{c.Token, redeemed.Credential.Token} {
+		if res = call(s, "GET", "/v2/credentials", "", token, "", ""); res.Code != 401 {
+			t.Fatalf("a revoked credential listed: %d", res.Code)
+		}
 	}
 }
 func TestRevocationClosesAnExistingSubscription(t *testing.T) {
@@ -186,7 +300,7 @@ func TestRevocationClosesAnExistingSubscription(t *testing.T) {
 	defer res.Body.Close()
 	done := make(chan string, 1)
 	go func() { b, _ := io.ReadAll(res.Body); done <- string(b) }()
-	if err = store.Revoke(context.Background(), c.ID, false); err != nil {
+	if _, err = store.Revoke(context.Background(), c.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -285,7 +399,7 @@ func TestRevocationBeforeBodyCompletionPreventsAdmission(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); s.ServeHTTP(w, r) }()
 	<-body.started
-	if err := store.Revoke(context.Background(), c.ID, false); err != nil {
+	if _, err := store.Revoke(context.Background(), c.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	close(body.release)
@@ -295,8 +409,9 @@ func TestRevocationBeforeBodyCompletionPreventsAdmission(t *testing.T) {
 	}
 }
 
-// A start names an agent or a template, and an absolute directory: never a
-// command, and the name stays literal.
+// A start names an agent or a template, and an absolute directory, and may
+// open the agent's resume picker: never a command, and the name stays
+// literal.
 func TestStartNamesAnAgentOrATemplate(t *testing.T) {
 	var got []string
 	var text string
@@ -316,6 +431,10 @@ func TestStartNamesAnAgentOrATemplate(t *testing.T) {
 	r = call(s, "POST", "/v2/act", `{"verb":"start","agent":"codex","dir":"/src/api"}`, c.Token, "", "")
 	if r.Code != 200 || strings.Join(got, " ") != "start --json --dir=/src/api -- codex" || text != "" {
 		t.Fatalf("an agent start: %d %q", r.Code, got)
+	}
+	r = call(s, "POST", "/v2/act", `{"verb":"start","agent":"pi","dir":"/src/api","resume":true}`, c.Token, "", "")
+	if r.Code != 200 || strings.Join(got, " ") != "start --json --dir=/src/api --resume -- pi" || text != "" {
+		t.Fatalf("a resume: %d %q", r.Code, got)
 	}
 	got = nil
 	for _, b := range []string{
@@ -370,6 +489,12 @@ func TestChangesNameTheirTarget(t *testing.T) {
 	})
 	if r := call(s, "GET", "/v2/changes?target=--json&file=a.go", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "changes --json --file=a.go -- --json" {
 		t.Fatalf("changes: %d %q", r.Code, got)
+	}
+	if r := call(s, "GET", "/v2/changes?target=a&base=-p&file=b", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "changes --json --file=b --base=-p -- a" {
+		t.Fatalf("changes since a base: %d %q", r.Code, got)
+	}
+	if r := call(s, "GET", "/v2/changes?target=a&base=", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "changes --json --base= -- a" {
+		t.Fatalf("changes since an empty base: %d %q", r.Code, got)
 	}
 	if r := call(s, "GET", "/v2/changes", "", c.Token, "", ""); r.Code != 400 {
 		t.Fatalf("changes without a target: %d", r.Code)

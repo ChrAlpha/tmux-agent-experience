@@ -39,16 +39,20 @@ Usage:
   tmag watch    [--since SEQ]                  JSON lines: snapshot, then events
   tmag read     <target> [--lines N | --last | --turns N] [--json]
                                                recent pane output, the agent's last reply, or its last turns
-  tmag changes  <target> [--file PATH] [--json]
-                                               what the agent's directory changed against HEAD, or a file's patch
-  tmag dirs     [DIR] [--json]                 where an agent may start: recent directories and
-                                               templates, or a directory's subdirectories
+  tmag changes  <target> [--base REF] [--file PATH] [--json]
+                                               what the agent's directory changed against HEAD, or since
+                                               it left REF, with its commits; or a file's patch
+  tmag dirs     [DIR] [--json]                 where an agent may start: recent directories, the
+                                               agents installed and templates, or a directory's
+                                               subdirectories
   tmag send     <target> [--wait | --reply] [--timeout D] [--json] [text | -]
                                                deliver a prompt now, or wait for its turn
   tmag reply    <target> [--timeout D] [--json] [text | -]
                                                answer an agent that asked for a reply
   tmag start    <agent|template> [--dir D] [--worktree BRANCH] [--name NAME] [--wait | --reply] [--timeout D] [--json] [text | -]
-                                               start an agent in a window beside this pane
+                <agent|template> --resume [--dir D] [--name NAME] [--json]
+                                               start an agent in a window beside this pane, or
+                                               open its picker of the sessions to resume there
   tmag interrupt <target> [--json]             stop the agent's running turn
   tmag keys     <target> --screen DIGEST [--text TEXT] [KEY...] [--json]
                                                type into a pane that shows the screen you read
@@ -100,6 +104,9 @@ type app struct {
 	// started is when the process began, for a slow hook report; zero in
 	// in-process callers.
 	started time.Time
+	// startShown bounds how long a start waits for its agent to show its
+	// session; 0 leaves it to the start's --timeout.
+	startShown time.Duration
 }
 
 // Main runs tmag with the given arguments (without the program name).
@@ -285,11 +292,16 @@ func parse(fs *flag.FlagSet, args []string) ([]string, error) {
 	}
 }
 
+// usageError reports err, which cmd's options or arguments caused, then what
+// to do next when there is something to say beyond the error (next).
 func (a *app) usageError(cmd string, err error) int {
 	if a.json {
 		a.emit(map[string]any{"error": map[string]string{"code": "usage", "message": err.Error()}})
 	}
 	fmt.Fprintf(a.stderr, "tmag %s: %v\n", cmd, err)
+	if n := next(cmd, "", err); n != "" {
+		fmt.Fprintf(a.stderr, "%s%s\n", nextPrefix, n)
+	}
 	return ExitUsage
 }
 
@@ -317,6 +329,10 @@ func (a *app) failOn(cmd, target string, err error) int {
 		code = "not_found"
 	case errors.Is(err, query.ErrNoPatch):
 		code = "no_patch"
+	case errors.Is(err, query.ErrNoRepository):
+		code = "no_repository"
+	case errors.Is(err, query.ErrNoBase):
+		code = "no_base"
 	case errors.Is(err, query.ErrAmbiguous):
 		code = "ambiguous"
 	case errors.Is(err, query.ErrEnded):

@@ -208,9 +208,6 @@ importers:
       '@ax-design/surface':
         specifier: 0.4.4
         version: 0.4.4
-      '@ax-design/tile':
-        specifier: 0.1.2
-        version: 0.1.2
       '@preact/signals':
         specifier: ^2.11.4
         version: 2.11.4(preact@11.2.0)
@@ -278,9 +275,6 @@ packages:
   '@ax-design/surface@0.4.4':
     resolution:
       integrity: sha512-6PrAwLUMbb9Df1s8r+WjEdrqvu7eEtyOWrTObOQ9i/npvX1RjAIPjyWMknRx0GfCzEbGyEqx6W9NqoklSIp0vg==
-  '@ax-design/tile@0.1.2':
-    resolution:
-      integrity: sha512-67UbUdvi3Zq+eKZhinNdVMW80sJ3/+D0CCAoJE3YPEKDvVz3rWfztJiDfuXZPCm0yHEFxj2ITJkFs782Zw4kbQ==
   '@ax-design/typed-om@0.3.1':
     resolution:
       integrity: sha512-YvqZdpQKbXTZhRt3/CAUduTaUC+2vLAzb8JPkPQxWMUNVl7zEqwD0m3fDiJ4XAUcZWQMeYLDmxG3i7zyG6CsSQ==
@@ -1316,9 +1310,6 @@ snapshots:
     dependencies:
       '@ax-design/shape': 0.3.0
       '@ax-design/typed-om': 0.3.1
-  '@ax-design/tile@0.1.2':
-    dependencies:
-      '@ax-design/surface': 0.4.4
   '@ax-design/typed-om@0.3.1': {}
   '@biomejs/biome@2.6.8':
     optionalDependencies:

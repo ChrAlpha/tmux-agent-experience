@@ -1,10 +1,11 @@
 // A computer the page works with: its credential, the view its watch keeps
 // current, what a session of it shows (its turns, its screen, its requests,
-// its directory's changes) and where its agents may start (the places its
-// sessions ran in, with their repositories, and its directories), read when
-// shown, what the page sent it until its turns show it, and what the person
-// has seen of it. Of all that, the page keeps only the
-// credential and what was seen, in this browser's storage.
+// its directory's changes since the base they are compared with), where its
+// agents may start (the places its sessions ran in, with their repositories,
+// and its directories) and the devices it admits, read when shown, what the
+// page sent it until its turns show it, and what the person has seen of it.
+// Of all that, the page keeps only the credential and what was seen, in this
+// browser's storage.
 
 import { batch, computed, effect, type Signal, signal } from '@preact/signals'
 import * as api from './api'
@@ -12,14 +13,19 @@ import {
   type Action,
   type ChangesDoc,
   type Credential,
+  type Device,
+  type DevicesDoc,
   type DirDoc,
   type InfoDoc,
+  type InvitationDoc,
   minimum,
   older,
   type PatchDoc,
   type PlacesDoc,
+  type ReplyDoc,
   type Repo,
   type RequestDoc,
+  type RevokedDoc,
   type ScreenDoc,
   type Turn,
   type TurnsDoc,
@@ -65,6 +71,31 @@ export interface Read<T> {
   began?: number
 }
 
+/**
+ * The base a session's changes are compared with: a ref the person named,
+ * or one the page found.
+ */
+interface Compared {
+  ref: string
+  named: boolean
+}
+
+/** A base the person asked for that the list does not show yet, or why it was refused. */
+export interface Asked {
+  ref: string
+  error?: Error
+}
+
+// The refs the page compares a session's changes with until the person
+// names one: the first of them that names a commit. A repository whose HEAD
+// names none yet is compared with HEAD's work tree, as before bases.
+const tried = ['main', 'master', 'HEAD']
+
+const noBase = (e: unknown) => e instanceof api.Failure && e.code === 'no_base'
+
+/** How many of a session's last turns the page reads. */
+export const lastTurns = 20
+
 /** What the store does as a computer learns of itself. */
 export interface Hooks {
   /** What the page keeps of it changed. */
@@ -73,6 +104,19 @@ export interface Hooks {
   lost(c: Computer, why: string): void
   /** It said which instance it is, which no other computer may be. */
   identified(c: Computer): void
+}
+
+/**
+ * The line over a target's keys: what the person has not sent yet, whether
+ * keys are on their way, and how many reads had begun once they arrived or
+ * might have. The three last as long as each other, so that a screen shown
+ * again neither offers a line already on its way nor types on a read older
+ * than the keys.
+ */
+export interface KeyLine {
+  text: Signal<string>
+  sending: Signal<boolean>
+  typed: Signal<number>
 }
 
 export class Computer {
@@ -88,6 +132,8 @@ export class Computer {
   readonly loaded = signal(false)
   /** Whether the watch delivers. */
   readonly live = signal(false)
+  /** When its watch last delivered, as of the moment it stopped: what a list of it is as of. */
+  readonly heard = signal(0)
   /** Why it does not. */
   readonly problem = signal<Error | null>(null)
   /** What it said of itself when the watch last started. */
@@ -98,6 +144,8 @@ export class Computer {
   readonly answered = signal<ReadonlySet<string>>(new Set())
   /** Where its agents may start, and the repositories of its sessions' directories. */
   readonly places = signal<Read<PlacesDoc['places']>>({})
+  /** The credentials it admits: this device's, and every other's. */
+  readonly devices = signal<Read<Device[]>>({})
 
   /** Its version, when it is older than the page needs. */
   readonly outdated = computed(() => {
@@ -122,13 +170,20 @@ export class Computer {
   #failures = 0
   /** How many times the page asked the computer what it is. */
   #asked = 0
+  /** When the watch last delivered, or an attempt at it began: a stream quiet for long is gone. */
   #heard = 0
+  /** When the watch last delivered. */
+  #delivered = 0
   #gone = false
   readonly #turns = new Map<string, Signal<Read<Turn[]>>>()
   readonly #screens = new Map<string, Signal<Read<ScreenDoc>>>()
+  readonly #stopped = new Map<string, string>()
   readonly #requests = new Map<string, Signal<Read<RequestDoc>>>()
   readonly #changes = new Map<string, Signal<Read<ChangesDoc['changes']>>>()
-  readonly #patches = new Map<string, Signal<Read<string>>>()
+  /** The base each session's changes are compared with, once one is known. */
+  readonly #bases = new Map<string, Compared>()
+  readonly #wanted = new Map<string, Signal<Asked | null>>()
+  readonly #patches = new Map<string, Signal<Read<PatchDoc>>>()
   readonly #last = new Map<string, Signal<Read<Turn | null>>>()
   readonly #lastAt = new Map<string, string>()
   readonly #dirs = new Map<string, Signal<Read<DirDoc['dir']>>>()
@@ -137,6 +192,7 @@ export class Computer {
   readonly #sent = new Map<string, Signal<readonly Sent[]>>()
   #sends = 0
   readonly #drafts = new Map<string, Signal<string>>()
+  readonly #lines = new Map<string, KeyLine>()
   readonly #comments = new Map<string, Signal<readonly Comment[]>>()
   readonly #writing = new Map<string, Signal<Comment | null>>()
   readonly #running = new Map<Signal<unknown>, { again: boolean }>()
@@ -177,7 +233,7 @@ export class Computer {
       return await run(this.credential.token)
     } catch (e) {
       if (e instanceof api.Failure && e.status === 401 && !this.#gone) {
-        this.#hooks.lost(this, 'no longer accepts this device: its credential was revoked or expired. Pair it again.')
+        this.#hooks.lost(this, 'no longer accepts this device: its credential was revoked or expired.')
       }
       throw e
     }
@@ -186,8 +242,11 @@ export class Computer {
   // The watch: one stream while the page works with the computer, resumed
   // from its cursor after it breaks, sooner the less it has failed. tmag
   // pings every 15 s, so a stream quiet for 45 s is gone even if the network
-  // did not say so. A computer shows nothing until it said which instance it
-  // is, so that the page never works with one computer twice.
+  // did not say so, and one that ends, as a proxy ends one it finds idle,
+  // broke on the way: either way the computer does not answer until the
+  // next one delivers, as the page says. A computer shows nothing until it
+  // said which instance it is, so that the page never works with one
+  // computer twice.
   async connect(): Promise<void> {
     clearTimeout(this.#retry)
     if (this.#stream || this.#gone) return
@@ -212,14 +271,18 @@ export class Computer {
         return
       }
     }
-    const quiet = setInterval(() => Date.now() - this.#heard > 45_000 && ctl.abort(), 5_000)
+    const quiet = setInterval(() => {
+      if (Date.now() - this.#heard <= 45_000) return
+      this.problem.value = new api.Failure(0, 'network', 'the stream fell quiet')
+      ctl.abort()
+    }, 5_000)
     try {
       await this.#authorized((token) =>
         api.watch(this.base, token, {
           since: this.#cursor,
           signal: ctl.signal,
           onAlive: () => {
-            this.#heard = Date.now()
+            this.#heard = this.#delivered = Date.now()
             this.#failures = 0
             if (!this.live.value) {
               batch(() => {
@@ -242,12 +305,16 @@ export class Computer {
           },
         }),
       )
+      if (!ctl.signal.aborted) this.problem.value = new api.Failure(0, 'network', 'the stream ended')
     } catch (e) {
       this.problem.value = e as Error
     } finally {
       clearInterval(quiet)
       if (this.#stream === ctl) this.#stream = null
-      this.live.value = false
+      batch(() => {
+        this.heard.value = this.#delivered
+        this.live.value = false
+      })
     }
     if (this.#gone || this.#stream) return
     if (ctl.signal.aborted) return this.connect() // fell quiet, or the page woke: at once
@@ -303,10 +370,15 @@ export class Computer {
     }
     if (info.instance !== this.instance) {
       // What the person wrote is kept by the instance it was for: the
-      // instance here reads what was written for it.
-      this.#drafts.clear()
-      this.#comments.clear()
-      this.#writing.clear()
+      // instance here reads what was written for it. What they wrote here
+      // before the computer said which instance it is was for this one: it
+      // stays as they wrote it, and is kept as the instance's from now on.
+      if (this.instance) {
+        this.#drafts.clear()
+        this.#lines.clear()
+        this.#comments.clear()
+        this.#writing.clear()
+      }
       this.#sent.clear()
       this.instance = info.instance
       this.#keptFrom()
@@ -386,7 +458,16 @@ export class Computer {
   screenOf = (id: string) => this.#slot(this.#screens, id)
   requestOf = (id: string) => this.#slot(this.#requests, id)
   changesOf = (id: string) => this.#slot(this.#changes, id)
-  patchOf = (id: string, file: string) => this.#slot(this.#patches, `${id}\u0000${file}`)
+  /** A file's patch, since the commit a list of changes compared with, or against HEAD. */
+  patchOf = (id: string, file: string, base?: string) =>
+    this.#slot(this.#patches, `${id}\u0000${base ?? ''}\u0000${file}`)
+
+  /** The base the person asked a session's changes to be compared with, until its list shows it. */
+  askedOf(id: string): Signal<Asked | null> {
+    const s = this.#wanted.get(id) ?? signal<Asked | null>(null)
+    this.#wanted.set(id, s)
+    return s
+  }
   /** A session's last turn, read for the lists. */
   lastOf = (id: string) => this.#slot(this.#last, id)
   /** A directory's subdirectories and repository. */
@@ -417,17 +498,19 @@ export class Computer {
     return this.instance ? `i:${this.instance}` : `a:${this.name}`
   }
 
-  // keptFrom takes on what a page that kept the person's writing by address
-  // kept at this one, as the instance it now names.
+  // keptFrom takes on what the person wrote at this address before the
+  // computer said which instance it is, and what a page that kept writing by
+  // address kept here, as the instance it now names.
   #keptFrom() {
     for (const kind of ['draft', 'comments', 'writing']) {
-      const prefix = `tmag.${kind}.${this.name}/`
-      for (const key of Object.keys(sessionStorage)) {
-        if (!key.startsWith(prefix)) continue
-        const to = `tmag.${kind}.${this.#scope()}/${key.slice(prefix.length)}`
-        const was = sessionStorage.getItem(key)
-        if (was && !sessionStorage.getItem(to)) sessionStorage.setItem(to, was)
-        sessionStorage.removeItem(key)
+      for (const prefix of [`tmag.${kind}.a:${this.name}/`, `tmag.${kind}.${this.name}/`]) {
+        for (const key of Object.keys(sessionStorage)) {
+          if (!key.startsWith(prefix)) continue
+          const to = `tmag.${kind}.${this.#scope()}/${key.slice(prefix.length)}`
+          const was = sessionStorage.getItem(key)
+          if (was && !sessionStorage.getItem(to)) sessionStorage.setItem(to, was)
+          sessionStorage.removeItem(key)
+        }
       }
     }
   }
@@ -441,10 +524,13 @@ export class Computer {
 
   // kept is a signal of what the person writes for a session, kept in this
   // tab's storage under key, as save writes it, while it holds something.
-  #kept<T>(m: Map<string, Signal<T>>, id: string, key: string, load: (kept: string) => T, save: (v: T) => string) {
+  #kept<T>(m: Map<string, Signal<T>>, id: string, kind: string, load: (kept: string) => T, save: (v: T) => string) {
     const s = m.get(id)
     if (s) return s
-    const kept = sessionStorage.getItem(key)
+    // The key follows the scope at each write: what is written before the
+    // computer said which instance it is goes to the instance after.
+    const key = () => `tmag.${kind}.${this.#scope()}/${id}`
+    const kept = sessionStorage.getItem(key())
     let start = load('')
     try {
       if (kept) start = load(kept)
@@ -452,8 +538,8 @@ export class Computer {
     const held = signal<T>(start)
     effect(() => {
       const v = save(held.value)
-      if (v) sessionStorage.setItem(key, v)
-      else sessionStorage.removeItem(key)
+      if (v) sessionStorage.setItem(key(), v)
+      else sessionStorage.removeItem(key())
     })
     m.set(id, held)
     return held
@@ -464,17 +550,24 @@ export class Computer {
     this.#kept(
       this.#drafts,
       id,
-      `tmag.draft.${this.#scope()}/${id}`,
+      'draft',
       (kept) => kept,
       (v) => v,
     )
+
+  /** The line over a target's keys, a session's or a pane's, and the keys it sent last, while the page runs. */
+  lineOf(target: string): KeyLine {
+    const line = this.#lines.get(target) ?? { text: signal(''), sending: signal(false), typed: signal(0) }
+    this.#lines.set(target, line)
+    return line
+  }
 
   /** What the person says of the lines of a session's changes, until it goes in a prompt. */
   commentsOf = (id: string) =>
     this.#kept<readonly Comment[]>(
       this.#comments,
       id,
-      `tmag.comments.${this.#scope()}/${id}`,
+      'comments',
       (kept) => {
         const said: unknown = kept ? JSON.parse(kept) : []
         return Array.isArray(said) ? said.filter(isComment) : []
@@ -487,7 +580,7 @@ export class Computer {
     this.#kept<Comment | null>(
       this.#writing,
       id,
-      `tmag.writing.${this.#scope()}/${id}`,
+      'writing',
       (kept) => {
         const writing: unknown = kept ? JSON.parse(kept) : null
         return isComment(writing) ? writing : null
@@ -548,7 +641,7 @@ export class Computer {
   loadTurns(id: string) {
     this.#read(
       this.turnsOf(id),
-      async (t) => (await api.get<TurnsDoc>(this.base, t, 'read', { target: id, turns: 20 })).turns,
+      async (t) => (await api.get<TurnsDoc>(this.base, t, 'read', { target: id, turns: lastTurns })).turns,
       (turns) => this.#settle(id, turns),
     )
   }
@@ -563,18 +656,116 @@ export class Computer {
     this.#read(this.screenOf(target), (t) => api.get<ScreenDoc>(this.base, t, 'read', { target, lines: 120 }))
   }
 
-  loadChanges(id: string) {
-    this.#read(
-      this.changesOf(id),
-      async (t) => (await api.get<ChangesDoc>(this.base, t, 'changes', { target: id })).changes,
-    )
+  // reply reads the whole reply of a session's turn, which a read of its
+  // turns cuts at 16 KiB, while that turn is the last the session ended:
+  // undefined once another ended since.
+  async reply(id: string, turn: string): Promise<string | undefined> {
+    const last = await this.#authorized((t) => api.get<ReplyDoc>(this.base, t, 'read', { target: id, last: 1 }))
+    return turn && last.turn === turn ? last.text : undefined
   }
 
-  loadPatch(id: string, file: string) {
-    this.#read(
-      this.patchOf(id, file),
-      async (t) => (await api.get<PatchDoc>(this.base, t, 'changes', { target: id, file })).patch,
+  // stopped says whether the person stopped the turn of a session from this
+  // page: what it left without a reply was stopped, not unanswered.
+  stopped(id: string, turn: string | undefined): boolean {
+    return !!turn && this.#stopped.get(id) === turn
+  }
+
+  async #changesSince(token: string, id: string, base?: string) {
+    const params: Record<string, string> = base === undefined ? { target: id } : { target: id, base }
+    return (await api.get<ChangesDoc>(this.base, token, 'changes', params)).changes
+  }
+
+  // loadChanges reads what a session's directory changed since its base: the
+  // one the person asked for, which it then keeps, or else the one before;
+  // the one the person named, or else the first ref tried that names a
+  // commit, kept until it no longer does. Every read of a session's changes
+  // runs here, one after another, each with the base as it is when it
+  // begins. A tmag that compares only with HEAD answers without a base, and
+  // is asked again the same way.
+  loadChanges(id: string) {
+    const asked = this.askedOf(id)
+    this.#read(this.changesOf(id), async (t) => {
+      const ask = asked.value
+      if (ask && !ask.error) {
+        try {
+          const changes = await this.#changesSince(t, id, ask.ref)
+          if (!changes.base) throw new Error('tmag on this computer compares a directory only with HEAD.')
+          this.#bases.set(id, { ref: ask.ref, named: true })
+          if (asked.value === ask) asked.value = null
+          return changes
+        } catch (e) {
+          if (asked.value === ask) asked.value = { ref: ask.ref, error: e as Error }
+        }
+      }
+      const at = this.#bases.get(id)
+      if (at) {
+        try {
+          return await this.#changesSince(t, id, at.ref)
+        } catch (e) {
+          if (at.named || !noBase(e)) throw e
+          this.#bases.delete(id)
+        }
+      }
+      for (const ref of tried) {
+        try {
+          const changes = await this.#changesSince(t, id, ref)
+          if (changes.base) this.#bases.set(id, { ref, named: false })
+          return changes
+        } catch (e) {
+          if (!noBase(e)) throw e
+        }
+      }
+      return this.#changesSince(t, id)
+    })
+  }
+
+  /**
+   * Asks for a session's changes compared with a ref the person names: the
+   * next read of them compares with it, and keeps it once it did; one that
+   * names no commit, or a tmag that compares only with HEAD, is refused, as
+   * askedOf then says, and the base before stays.
+   */
+  compare(id: string, ref: string) {
+    this.askedOf(id).value = { ref }
+    this.loadChanges(id)
+  }
+
+  loadPatch(id: string, file: string, base?: string) {
+    const params: Record<string, string> = base === undefined ? { target: id, file } : { target: id, file, base }
+    this.#read(this.patchOf(id, file, base), (t) => api.get<PatchDoc>(this.base, t, 'changes', params))
+  }
+
+  loadDevices() {
+    this.#read(this.devices, async (t) => (await api.get<DevicesDoc>(this.base, t, 'credentials', {})).credentials)
+  }
+
+  /** Makes an invitation to pair another device, which this device's credential then pairs. */
+  async invite(label: string): Promise<InvitationDoc['pairing']> {
+    const doc = await this.#authorized((t) =>
+      api.post<InvitationDoc>(
+        this.base,
+        t,
+        'credentials/pair',
+        { label },
+        (d) => typeof d.pairing?.code === 'string' && typeof d.pairing.expires === 'string',
+      ),
     )
+    return doc.pairing
+  }
+
+  /** Revokes a credential, this device's included, with those it paired; the devices are read again unless this one went. */
+  async revoke(id: string): Promise<RevokedDoc> {
+    const doc = await this.#authorized((t) =>
+      api.post<RevokedDoc>(
+        this.base,
+        t,
+        'credentials/revoke',
+        { credential: id },
+        (d) => d.revoked === id && Array.isArray(d.paired),
+      ),
+    )
+    if (doc.revoked !== this.credential.id && !doc.paired.includes(this.credential.id)) this.loadDevices()
+    return doc
   }
 
   // loadLast reads a session's last turn for the lists, once for each state
@@ -638,6 +829,7 @@ export class Computer {
     // What another instance answers at this address since is not this one's.
     if (this.instance !== instance) return result
     if (action.verb === 'answer') this.answered.value = new Set(this.answered.value).add(action.request)
+    if (action.verb === 'interrupt' && was?.turn) this.#stopped.set(action.target, was.turn)
     if (send && follows(text)) {
       const into = this.sentTo(action.target)
       into.value = [...into.value, { id: ++this.#sends, text, seen: told(shown, text), since: was?.since }]

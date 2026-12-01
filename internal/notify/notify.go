@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -24,15 +25,48 @@ import (
 // Option is the tmux option holding the person's command.
 const Option = "@tmag-notify"
 
+// AlertOption is the tmux option naming, separated by commas, the kinds of
+// alert that ring a pane's bell and run the command: blocked,finished as the
+// tmux plugin sets it unless the person set another, and none when it is
+// off or unset.
+const AlertOption = "@tmag-alert"
+
+// Kinds of alert: hooks raise Blocked when an agent starts waiting for the
+// person and Finished when a turn ends (see hook.Alert), and tmag notify
+// raises Test.
+const (
+	Blocked  = "blocked"
+	Finished = "finished"
+	Test     = "test"
+)
+
+// Kinds are the kinds of alert hooks raise, which AlertOption names.
+var Kinds = []string{Blocked, Finished}
+
+// Names reports whether alerts, a value of AlertOption, names the kind of
+// alert.
+func Names(alerts, kind string) bool {
+	for _, name := range strings.Split(alerts, ",") {
+		if strings.TrimSpace(name) == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// Tells reports whether a tmux server whose Option is command and whose
+// AlertOption is alerts tells the person of alerts away from the terminal:
+// it sets a command, and names a kind of alert hooks run it for.
+func Tells(command, alerts string) bool {
+	return command != "" && slices.ContainsFunc(Kinds, func(kind string) bool { return Names(alerts, kind) })
+}
+
 // Timeout bounds one run of the command.
 const Timeout = 20 * time.Second
 
 // Present is how recently the person must have typed into a tmux client to
 // count as being at the terminal, where the bell reaches them instead.
 const Present = time.Minute
-
-// Kinds of alert besides those of @tmag-alert (blocked, finished).
-const Test = "test"
 
 // commandVar carries the command from a hook to the process that runs it.
 const commandVar = "TMAG_NOTIFY_COMMAND"
@@ -59,7 +93,7 @@ type Alert struct {
 // Title is a notification title for the alert.
 func (a Alert) Title() string {
 	switch a.Kind {
-	case "blocked":
+	case Blocked:
 		switch a.RequestKind {
 		case "question":
 			return a.Agent + " has a question"
@@ -67,7 +101,7 @@ func (a Alert) Title() string {
 			return a.Agent + " has a plan for you"
 		}
 		return a.Agent + " needs your approval"
-	case "finished":
+	case Finished:
 		if a.StateKind == "error" {
 			return a.Agent + " stopped on an error"
 		}
@@ -168,8 +202,10 @@ const Executions = 4
 
 var ErrLimit = errors.New("notification execution limit reached")
 
-// Run runs command with sh in env until it exits or the budget ends, returning
-// capped foreground output. Its process group and inherited slot end together.
+// Run runs command with sh in env until it exits and its output closes, or
+// the budget ends, and returns that output, capped: a part it left running
+// with the output open, as `curl … &` does, is waited for, and what it writes
+// kept. Its process group and inherited slot end together.
 func Run(parent context.Context, root, command string, env []string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(parent, Timeout)
 	defer cancel()
@@ -201,7 +237,7 @@ func Run(parent context.Context, root, command string, env []string) ([]byte, er
 			err = errors.Join(err, parent.Err())
 		}
 	}
-	return out.Bytes(), err
+	return out.buf.Bytes(), err
 }
 
 // RunAlert is `tmag notify --alert`: the process Start began. It runs the
@@ -220,12 +256,13 @@ func RunAlert(root string, environ []string) error {
 	return nil
 }
 
-// capped keeps the first maxOutput bytes written to it.
-type capped struct{ bytes.Buffer }
+// capped keeps the first maxOutput bytes written to it. Its buffer is a
+// field: io.Copy would fill an embedded one through its ReadFrom, past Write.
+type capped struct{ buf bytes.Buffer }
 
 func (c *capped) Write(p []byte) (int, error) {
-	if room := maxOutput - c.Len(); room > 0 {
-		c.Buffer.Write(p[:min(len(p), room)])
+	if room := maxOutput - c.buf.Len(); room > 0 {
+		c.buf.Write(p[:min(len(p), room)])
 	}
 	return len(p), nil
 }

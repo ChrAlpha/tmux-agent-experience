@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/answer"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
@@ -53,6 +56,171 @@ func TestClaudeStatusFileEndsAnUnreportedTurn(t *testing.T) {
 		t.Fatalf("a hook reported an interrupt: %s", got)
 	}
 	f.agrees(h)
+}
+
+// Claude Code tells no hook of a permission dialog the person answers in it,
+// but its status file shows the dialog closed. After Yes the call runs on,
+// and the answer hook closes its request itself and leaves; after No the
+// agent ends the hook and the turn, and the first read ends them in tmag
+// too. Either way the session leaves blocked within a second of the status
+// showing it, and tmag answer is refused instead of reported delivered. Of
+// dialogs up at once the status shows none closed until the last is
+// answered, so their requests stay open until then, and each hook closes its
+// own. A decision given while the dialog is up is delivered, and a hook
+// whose agent dies leaves on its own. tmag runs in a time zone of its own:
+// off Linux it reads ps's lstart there, and Claude Code writes its own start
+// in UTC.
+func TestClaudeDialogAnsweredInTheAgent(t *testing.T) {
+	t.Setenv("TZ", "TST-8")
+	h := start(t)
+	out := filepath.Join(h.dir, "received")
+	pane := h.spawn(h.dir, map[string]string{
+		"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_ANSWER": "1",
+		"FAKE_STATUS": "1", "CLAUDE_CONFIG_DIR": filepath.Join(h.dir, "claude-config"), "FAKE_TURN_MS": "60000",
+	}, filepath.Join(bin, "claude"))
+	h.waitPane(pane, "idle", "process")
+	store := session.Store{Dir: h.state}
+	rec, ok, err := store.Get(context.Background(), "claude", sidA)
+	if err != nil || !ok || rec.StatusFile == "" {
+		t.Fatalf("session = %+v, %v", rec, err)
+	}
+	// statusIs waits until the agent's status file says want, and returns
+	// when it saw it.
+	statusIs := func(want string) time.Time {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			b, _ := os.ReadFile(rec.StatusFile)
+			var status struct{ Status string }
+			if json.Unmarshal(b, &status) == nil && status.Status == want {
+				return time.Now()
+			}
+		}
+		t.Fatalf("the status file never said %s", want)
+		return time.Time{}
+	}
+	// open types line and returns the n requests it opens, once a hook waits
+	// on each and the status waits on the person.
+	open := func(line string, n int) []eventlog.Request {
+		t.Helper()
+		reqs := h.opens(pane, line, n)
+		statusIs("waiting")
+		return reqs
+	}
+	// closed reads the record itself, closing nothing as tmag's reads would,
+	// until it holds no request, which it must within a second of since, and
+	// returns it.
+	closed := func(since time.Time) session.Record {
+		t.Helper()
+		for {
+			cur, ok, err := store.Get(context.Background(), "claude", sidA)
+			if err != nil || !ok {
+				t.Fatalf("session = %+v, %v", cur, err)
+			}
+			if len(cur.Requests) == 0 {
+				return cur
+			}
+			if time.Since(since) > time.Second {
+				t.Fatalf("a request is still open %s after the status showed its dialog closed", time.Since(since))
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	refused := func(req eventlog.Request) {
+		t.Helper()
+		r := h.tmag("", "answer", sidA[:8], req.ID, "allow")
+		if r.code != 3 || !strings.Contains(r.out, "refused (changed)") || !strings.Contains(r.out, "\nnext: run tmag list and decide again\n") {
+			t.Fatalf("answer after the dialog closed in the agent: %d %s", r.code, r.out)
+		}
+	}
+
+	// While the dialog is up its hook waits on, looking at the status, and a
+	// decision through tmag is delivered.
+	req := open("block", 1)[0]
+	time.Sleep(time.Second)
+	if !answer.Waiting(h.state, req.ID) {
+		t.Fatal("the hook left while its dialog was up")
+	}
+	if r := h.tmag("", "answer", sidA[:8], req.ID, "allow"); r.code != 0 {
+		t.Fatalf("answer: %d %s", r.code, r.out)
+	}
+	h.received(out, "hook:allow")
+	h.waitSession(sidA, "idle")
+
+	// Yes in the agent: the call runs on, and the hook closes the request
+	// and leaves. No read runs meanwhile, a follower's included, so the hook
+	// is what closes it.
+	req = open("block", 1)[0]
+	h.tmux("send-keys", "-t", pane, "yes", "Enter")
+	if cur := closed(statusIs("busy")); cur.State() != "working" {
+		t.Fatalf("after Yes the session is %s", cur.State())
+	}
+	h.eventually("the hook to leave", func() bool { return answer.Probe(context.Background(), h.state, req.ID) == answer.Dead })
+	refused(req)
+	if got := h.eventNames(sidA); !strings.HasSuffix(got, "PermissionRequest:blocked Working:working") {
+		t.Fatalf("events = %s", got)
+	}
+	h.tmux("send-keys", "-t", pane, "/end", "Enter")
+	h.waitSession(sidA, "idle")
+
+	// Two dialogs at once, as parallel calls ask: Yes on the first shows the
+	// second while the status still waits on the person, so whatever reads,
+	// both requests stay open and both hooks wait. Yes on the second turns it
+	// busy, and each hook closes its own request; still no read runs.
+	reqs := open("block2", 2)
+	h.tmux("send-keys", "-t", pane, "yes", "Enter")
+	h.received(out, "terminal:yes")
+	time.Sleep(time.Second)
+	if s, _ := h.sessionOf(sidA); s.State != "blocked" || len(s.Requests) != 2 || slices.ContainsFunc(reqs, func(q eventlog.Request) bool { return !answer.Waiting(h.state, q.ID) }) {
+		t.Fatalf("after Yes on the first of two dialogs: %+v", s)
+	}
+	h.tmux("send-keys", "-t", pane, "yes", "Enter")
+	if cur := closed(statusIs("busy")); cur.State() != "working" {
+		t.Fatalf("after Yes on both dialogs the session is %s", cur.State())
+	}
+	for _, q := range reqs {
+		h.eventually("the hook to leave", func() bool { return answer.Probe(context.Background(), h.state, q.ID) == answer.Dead })
+		refused(q)
+	}
+	if got := h.eventNames(sidA); !strings.HasSuffix(got, "PermissionRequest:blocked PermissionRequest:blocked Working:blocked Working:working") {
+		t.Fatalf("events = %s", got)
+	}
+	h.tmux("send-keys", "-t", pane, "/end", "Enter")
+	h.waitSession(sidA, "idle")
+	f := h.follow()
+
+	// No in the agent: the agent ends the hook and the turn, telling no hook,
+	// and the first read after its status shows it ends the turn.
+	req = open("block", 1)[0]
+	h.tmux("send-keys", "-t", pane, "no", "Enter")
+	statusIs("idle")
+	if s, ok := h.sessionOf(sidA); !ok || s.State != "idle" || len(s.Requests) != 0 {
+		t.Fatalf("after No, the first read shows %+v", s)
+	}
+	h.eventually("the hook to leave", func() bool { return answer.Probe(context.Background(), h.state, req.ID) == answer.Dead })
+	refused(req)
+	if got := h.eventNames(sidA); !strings.HasSuffix(got, "PermissionRequest:blocked Idle:idle") {
+		t.Fatalf("events = %s", got)
+	}
+	f.agrees(h)
+
+	// The agent dies with its dialog up, and nothing reads meanwhile: its
+	// hook, which outlives it as Claude Code's do, leaves on its own, before
+	// any read ends the session.
+	f.stop()
+	req = open("block", 1)[0]
+	agent := h.tmux("display-message", "-p", "-t", pane, "#{pane_pid}")
+	if err := exec.Command("kill", "-KILL", agent).Run(); err != nil {
+		t.Fatal(err)
+	}
+	h.eventually("the hook of a dead agent to leave", func() bool {
+		return answer.Probe(context.Background(), h.state, req.ID) == answer.Dead
+	})
+	if cur, ok, err := store.Get(context.Background(), "claude", sidA); err != nil || !ok || len(cur.Requests) != 1 {
+		t.Fatalf("the session once its hook left = %+v, %v, %v; want it as the agent left it", cur, ok, err)
+	}
+	if _, ok := h.sessionOf(sidA); ok {
+		t.Fatal("the first read still lists the session of a dead agent")
+	}
 }
 
 // Compaction qualifies a working turn as compacting and ends where it began;

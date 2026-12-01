@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -404,9 +405,16 @@ func (a *app) cmdRead(args []string) int {
 		if err != nil {
 			return a.failOn("read", pos[0], err)
 		}
-		// ansi and cursor show the reader what the digest tells apart, a
-		// menu's selection among them.
-		a.emit(map[string]any{"pane": t.Pane, "lines": *lines, "text": shot.Text, "ansi": shot.Ansi, "cursor": shot.Cursor, "screen": query.Screen(*lines, shot)})
+		// ansi, cursor, width and height show the reader what the digest
+		// tells apart, a menu's selection among them, at the pane's size;
+		// title, what the agent says it works on, comes from the same shot
+		// and is no part of the screen.
+		doc := map[string]any{"pane": t.Pane, "lines": *lines, "text": shot.Text, "ansi": shot.Ansi, "cursor": shot.Cursor,
+			"width": shot.Width, "height": shot.Height, "screen": query.Screen(*lines, shot)}
+		if title := query.TitleOf(shot.Title, shot.Path); title != "" {
+			doc["title"] = title
+		}
+		a.emit(doc)
 		return ExitOK
 	}
 	text, err := srv.Capture(ctx, t.Pane.ID, *lines)
@@ -596,12 +604,20 @@ func (a *app) cmdChanges(args []string) int {
 	fs := flag.NewFlagSet("changes", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
 	file := fs.String("file", "", "")
+	base := fs.String("base", "", "")
 	pos, err := parse(fs, args)
 	if err == nil && len(pos) != 1 {
 		err = errors.New("expected one target")
 	}
+	if err == nil && flagSet(fs, "base") && *base == "" {
+		err = errors.New("--base names a branch, tag or commit")
+	}
 	if err != nil {
 		return a.usageError("changes", err)
+	}
+	var since *string
+	if flagSet(fs, "base") {
+		since = base
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
@@ -610,18 +626,22 @@ func (a *app) cmdChanges(args []string) int {
 		return a.failOn("changes", pos[0], err)
 	}
 	if *file != "" {
-		patch, err := query.Diff(ctx, v, pos[0], *file)
+		patch, commit, err := query.Diff(ctx, v, pos[0], *file, since)
 		if err != nil {
 			return a.failOn("changes", pos[0], err)
 		}
 		if a.json {
-			a.emit(map[string]any{"file": *file, "patch": patch})
+			doc := map[string]any{"file": *file, "patch": patch}
+			if since != nil {
+				doc["base"] = map[string]string{"ref": *since, "commit": commit}
+			}
+			a.emit(doc)
 		} else {
 			fmt.Fprint(a.stdout, patch)
 		}
 		return ExitOK
 	}
-	c, err := query.ListChanges(ctx, v, pos[0])
+	c, err := query.ListChanges(ctx, v, pos[0], since)
 	if err != nil {
 		return a.failOn("changes", pos[0], err)
 	}
@@ -630,6 +650,19 @@ func (a *app) cmdChanges(args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintln(a.stdout, c.Top)
+	if b := c.Base; b != nil {
+		commits := "commits"
+		if len(b.Commits)+b.Earlier == 1 {
+			commits = "commit"
+		}
+		fmt.Fprintf(a.stdout, "since %s at %.12s, %d %s:\n", b.Ref, b.Commit, len(b.Commits)+b.Earlier, commits)
+		for _, cm := range b.Commits {
+			fmt.Fprintf(a.stdout, "  %.12s %s\n", cm.ID, cm.Subject)
+		}
+		if b.Earlier > 0 {
+			fmt.Fprintf(a.stdout, "  … %d earlier\n", b.Earlier)
+		}
+	}
 	for _, f := range c.Files {
 		lines := ""
 		switch {
@@ -640,7 +673,11 @@ func (a *app) cmdChanges(args []string) int {
 		case f.Filtered:
 			lines = " (filtered)"
 		}
-		fmt.Fprintf(a.stdout, "%-2s %s%s\n", f.Status, f.Path, lines)
+		how := f.Status
+		if c.Base != nil {
+			how = cmp.Or(f.Since, " ") + " " + f.Status
+		}
+		fmt.Fprintf(a.stdout, "%-2s %s%s\n", how, f.Path, lines)
 	}
 	if c.Truncated {
 		fmt.Fprintln(a.stdout, "(and more)")
@@ -649,9 +686,9 @@ func (a *app) cmdChanges(args []string) int {
 }
 
 // cmdDirs shows where an agent may start: the directories sessions ran in
-// lately and the templates set, or a directory's subdirectories, with the
-// repository it is in. It reads the log, the file system and git, and keeps
-// nothing.
+// lately, the agents this computer has and the templates set, or a
+// directory's subdirectories, with the repository it is in. It reads the
+// log, the file system, git and tmag's PATH, and keeps nothing.
 func (a *app) cmdDirs(args []string) int {
 	fs := flag.NewFlagSet("dirs", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
@@ -707,8 +744,15 @@ func (a *app) cmdDirs(args []string) int {
 	for _, r := range p.Recent {
 		fmt.Fprintf(a.stdout, "%s%s\n", r.Dir, repoNote(r.Repo))
 	}
+	for _, ag := range p.Agents {
+		fmt.Fprintf(a.stdout, "agent %s\n", ag.Name)
+	}
 	for _, t := range p.Templates {
-		fmt.Fprintf(a.stdout, "template %s (%s)\n", t.Name, t.Agent)
+		missing := ""
+		if t.Missing {
+			missing = ", missing"
+		}
+		fmt.Fprintf(a.stdout, "template %s (%s%s)\n", t.Name, t.Agent, missing)
 	}
 	return ExitOK
 }
@@ -858,8 +902,9 @@ func (a *app) shown(ctx context.Context, target string, timeout time.Duration) (
 		return *t.Session, nil
 	case err == nil:
 		ref = eventlog.PaneRef{Server: t.Pane.Server, ID: t.Pane.ID}
-	case errors.Is(err, query.ErrNotFound):
-		// A pane whose agent does not run yet.
+	case errors.Is(err, query.ErrNotFound), errors.Is(err, query.ErrUnlisted):
+		// A pane whose agent does not run yet, or whose server did not list
+		// it this time.
 		var perr error
 		if ref, perr = query.PaneOf(ctx, v, target); perr != nil {
 			return query.Session{}, err

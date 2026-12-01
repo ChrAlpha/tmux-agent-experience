@@ -1,16 +1,16 @@
 // What the page knows across the computers it works with, as signals the
 // screens read: the computers, the route and the way back, one inbox of
-// their sessions and the same sessions by project, and the clock. Each computer keeps what it knows of itself (computer.ts); the
-// page keeps the computers, with their credentials, in this browser's
-// storage.
+// their sessions and the same sessions by project, and the clock. Each
+// computer keeps what it knows of itself (computer.ts); the page keeps the
+// computers, with their credentials, in this browser's storage.
 
 import { batch, computed, effect, signal } from '@preact/signals'
 import * as api from './api'
 import { Computer, type Hooks, type Saved } from './computer'
-import type { Session } from './contract'
+import type { InfoDoc, Pane, Session } from './contract'
 import { type Where, where } from './places'
 import { type Home, hash, parse, type Route } from './route'
-import { done, sessions } from './view'
+import { agentName, done, sessions } from './view'
 
 const stored = 'tmag.computers'
 
@@ -39,16 +39,41 @@ const keep = () => localStorage.setItem(stored, JSON.stringify(computers.value.m
 const twin = (c: Computer, instance = c.instance) =>
   computers.value.find((x) => x !== c && !!instance && x.instance === instance)
 
-const twice = (c: Computer, same: Computer) =>
-  `That is ${title(same)}, which the page already works with. On it, revoke the credential just made: tmag auth revoke ${c.credential.id}`
+const twice = (c: Computer, same: Computer, manages: boolean) =>
+  manages
+    ? `That is ${title(same)}, which the page already works with. If its devices under Computers still list the credential just made, ${c.credential.id}, revoke it there.`
+    : `That is ${title(same)}, which the page already works with. On it, revoke the credential just made: tmag auth revoke ${c.credential.id}`
+
+/** What became of a computer added at an address of one the page already works with. */
+export class Twin extends Error {}
+
+// dropTwin forgets a computer that is another address of one the page works
+// with, at once, so that the page holds its credential no more, then revokes
+// that credential there, where the instance serves its credentials, as info
+// says, and says what became of it. One it could not revoke admits nobody,
+// since no one holds its token, and shows among the devices of the computer
+// the page kept, where the person revokes it.
+async function dropTwin(c: Computer, same: Computer, info: InfoDoc | null | undefined): Promise<string> {
+  forget(c)
+  const manages = !!info?.operations?.includes('credentials')
+  const revoked =
+    manages &&
+    (await c.revoke(c.credential.id).then(
+      () => true,
+      () => false,
+    ))
+  return revoked ? `That is ${title(same)}, which the page already works with.` : twice(c, same, manages)
+}
 
 const hooks: Hooks = {
   saved: () => keep(),
-  // A computer that no longer accepts this device is forgotten.
-  lost: (c, why) => forget(c, `The computer${c.name ? ` ${c.name}` : ''} ${why}`),
+  // A computer that no longer accepts this device is forgotten, and pairing
+  // it again is what brings it back.
+  lost: (c, why) => forget(c, { text: `The computer${c.name ? ` ${c.name}` : ''} ${why}`, pair: true }),
   // A computer that says it is one the page already works with, at another
-  // address, is forgotten: the one added last. What the page showed at that
-  // address it shows at the other.
+  // address, is forgotten: the one added last, whose credential is revoked
+  // where the instance, as it said just now, serves its credentials. What
+  // the page showed at that address it shows at the other.
   identified: (c) => {
     const same = computers.value.includes(c) && twin(c)
     if (!same) return
@@ -57,14 +82,18 @@ const hooks: Hooks = {
     aliases.set(later.name, kept.name)
     const r = route.value
     const moved = 'at' in r && r.at === later.name ? { ...r, at: kept.name } : undefined
+    let dropped: Promise<string> | undefined
     batch(() => {
       // The route moves with the computer, so that no screen shows the
       // forgotten address in between; what the person wrote is the
       // instance's, at either address.
       if (moved) route.value = moved
-      forget(later, twice(later, kept))
+      dropped = dropTwin(later, kept, c.info.value)
     })
     if (moved) go(moved, { replace: true })
+    void dropped?.then((why) => {
+      notice.value = { text: why, pair: false }
+    })
   },
 }
 
@@ -86,8 +115,14 @@ export function kept(name: string): string {
 
 /** The computers the page works with, in the order they were paired. */
 export const computers = signal<readonly Computer[]>(saved().map(made))
+/** Why the page forgot a computer, and whether pairing it again is what to do. */
+export interface Forgotten {
+  text: string
+  pair: boolean
+}
+
 /** Why the page forgot a computer, if it did. */
-export const notice = signal('')
+export const notice = signal<Forgotten | null>(null)
 /**
  * What became of a start the person left before it ended, and where to see
  * it, on the computer instance it started on, at whichever address the page
@@ -145,12 +180,19 @@ let address = here()
 let replacing = false
 const stamp = () => history.replaceState({ ...(history.state ?? {}), ...mark }, '')
 
+/** Which way the person went last: on to a new entry, back to one before, or in place of the one that showed. */
+export const going = signal<'forward' | 'back' | 'none'>('none')
+
 function follow() {
   const known = markOf(history.state)
-  if (known) mark = known
-  else {
+  const was = mark.depth
+  if (known) {
+    mark = known
+    going.value = mark.depth < was ? 'back' : mark.depth > was ? 'forward' : 'none'
+  } else {
     // An entry in place of another keeps what came before that one.
     if (!replacing) mark = { depth: mark.depth + 1, from: address }
+    going.value = replacing ? 'none' : 'forward'
     stamp()
   }
   replacing = false
@@ -212,12 +254,37 @@ export const needs = ({ c, s }: Entry) => {
   return s.state === 'blocked' || (!!seen && done(s, seen))
 }
 
-/** Every computer's sessions, blocked, working then idle, the latest first. */
+/**
+ * Every computer's sessions, blocked, working then idle: what asks, the
+ * longest waiting first, as tmag jump goes to it; the rest the latest first.
+ */
 export const inbox = computed<Entry[]>(() =>
   computers.value
     .flatMap((c) => sessions(c.view.value).map((s) => ({ c, s })))
-    .sort((a, b) => (rank[a.s.state] ?? 3) - (rank[b.s.state] ?? 3) || at(b.s) - at(a.s)),
+    .sort(
+      (a, b) =>
+        (rank[a.s.state] ?? 3) - (rank[b.s.state] ?? 3) ||
+        (a.s.state === 'blocked' ? at(a.s) - at(b.s) : at(b.s) - at(a.s)),
+    ),
 )
+
+/** A pane of a computer whose agent shows no session yet. */
+export interface Bare {
+  c: Computer
+  p: Pane
+}
+
+/**
+ * The panes whose agents show no session yet, of every computer: one tmag
+ * started that asks something before it shows one, as a trust dialog or a
+ * picker of conversations, or one without tmag's hooks.
+ */
+export const bare = computed<Bare[]>(() =>
+  computers.value.flatMap((c) => c.view.value.panes.flatMap((p) => (p.agent && !p.session ? [{ c, p }] : []))),
+)
+
+/** Where a pane runs, as its session will: in the repository its computer said its directory is in. */
+export const paneWhere = ({ c, p }: Bare): Where | undefined => (p.cwd ? where(p.cwd, c.repoAt(p.cwd)) : undefined)
 
 /** The inbox in parts: what waits on the person, what works, and the rest. */
 export const sections = computed(() => {
@@ -245,27 +312,58 @@ export function nextAfter(c: Computer, id: string): Entry | undefined {
 // its directory is in.
 export const whereIs = ({ c, s }: Entry): Where | undefined => (s.cwd ? where(s.cwd, c.repoAt(s.cwd)) : undefined)
 
-/** A project of a computer: the sessions that run in it. */
+/** A project of a computer: the sessions that run in it, and the panes whose agents show none yet. */
 export interface Project {
   key: string
   c: Computer
   where: Where
   entries: Entry[]
+  panes: Bare[]
 }
 
-/** The projects sessions run in, those with sessions that wait on the person first. */
+// byName orders names as a person reads a list of them: numbers by their
+// value, case aside.
+const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare
+
+/**
+ * The projects sessions and agents run in, each computer's in the order the
+ * page works with them, by name, and in each its sessions, then its panes,
+ * by agent and where they run: they keep their places whatever the agents
+ * do, which their counts and edges say.
+ */
 export const projects = computed<Project[]>(() => {
   const by = new Map<string, Project>()
-  for (const e of inbox.value) {
-    const w = whereIs(e) ?? { root: '', name: e.s.id.slice(0, 8), worktree: false, sub: '' }
-    const key = `${e.c.name}\u0000${w.root || e.s.id}`
-    const p = by.get(key) ?? { key, c: e.c, where: { ...w, branch: undefined, worktree: false, sub: '' }, entries: [] }
-    p.entries.push(e)
+  const into = (c: Computer, w: Where | undefined, alone: string) => {
+    const at = w ?? { root: '', name: alone.slice(0, 8), worktree: false, sub: '' }
+    const key = `${c.name}\u0000${at.root || alone}`
+    const p = by.get(key) ?? {
+      key,
+      c,
+      where: { ...at, branch: undefined, worktree: false, sub: '' },
+      entries: [],
+      panes: [],
+    }
     by.set(key, p)
+    return p
   }
-  const urgency = (p: Project) => Math.min(...p.entries.map((e) => (needs(e) ? 0 : e.s.state === 'working' ? 1 : 2)))
-  const first = (p: Project) => inbox.value.indexOf(p.entries[0] as Entry)
-  return [...by.values()].sort((a, b) => urgency(a) - urgency(b) || first(a) - first(b))
+  for (const e of inbox.value) into(e.c, whereIs(e), e.s.id).entries.push(e)
+  for (const b of bare.value) into(b.c, paneWhere(b), b.p.id).panes.push(b)
+  // A row is called by its agent, then where in its project it runs; names
+  // are ordered by their first part, then the next.
+  const called = (e: Entry) => {
+    const w = whereIs(e)
+    return [agentName(e.s.agent), w?.branch ?? '', w?.sub ?? '', e.s.id]
+  }
+  const order = (a: string[], b: string[]) => a.reduce((n, x, i) => n || byName(x, b[i] ?? ''), 0)
+  const all = [...by.values()]
+  for (const p of all) {
+    p.entries.sort((a, b) => order(called(a), called(b)))
+    p.panes.sort((a, b) => order([agentName(a.p.agent ?? ''), a.p.id], [agentName(b.p.agent ?? ''), b.p.id]))
+  }
+  const paired = computers.value
+  return all.sort(
+    (a, b) => paired.indexOf(a.c) - paired.indexOf(b.c) || order([a.where.name, a.key], [b.where.name, b.key]),
+  )
 })
 
 // add pairs the page with a computer, by the code `tmag auth pair` printed
@@ -273,7 +371,7 @@ export const projects = computed<Project[]>(() => {
 // The credential is kept at once: the code is spent. The computer then shows
 // nothing until it said which instance it is; one the page already works
 // with, at another name, is not added twice, and the credential just made is
-// the person's to revoke.
+// revoked there where it serves its credentials, else the person's to revoke.
 export async function add(name: string, code: string): Promise<Computer> {
   if (named(name)) throw new Error(`The page already works with ${name || 'this address'}.`)
   const base = name ? `/${name}` : ''
@@ -282,23 +380,20 @@ export async function add(name: string, code: string): Promise<Computer> {
   // The name is a computer's again, no other one's alias.
   aliases.delete(name)
   batch(() => {
-    notice.value = ''
+    notice.value = null
     computers.value = [...computers.value, c]
   })
   keep()
   const info = await c.ask(AbortSignal.timeout(5_000))
   const same = info && twin(c, info.instance)
-  if (same) {
-    forget(c)
-    throw new Error(twice(c, same))
-  }
+  if (same) throw new Twin(await dropTwin(c, same, info))
   if (info) c.learn(info)
   void c.connect()
   return c
 }
 
 // forget drops a computer, and with it all the page read from it.
-export function forget(c: Computer, why = '') {
+export function forget(c: Computer, why: Forgotten | null = null) {
   c.forget()
   batch(() => {
     computers.value = computers.value.filter((x) => x !== c)

@@ -1,74 +1,111 @@
-import { useState } from 'preact/hooks'
+import './KeyBar.css'
+import { batch } from '@preact/signals'
+import type { ComponentChildren } from 'preact'
 import type { Computer } from '../computer'
 import type { Key } from '../contract'
-import { outcome } from './explain'
-import type { Say } from './toast'
+import { outcome } from '../explain'
+import { Lamp, native } from './axiom'
+import { KeyBackspace, KeyDown, KeyEnter, KeyLeft, KeyRight, KeyShift, KeySpace, KeyUp } from './icons'
+import { cls } from './kit/cls'
+import type { Say } from './kit/Snackbar'
 
-// The keys a person answers an agent's dialog with, as the bar shows them.
-const keys: { label: string; key: Key; name?: string }[] = [
-  { label: 'Esc', key: 'Escape', name: 'Escape' },
-  { label: 'Tab', key: 'Tab' },
-  { label: '↑', key: 'Up', name: 'Up' },
-  { label: '↓', key: 'Down', name: 'Down' },
-  { label: '←', key: 'Left', name: 'Left' },
-  { label: '→', key: 'Right', name: 'Right' },
-  { label: '␣', key: 'Space', name: 'Space' },
-  { label: '⌫', key: 'BSpace', name: 'Backspace' },
-  { label: 'y', key: 'y' },
-  { label: 'n', key: 'n' },
-  { label: '1', key: '1' },
-  { label: '2', key: '2' },
-  { label: '3', key: '3' },
-  { label: '^C', key: 'C-c', name: 'Control-C' },
+interface Cap {
+  key: Key
+  /** What assistive technology reads. */
+  name: string
+  label: ComponentChildren
+  kind?: string
+}
+
+// The keys a person answers an agent's screen with, in two rows on one
+// grid of groups by what they do: leaving and moving, then erasing and
+// entering; answering yes or no, choosing an option or ticking one, then
+// Shift-Tab, which changes Claude Code's mode, and ^C, which a second press
+// makes an agent quit, last.
+const rows: Cap[][][] = [
+  [
+    [
+      { key: 'Escape', name: 'Escape', label: 'Esc' },
+      { key: 'Tab', name: 'Tab', label: 'Tab' },
+    ],
+    [
+      { key: 'Left', name: 'Left', label: <KeyLeft /> },
+      { key: 'Up', name: 'Up', label: <KeyUp /> },
+      { key: 'Down', name: 'Down', label: <KeyDown /> },
+      { key: 'Right', name: 'Right', label: <KeyRight /> },
+    ],
+    [
+      { key: 'BSpace', name: 'Backspace', label: <KeyBackspace /> },
+      { key: 'Enter', name: 'Enter', label: <KeyEnter />, kind: 'enter' },
+    ],
+  ],
+  [
+    [
+      { key: 'y', name: 'y', label: 'y' },
+      { key: 'n', name: 'n', label: 'n' },
+    ],
+    [
+      { key: '1', name: '1', label: '1' },
+      { key: '2', name: '2', label: '2' },
+      { key: '3', name: '3', label: '3' },
+      { key: 'Space', name: 'Space', label: <KeySpace /> },
+    ],
+    [
+      {
+        key: 'BTab',
+        name: 'Shift-Tab',
+        label: (
+          <>
+            <KeyShift />
+            <span class="cap-word">Tab</span>
+          </>
+        ),
+      },
+      { key: 'C-c', name: 'Control-C', label: '^C' },
+    ],
+  ],
 ]
 
 // KeyBar types for the person into what a pane shows, as tmag keys does: the
 // line in its field, if any, then the key pressed. Each goes with the screen
 // the page shows, which tmag checks the pane still shows right before it
 // types; until a read that began after it typed shows the screen, and while
-// the screen could not be read again, the bar waits.
+// the screen could not be read again, the bar waits. While the computer's
+// watch does not deliver, what the page shows of the session may be out of
+// date: the bar waits for it, as the page's strip says. The line, and the
+// keys it sent last, are the computer's, by target: they hold what the
+// person typed, or the quit command End put there, and the keys on their
+// way, whatever the page shows meanwhile.
 export function KeyBar({ c, target, say }: { c: Computer; target: string; say: Say }) {
   const read = c.screenOf(target).value
   const screen = read.value?.screen
-  const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
-  // How many reads had begun when keys were last typed, or might have been.
-  const [typed, setTyped] = useState(0)
-  const waiting = busy || !!read.error || (read.began ?? 0) <= typed
+  const line = c.lineOf(target)
+  const live = c.live.value
+  const waiting = line.sending.value || !live || !!read.error || (read.began ?? 0) <= line.typed.value
 
   async function press(key: Key) {
     if (!screen || waiting) return
-    setBusy(true)
-    const line = text
+    line.sending.value = true
+    const text = line.text.value
     try {
-      await c.act({ verb: 'keys', target, screen, keys: [key], ...(line ? { text: line } : {}) })
+      await c.act({ verb: 'keys', target, screen, keys: [key], ...(text ? { text } : {}) })
       // What the person wrote meanwhile stays for the next key.
-      setText((now) => (now.startsWith(line) ? now.slice(line.length) : now))
+      if (line.text.value.startsWith(text)) line.text.value = line.text.value.slice(text.length)
     } catch (e) {
       say(outcome(e, 'keys'), true)
     }
-    setTyped(c.begun)
+    batch(() => {
+      line.typed.value = c.begun
+      line.sending.value = false
+    })
     c.loadScreen(target)
-    setBusy(false)
   }
 
   if (!screen) return null
   return (
     <div class="keybar">
-      <div class="keys">
-        {keys.map((k) => (
-          <button
-            key={k.key}
-            type="button"
-            aria-label={k.name ?? k.label}
-            disabled={waiting}
-            onClick={() => press(k.key)}
-          >
-            {k.label}
-          </button>
-        ))}
-      </div>
       <form
+        class="keyline"
         onSubmit={(e) => {
           e.preventDefault()
           void press('Enter')
@@ -77,17 +114,43 @@ export function KeyBar({ c, target, say }: { c: Computer; target: string; say: S
         <input
           class="line"
           aria-label="Type"
-          placeholder="Type, then a key"
+          placeholder="Type, then press a key"
           autocapitalize="none"
           autocomplete="off"
           spellcheck={false}
-          value={text}
-          onInput={(e) => setText(e.currentTarget.value)}
+          enterkeyhint="enter"
+          disabled={!live}
+          value={line.text.value}
+          onInput={(e) => (line.text.value = e.currentTarget.value)}
         />
-        <button class="primary enter" type="submit" aria-label="Enter" disabled={waiting}>
-          ⏎
-        </button>
       </form>
+      <div class="keys" aria-busy={waiting}>
+        {rows.map((groups, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the bar's rows are fixed
+          <div key={i} class="key-row">
+            {groups.map((group, j) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a row's groups are fixed
+              <div key={j} class="key-group">
+                {group.map((k) => (
+                  <ax-pressure key={k.key} class="key-press" onDragStartCapture={native}>
+                    <Lamp />
+                    <button
+                      type="button"
+                      class={cls('key', k.kind)}
+                      aria-label={k.name}
+                      title={k.name}
+                      disabled={waiting}
+                      onClick={() => press(k.key)}
+                    >
+                      {k.label}
+                    </button>
+                  </ax-pressure>
+                ))}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

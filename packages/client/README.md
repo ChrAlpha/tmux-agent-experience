@@ -15,47 +15,75 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
 - **Inbox**: every session tmag knows on each computer the page works with,
   kept current by each computer's `/v2/watch`: first those that need you
   (that ask something, or ended a turn since you last looked at them), then
-  those that work, then the rest. Each says where it runs, what it does, and
-  what it was last asked or last answered. A permission to run a short
-  command, given as one string and nothing else, shows it whole, with Allow
-  and Deny right there; anything else it asks opens where you answer it. The title counts
-  what needs you. A session that works for another agent, or waits
-  on one, says so.
-- **Projects**: the same sessions by the project they run in, the main
-  worktree of their repository (every worktree and directory of a
+  those that work, then agents that show no session yet, at a trust dialog
+  say, each opening its pane's screen, then the rest. Each says where it
+  runs, what it does, and what it was last asked or last answered. A
+  permission to run a short command, given as one string and nothing else,
+  shows it whole, with Allow and Deny right there; anything else it asks
+  opens where you answer it. The title counts what needs you. A session that works for another agent, or
+  waits on one, says so. A computer that stops answering keeps its sessions
+  in sight as they were last heard, dimmed, with nothing to do on them until
+  it answers again; while you look at one session, a bar tells you of
+  another that starts to wait on you.
+- **Projects**: the same sessions and agents by the project they run in,
+  the main worktree of their repository (every worktree and directory of a
   repository is one project), each with a way to start another agent
   there; then the places agents ran in lately that none runs in now.
 - **A session**: its last 20 turns, each the prompts it was given (including
   those from other agents and background tasks) and its reply, rendered as
-  Markdown, with a way to copy it. Its header goes on to the next session
-  that needs you, and starts another agent where it runs. Below them:
+  Markdown, with a way to copy it. tmag shows at most 16 KiB of a reply, and
+  Copy takes one it cut whole only while it is the latest the session
+  finished; else it copies what shows, and says it is cut. While a turn
+  runs, what the agent says it works on, as it titles its pane, for how
+  long, and the last rows of its screen. Its header goes on to the next
+  session that needs you; its menu starts another agent where it runs, or
+  ends this one: its Screen opens with the agent's own `/quit` in the line
+  over the keys, which you send with Enter once you see what its prompt
+  holds (a line of your own there stays, and End waits for it). Below them:
   - a box to prompt it, and Stop while a turn runs;
   - a card for each request it waits on: a permission (Allow, or Deny with a
     reason), a question (pick an option or write your own answer), a plan
-    (Approve, or Keep planning);
+    (Approve, or Keep planning); one the page can no longer answer says so,
+    and opens the screen where the agent still asks;
   - Screen, which shows what the pane that shows the session shows, in its
-    terminal's colours, with keys to answer what it asks there (a trust
-    dialog, a login, a menu): tmag types them only while the pane still
-    shows the screen you read;
-  - Changes, what its directory changed against HEAD, file by file, each
+    terminal's colours, fitted to the phone's width, with keys to answer what
+    it asks there (a trust dialog, a login, a menu): tmag types them only
+    while the pane still shows the screen you read;
+  - Changes, what its branch changed since it left `main` (else `master`,
+    or a branch, tag or commit you name), committed or not, with the
+    commits it made, or only what it has not committed; file by file, each
     file's patch with its lines numbered; a comment on a line stays with
     that line as the agent changes the file, and goes into the message to
     the agent as `path:LINE: comment` with the line quoted;
   - links to the sessions it works for, and to those it waits on, as tmag
     records an agent's asks.
-- **New agent**: an agent (Claude Code, Codex, Pi or oh-my-pi, or a
-  template you set as `@tmag-start-NAME` in tmux) in a directory you choose
-  from where agents ran lately, or type with the directories it completes
-  in, optionally in a worktree of its own, with a first prompt. It opens in
-  a window beside `tmag serve`'s. One that shows no session in time, at a
-  trust dialog say, opens on its pane's screen, with its keys.
-- **Computers**: those the page works with, how each answers, and the
-  credential this device holds on each, to forget; and the way to add one.
 
-Start, keys, changes, and an agent's asks need a tmag newer than 0.7.0, and
-the directories, repositories and templates the page offers one newer than
-0.8.0; on an older one the page leaves them out, and takes a directory as a
-path, among those its sessions run in.
+  Screen and Changes are part of the page's address, so a reload or a link
+  keeps them. On a tablet or a computer, the sessions stay beside what you
+  open.
+- **New agent**: one of the agents the computer has (Claude Code, Codex, Pi
+  or oh-my-pi, those on the `PATH` tmag runs with), or a template you set
+  as `@tmag-start-NAME` in tmux, in a directory you choose from where agents
+  ran lately, or type with the directories it completes in, optionally in a
+  worktree of its own, with a first prompt; or a conversation of the agent's
+  to resume, which it lists on its screen for you to pick. It opens in a
+  window beside `tmag serve`'s. One that shows no session within 20
+  seconds, at a trust dialog say, opens on its pane's screen, with its
+  keys; a tmag of 0.8.0 waits two minutes for it first.
+- **Computers**: those the page works with, how each answers, and the
+  devices each admits: pair another device there with a code the page
+  shows, or revoke one you lost, with the devices it paired. Forgetting a
+  computer revokes this device there. Each says whether it sends alerts,
+  and, where it does not, gives the lines that send them through ntfy. And
+  the way to add one.
+
+Start, keys, changes, and an agent's asks need a tmag newer than 0.7.0; the
+directories, repositories and templates the page offers, changes since a
+branch, the devices, the agents a computer has, resuming a conversation, a
+running agent's title and whether a computer sends alerts, one newer than
+0.8.0. On an older one the page leaves them out, compares with HEAD, takes
+a directory as a path, among those its sessions run in, offers every agent,
+and leaves devices to `tmag auth` on the computer.
 
 ## Set up with Tailscale
 
@@ -112,8 +140,9 @@ with the computer's name in your tailnet: `Self.DNSName` in
 
    then open `https://box.tail1234.ts.net` on the phone and enter the code it
    printed. A code works once, for ten minutes, and gives the phone a credential
-   of its own. The page names it under Computers; `tmag auth revoke ID` on the
-   computer takes it back.
+   of its own. The page lists it under Computers, where it pairs other devices
+   with codes of their own and revokes any of them; `tmag auth revoke ID` on the
+   computer revokes one too.
 
    The page keeps the credential in the browser's storage. On iOS, Safari and a
    Home Screen web app each have their own, and links from notifications open in
@@ -147,7 +176,8 @@ origin. For a computer `mini` that `box` reaches over SSH:
    `mini`, and enter the code `tmag auth pair phone` prints on `mini`.
 
 A name is lowercase letters, digits and `-`. The page will not add a computer
-it already works with at another name; it tells you which credential to revoke.
+it already works with at another name: it revokes the credential just made
+there, or, where it cannot, tells you which one to revoke.
 
 ## Notifications with ntfy
 
@@ -160,7 +190,10 @@ set -g @tmag-notify 'curl -fsS -m 10 -H "Title: $TMAG_TITLE" -H "Click: https://
 ```
 
 and subscribe to the topic in the ntfy app. On another computer, put its name
-in the link: `https://box.tail1234.ts.net/#/mini/s/$TMAG_SESSION`. A link
+in the link: `https://box.tail1234.ts.net/#/mini/s/$TMAG_SESSION`. Under
+Computers, the page gives this line for a computer that sends no alerts, with
+`set -g @tmag-alert blocked,finished` before it, its name in the link and a
+long random topic in it, to copy. A link
 that ends in `${TMAG_REQUEST:+/r/$TMAG_REQUEST}` opens the request the agent
 waits on, when it waits on one. Anyone who knows a topic's name on
 ntfy.sh can read it, so choose a long random one, or run your own ntfy server. An

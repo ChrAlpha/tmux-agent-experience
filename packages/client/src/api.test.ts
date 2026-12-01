@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, Failure, watch } from './api'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, deadlines, Failure, get, pair, post, watch } from './api'
 import type { Action, WatchDoc } from './contract'
+import { lost } from './explain'
 
 const stream = (chunks: string[]) =>
   new ReadableStream<Uint8Array>({
@@ -163,5 +164,99 @@ describe('act', () => {
     expect(lost).toBeInstanceOf(Failure)
     expect(lost).toMatchObject({ status: 0, code: 'network' })
     expect(fetch).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('deadlines', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  // A computer that takes a request and never answers it: the request ends
+  // only once it is aborted. One that answers stops halfway through what it
+  // says.
+  const silent = (_: RequestInfo | URL, init?: RequestInit) =>
+    new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)))
+  const halfway = async (_: RequestInfo | URL, init?: RequestInit) =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"schema":'))
+          init?.signal?.addEventListener('abort', () => c.error(init.signal?.reason))
+        },
+      }),
+    )
+
+  it.each([
+    ['an action', deadlines.act, () => act('', 't', { verb: 'send', target: 'a', text: 'hello' })],
+    ['a read', deadlines.read, () => get('', 't', 'read', { target: 'a', lines: 120 })],
+    ['what a computer is', deadlines.info, () => get('', 't', 'info', {})],
+    ['the credentials', deadlines.credentials, () => get('', 't', 'credentials', {})],
+    ['a revocation', deadlines.change, () => post('', 't', 'credentials/revoke', { credential: 'c' }, () => true)],
+    ['a pairing', deadlines.pair, () => pair('', 'CODE')],
+  ] as const)('takes the answer to %s as lost once its deadline passed', async (_, deadline, run) => {
+    for (const computer of [silent, halfway]) {
+      vi.stubGlobal('fetch', vi.fn(computer))
+      let settled = false
+      const result = run()
+        .finally(() => {
+          settled = true
+        })
+        .catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(deadline - 1)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      const e = await result
+      expect(e).toBeInstanceOf(Failure)
+      expect(e).toMatchObject({ status: 0, code: 'network' })
+      expect(lost(e as Failure)).toBe(true)
+    }
+  })
+
+  it('waits a little over what tmag serve takes at most', () => {
+    // serve admits within 5 s, runs a command within 2 min, reads a body
+    // within 10 s and changes credentials within 5 s.
+    expect(deadlines).toEqual({
+      info: 17_000,
+      credentials: 15_000,
+      read: 135_000,
+      act: 150_000,
+      pair: 25_000,
+      change: 30_000,
+    })
+  })
+
+  it('fails with the abort of a caller that aborts first', async () => {
+    for (const computer of [silent, halfway]) {
+      vi.stubGlobal('fetch', vi.fn(computer))
+      const ctl = new AbortController()
+      const result = get('', 't', 'info', {}, ctl.signal).catch((e: unknown) => e)
+      await vi.advanceTimersByTimeAsync(0)
+      ctl.abort(new DOMException('the page woke', 'AbortError'))
+      const e = await result
+      expect(e).not.toBeInstanceOf(Failure)
+      expect(e).toMatchObject({ name: 'AbortError', message: 'the page woke' })
+    }
+  })
+})
+
+describe('get', () => {
+  // A computer whose answer breaks off after its headers, as a phone's
+  // network drops while the body comes.
+  const broken = async () =>
+    new Response(
+      new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"schema":"tmag/v2","screen":'))
+          c.error(new TypeError('network error'))
+        },
+      }),
+    )
+
+  it('takes an answer that breaks off as one nothing answered', async () => {
+    vi.stubGlobal('fetch', vi.fn(broken))
+    const e = await get('', 't', 'read', { target: 'a', lines: 120 }).catch((e: unknown) => e)
+    expect(e).toBeInstanceOf(Failure)
+    expect(e).toMatchObject({ status: 0, code: 'network' })
+    expect(lost(e as Failure)).toBe(true)
   })
 })

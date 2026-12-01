@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 )
 
@@ -52,6 +54,22 @@ func TestResolve(t *testing.T) {
 		if _, err := Resolve(context.Background(), v, target); !errors.Is(err, want) {
 			t.Errorf("Resolve(%q) err = %v, want %v", target, err, want)
 		}
+	}
+}
+
+// A pane of a server that listens but did not list its panes is neither
+// found nor gone: a target that names it, as keys and read take one, fails
+// as unlisted rather than as no agent there, while a pane a listed server
+// does not hold runs no agent.
+func TestAPaneOfAnUnlistedServerIsNeitherFoundNorGone(t *testing.T) {
+	t.Setenv("TMUX", "/tmp/tmux-1/work,1,0")
+	t.Setenv("TMUX_TMPDIR", "/tmp")
+	v := Build(&attach.World{Proc: proc.NewTable(nil), Unlisted: []string{tmux.ServerByName("slow").Socket}}, nil)
+	if _, err := Resolve(context.Background(), v, "slow:%3"); !errors.Is(err, ErrUnlisted) || errors.Is(err, ErrNotFound) {
+		t.Errorf("a pane of the unlisted server: %v", err)
+	}
+	if _, err := Resolve(context.Background(), v, "%3"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a pane the listed server does not hold: %v", err)
 	}
 }
 

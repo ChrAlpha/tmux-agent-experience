@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -52,31 +51,36 @@ func peersWanted(ctx context.Context) bool {
 }
 
 // run retains setup's per-command limit and an earlier diagnostic parent.
-// The owned helper contains descendants and pipe drain on every exit.
+// The owned helper contains descendants and pipe drain on every exit. Stderr,
+// which a probe does not read, is the null device: a pipe would hold the
+// probe until whatever the host left running closed it.
 func run(parent context.Context, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(parent, 20*time.Second)
 	defer cancel()
 	cmd := helper.Command(ctx, name, args...)
 	out := &hostOutput{}
-	cmd.Stdout, cmd.Stderr = out, io.Discard
+	cmd.Stdout = out
 	if err := cmd.Run(); err != nil {
 		return "", err
 	}
 	if out.truncated {
 		return "", errors.New("host output exceeds bound")
 	}
-	return strings.TrimSpace(out.String()), nil
+	return strings.TrimSpace(out.buf.String()), nil
 }
 
+// hostOutput keeps the first MiB written to it, and whether more was. Its
+// buffer is a field: io.Copy would fill an embedded one through its
+// ReadFrom, past Write.
 type hostOutput struct {
-	bytes.Buffer
+	buf       bytes.Buffer
 	truncated bool
 }
 
 func (o *hostOutput) Write(p []byte) (int, error) {
 	n := len(p)
-	keep := min(n, (1<<20)-o.Len())
-	o.Buffer.Write(p[:keep])
+	keep := min(n, (1<<20)-o.buf.Len())
+	o.buf.Write(p[:keep])
 	o.truncated = o.truncated || keep < n
 	return n, nil
 }

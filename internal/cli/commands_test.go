@@ -129,3 +129,27 @@ func TestInspectListsOpenRequests(t *testing.T) {
 		t.Errorf("inspect printed\n%s\nwithout\n%s", stdout.String(), want)
 	}
 }
+
+// A resume's receipt is the pane and directory of the picker it opened, at
+// the log's head, and says it is a resume: it names no session, which shows
+// only once the person picks one.
+func TestAResumeReceiptNamesNoSession(t *testing.T) {
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_PANE", "")
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	st := query.Started{Pane: eventlog.PaneRef{Server: tmux.DefaultServer().Socket, ID: "%3"}, Dir: "/src/api", Seq: 7, Resume: true}
+	var stdout bytes.Buffer
+	a := app{ctx: context.Background(), log: eventlog.Open(t.TempDir()), stdout: &stdout, json: true}
+	a.reportStart(st)
+	var doc map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &doc); err != nil || len(doc) != 5 || doc["schema"] != "tmag/v2" || doc["seq"] != float64(7) ||
+		doc["dir"] != "/src/api" || doc["resume"] != true || doc["pane"].(map[string]any)["id"] != "%3" {
+		t.Fatalf("the receipt is %s", stdout.String())
+	}
+	stdout.Reset()
+	a.json = false
+	a.reportStart(st)
+	if got, want := stdout.String(), "opened the resume picker in %3 (/src/api) seq 7\n"; got != want {
+		t.Fatalf("the receipt reads %q, want %q", got, want)
+	}
+}

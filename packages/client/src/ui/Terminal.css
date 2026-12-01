@@ -1,0 +1,100 @@
+@layer screens {
+  /* The terminal: the computer at home through a window, dark in both
+     themes, square and inset in the plane, never scrolled sideways. */
+  .terminal-window {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+  }
+  .terminal {
+    margin: 0;
+    padding: var(--s2);
+    overflow: hidden;
+    background: var(--term-bg);
+    color: var(--term-fg);
+    font-family: var(--mono);
+    line-height: 1.3;
+    white-space: pre;
+    tab-size: 8;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  /* The pane's columns: a line longer than they are wraps where the pane
+     wrapped it. */
+  .terminal .rows {
+    display: block;
+    /* Half a column of slack, so that a glyph a little wider than its
+       column does not wrap a line the pane did not. */
+    width: calc((var(--cols) + 0.5) * 1ch);
+    font: inherit;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+  .terminal .b {
+    font-weight: 600;
+  }
+  .terminal .d {
+    opacity: 0.6;
+  }
+  .terminal .i {
+    font-style: italic;
+  }
+  .terminal .u {
+    text-decoration: underline;
+  }
+  /* A glance: the last rows in the page's small mono type, each line cut
+     at the right with an ellipsis. */
+  .glance .terminal {
+    font: var(--type-mono-small);
+  }
+  .glance .line {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .terminal-note {
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+}
+
+@layer screens {
+  /* The screen of the computer is one dark window from the bar to the foot:
+     the pane's rows, then its keys, with what the agent asks floating over
+     them on paper. */
+  .screen.window {
+    background: var(--term-bg);
+  }
+  .screen.window > .scroll {
+    padding: var(--head, 0px) 0 var(--foot, 0px);
+  }
+  .screen.window > .scroll > * {
+    max-width: none;
+  }
+  .screen.window > .dock {
+    --acrylic-tint-color: var(--term-bg);
+    --acrylic-fallback-color: var(--term-bg);
+    --elevation-depth: 0;
+    background: var(--term-bg);
+  }
+  /* The window fills the room between the bar and the keys; the rows run
+     from its top, and what scrolls follows their end. */
+  .screen-view {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    min-height: 100%;
+  }
+  .screen-view .terminal-window {
+    flex: 1;
+  }
+  .screen-view .terminal {
+    flex: 1;
+    padding: var(--s2) var(--margin-end) var(--s2) var(--margin);
+  }
+  .screen-view .terminal-note,
+  .screen-view > .notice,
+  .screen.window .state {
+    padding-inline: var(--margin) var(--margin-end);
+  }
+}

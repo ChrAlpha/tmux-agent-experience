@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/auth"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/notify"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/transcript"
@@ -43,6 +44,10 @@ type Config struct {
 	Origins []string // additional browser origins, compared as a browser sends them
 	Version string
 	Log     *log.Logger
+
+	// TmuxOptions reads global options of the tmux server serve runs for,
+	// in one tmux command, as tmux.Server.Options does; nil reads none.
+	TmuxOptions func(ctx context.Context, names ...string) (map[string]string, error)
 }
 type Server struct {
 	cfg     Config
@@ -84,6 +89,9 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("GET /v2/dirs", s.dirs)
 	s.mux.HandleFunc("GET /v2/watch", s.watch)
 	s.mux.HandleFunc("POST /v2/act", s.act)
+	s.mux.HandleFunc("GET /v2/credentials", s.credentials)
+	s.mux.HandleFunc("POST /v2/credentials/pair", s.invite)
+	s.mux.HandleFunc("POST /v2/credentials/revoke", s.revoke)
 	return s, nil
 }
 
@@ -425,9 +433,105 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "authorization_unavailable", "authorization store is unavailable")
 		return
 	}
+	doc := map[string]any{"schema": Schema, "state_schema": version.Schema, "version": s.cfg.Version, "instance": instance,
+		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys", "credentials"}}
+	if tells, known := s.tells(r.Context()); known {
+		doc["notify"] = tells
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"schema": Schema, "state_schema": version.Schema, "version": s.cfg.Version, "instance": instance,
-		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys"}})
+	_ = json.NewEncoder(w).Encode(doc)
+}
+
+// tells reports whether serve's tmux server tells the person of alerts away
+// from the terminal (see notify.Tells), read within the request, and known
+// whether it could read the options that say so: a serve that reads no tmux
+// server, or a read that failed, knows nothing of it. What the command runs
+// stays unsaid: it may hold a secret, such as a topic to publish to.
+func (s *Server) tells(ctx context.Context) (tells, known bool) {
+	if s.cfg.TmuxOptions == nil {
+		return false, false
+	}
+	values, err := s.cfg.TmuxOptions(ctx, notify.Option, notify.AlertOption)
+	if err != nil {
+		return false, false
+	}
+	return notify.Tells(values[notify.Option], values[notify.AlertOption]), true
+}
+
+// credentials lists the credentials of the instance, as tmag auth list does:
+// metadata only, never a token.
+func (s *Server) credentials(w http.ResponseWriter, r *http.Request) {
+	instance, list, err := s.cfg.Auth.List(r.Context())
+	if err != nil {
+		fail(w, 503, "authorization_unavailable", "authorization store is unavailable")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"schema": Schema, "instance": instance, "credentials": list})
+}
+
+// invite makes the invitation to pair another device, as tmag auth pair
+// does, on behalf of the request's credential: the device that redeems it
+// is paired by that credential, and revoked with it.
+func (s *Server) invite(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Label string `json:"label"`
+	}
+	if !body(w, r, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	p, err := s.cfg.Auth.PairAs(ctx, query.OwnerGrant(r.Context()), in.Label)
+	if !s.changed(w, err) {
+		return
+	}
+	s.cfg.Log.Printf("credential %s: pair %q", query.OwnerGrant(r.Context()).ID(), in.Label)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"schema": Schema, "pairing": p})
+}
+
+// revoke revokes a credential, the request's own included, and those it
+// paired, as tmag auth revoke does.
+func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Credential string `json:"credential"`
+	}
+	if !body(w, r, &in) {
+		return
+	}
+	if in.Credential == "" {
+		fail(w, 400, "usage", "credential is required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cancel()
+	paired, err := s.cfg.Auth.RevokeAs(ctx, query.OwnerGrant(r.Context()), in.Credential)
+	if !s.changed(w, err) {
+		return
+	}
+	s.cfg.Log.Printf("credential %s: revoke %s and %d it paired", query.OwnerGrant(r.Context()).ID(), in.Credential, len(paired))
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"schema": Schema, "revoked": in.Credential, "paired": paired})
+}
+
+// changed answers a change to the credentials that failed, and reports
+// whether it succeeded. The store checked, under its lock, that the
+// request's credential is still admitted.
+func (s *Server) changed(w http.ResponseWriter, err error) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, auth.ErrUnauthorized):
+		unauthorized(w)
+	case errors.Is(err, auth.ErrLabel):
+		fail(w, 400, "usage", err.Error())
+	case errors.Is(err, auth.ErrNoCredential):
+		fail(w, 404, "not_found", "no such credential")
+	default:
+		fail(w, 503, "authorization_unavailable", "authorization store is unavailable")
+	}
+	return false
 }
 func (s *Server) relay(w http.ResponseWriter, r *http.Request, args []string, input io.Reader) int {
 	ctx, cancel := context.WithTimeout(r.Context(), actTimeout)
@@ -507,6 +611,9 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	if file := q.Get("file"); file != "" {
 		args = append(args, "--file="+file)
 	}
+	if q.Has("base") {
+		args = append(args, "--base="+q.Get("base"))
+	}
 	s.relay(w, r, append(args, "--", q.Get("target")), nil)
 }
 
@@ -535,6 +642,7 @@ type action struct {
 	Template string            `json:"template,omitempty"`
 	Dir      string            `json:"dir,omitempty"`
 	Worktree string            `json:"worktree,omitempty"`
+	Resume   bool              `json:"resume,omitempty"`
 	Text     string            `json:"text,omitempty"`
 	Screen   string            `json:"screen,omitempty"`
 	Keys     []string          `json:"keys,omitempty"`
@@ -565,6 +673,9 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "--dir="+a.Dir)
 		if a.Worktree != "" {
 			args = append(args, "--worktree="+a.Worktree)
+		}
+		if a.Resume {
+			args = append(args, "--resume")
 		}
 		args = append(args, "--", name)
 		if a.Text != "" {

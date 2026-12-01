@@ -20,12 +20,17 @@ import (
 type World struct {
 	Panes []tmux.Pane
 	Proc  *proc.Table
+	// Unlisted are the sockets of the servers that listen but did not list
+	// their panes, as one too slow to answer within its call's time does:
+	// the world holds none of their panes, and proves nothing of them.
+	Unlisted []string
 }
 
 // Load snapshots all reachable tmux servers and the process table. Sockets
-// with no live server are skipped. A canceled scan returns no partial world.
-// Panes are listed first, so the process table is at least as new as every
-// attachment they carry.
+// with no live server are skipped, and servers that do not list their panes
+// are Unlisted. A canceled scan returns no partial world. Panes are listed
+// first, so the process table is at least as new as every attachment they
+// carry.
 func Load(ctx context.Context) (*World, error) {
 	w := &World{}
 	if err := w.LoadPanes(ctx); err != nil {
@@ -40,28 +45,40 @@ func Load(ctx context.Context) (*World, error) {
 }
 
 // LoadPanes lists the panes of every reachable tmux server into w, keeping
-// its process table. Sockets with no live server are skipped. A scan that
-// fails leaves w's panes as they were.
+// its process table. Sockets with no live server are skipped, and a server
+// that listens but does not list its panes is Unlisted. A scan that fails
+// leaves w's panes as they were.
 func (w *World) LoadPanes(ctx context.Context) error {
 	servers, err := tmux.Servers(ctx)
 	if err != nil {
 		return err
 	}
 	var panes []tmux.Pane
+	var unlisted []string
 	for _, s := range servers {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if p, err := s.Panes(ctx); err == nil {
+		p, err := s.Panes(ctx)
+		switch {
+		case err == nil:
 			panes = append(panes, p...)
+		case s.Listening(ctx):
+			unlisted = append(unlisted, s.Socket)
 		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	w.Panes = panes
+	w.Panes, w.Unlisted = panes, unlisted
 	return nil
 }
+
+// Listed reports whether a pane of the server at socket that the world does
+// not hold is gone: its server listed its panes without it, or no server
+// listens there any more. A server that listens and did not list its panes
+// is not listed, and the world proves nothing of its panes.
+func (w *World) Listed(socket string) bool { return !slices.Contains(w.Unlisted, socket) }
 
 // Client is an agent's interactive process running in a pane.
 type Client struct {
@@ -88,6 +105,9 @@ func (c Client) Foreground() bool { return c.Process.Foreground() }
 // agent is known by the process its hooks proved, not by its program, which
 // any process may share; Check holds its attachment to its record's host.
 func (w *World) ClientIn(p tmux.Pane) (Client, bool) {
+	if !live(p) {
+		return Client{}, false
+	}
 	if a, ok := FromPane(p); ok && proc.Declarable(a.Agent) {
 		if q, ok := w.within(p, a.PID, a.Start); ok {
 			return Client{Pane: p, Agent: a.Agent, Process: q}, true
@@ -100,9 +120,18 @@ func (w *World) ClientIn(p tmux.Pane) (Client, bool) {
 	return Client{Pane: p, Agent: kind, Process: agent}, true
 }
 
+// live reports whether the pane's program still runs. A pane whose program
+// ended runs nothing, whatever pid tmux still gives it: the ended program's,
+// which another process may take, or none, read as 0, the root of every
+// process.
+func live(p tmux.Pane) bool { return !p.Dead && p.PID > 0 }
+
 // within returns process pid, as it started at start, when it runs in the
 // pane: it is the pane's process or one of its descendants.
 func (w *World) within(p tmux.Pane, pid int, start string) (proc.Process, bool) {
+	if !live(p) {
+		return proc.Process{}, false
+	}
 	q, ok := w.Proc.Get(pid)
 	if !ok || q.Uncertain || q.Start != start || !slices.Contains(w.Proc.Ancestors(pid), p.PID) {
 		return proc.Process{}, false

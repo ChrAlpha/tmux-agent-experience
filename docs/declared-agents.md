@@ -167,3 +167,7 @@ A start template may run a program that reports itself, as any agent:
 ```sh
 set -g @tmag-start-mine 'myagent --some-flag'
 ```
+
+tmag knows no picker of such an agent's sessions: `tmag dirs` lists the
+template as one that does not resume, and `tmag start mine --resume` is
+refused as usage.

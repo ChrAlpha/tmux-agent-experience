@@ -1,24 +1,35 @@
-import { useEffect, useState } from 'preact/hooks'
+import './Row.css'
+import { type ComponentChildren, Fragment } from 'preact'
+import { useEffect } from 'preact/hooks'
 import type { Computer } from '../computer'
 import type { Request, Session, Turn } from '../contract'
+import { answered } from '../explain'
 import { snippet } from '../places'
+import { ask, asked, permission, quick, shown, unanswerable, whole } from '../requests'
 import { hash } from '../route'
-import { computers, type Entry, needs, now, title, whereIs } from '../store'
-import { agentName, ago, can, helpers, status, ties, unwritten } from '../view'
+import { type Bare, computers, type Entry, needs, now, paneWhere, route, title, whereIs } from '../store'
+import { agentName, ago, asOf, can, failure, helpers, status, ties, unwritten } from '../view'
 import { Lamp, native } from './axiom'
-import { cls, outcome } from './explain'
-import { Branch } from './icons'
-import { ask, asked, shown, whole } from './Requests'
+import { Decision } from './Decision'
+import { useAction } from './kit/action'
+import { Button } from './kit/Button'
+import { cls } from './kit/cls'
+import { say } from './kit/Snackbar'
+import { Place } from './kit/Tag'
 
 // Row is a session in a list: where it runs (its project in the inbox, the
-// agent and where in the project among a project's sessions), what it does,
-// and what it last said or was asked. A permission it waits on shows what
-// it would do, and takes Allow or Deny there; anything else it asks opens
-// the session.
+// agent and where in the project among a project's sessions), what it
+// does, and what it last said or was asked. An edge in the margin says
+// whether it waits on the person, works, or ended a turn they have not
+// seen. A permission to run a command the row shows whole, or a question
+// with a few short options, is answered right there; anything else it asks
+// opens the session. A computer that stopped answering shows its sessions
+// as they were when it last did, with nothing to do on them.
 export function Row({ e, in: inProject = false }: { e: Entry; in?: boolean }) {
   const { c, s } = e
   const w = whereIs(e)
   const waits = needs(e)
+  const live = c.live.value
   const several = computers.value.length > 1
   // A session's last turn is read for the list as its state or turn changes:
   // what it was asked as it begins, and what it answered as it ends. A
@@ -40,51 +51,91 @@ export function Row({ e, in: inProject = false }: { e: Entry; in?: boolean }) {
     }, 1000)
     return () => clearInterval(again)
   }, [c, s.id, at, late])
+  const ended = waits && s.state === 'idle'
   const name = inProject ? agentName(s.agent) : (w?.name ?? s.id.slice(0, 8))
-  const place = w && [w.worktree || inProject ? w.branch : '', w.sub].filter(Boolean).join(' · ')
   const tie = ties(c.view.value, s)[0]
-  const meta = [
-    !inProject && agentName(s.agent),
-    s.state === 'idle' && waits ? 'done' : status(s),
-    tie && `${tie.text} ${whereIs({ c, s: tie.s })?.name ?? tie.s.id.slice(0, 8)}`,
-    helpers(s),
-    several && title(c),
-  ]
   const request = s.state === 'blocked' ? s.requests.find((r) => !c.answered.value.has(r.id)) : undefined
+  const r = route.value
+  const open = r.name === 'session' && r.at === c.name && r.id === s.id
   return (
-    <li class={cls('row', s.state, waits && 'waits', waits && s.state === 'idle' && 'done')}>
+    <li class={cls('row', s.state, waits && 'waits', ended && 'done', !live && 'stale', open && 'current')}>
       <ax-pressure class="row-press" onDragStartCapture={native}>
         <Lamp />
-        <a class="row-link" href={hash({ name: 'session', at: c.name, id: s.id })}>
-          <span class="mark" aria-hidden="true">
-            {mark(s.agent)}
+        <a
+          class="row-link"
+          href={hash({ name: 'session', at: c.name, id: s.id })}
+          aria-current={open ? 'page' : undefined}
+        >
+          <span class="line1">
+            <span class="name">{name}</span>
+            <Place w={w} />
+            <span class="when">{live ? ago(s.since, now.value) : asOf(c.heard.value)}</span>
           </span>
-          <span class="body">
-            <span class="line1">
-              <span class="name">{name}</span>
-              {place && (
-                <span class={cls('chip', w?.worktree && 'tree')}>
-                  {w?.branch && (w.worktree || inProject) && <Branch />}
-                  {place}
-                </span>
-              )}
-              <span class="when">{ago(s.since, now.value)}</span>
-            </span>
-            <span class="meta">{meta.filter(Boolean).join(' · ')}</span>
-            {request ? <Asking c={c} s={s} r={request} /> : <Said c={c} s={s} full={waits} />}
+          <span class="meta">
+            {join([
+              !inProject && agentName(s.agent),
+              word(s, ended),
+              failure(s),
+              tie && `${tie.text} ${whereIs({ c, s: tie.s })?.name ?? tie.s.id.slice(0, 8)}`,
+              helpers(s),
+              several && !inProject && title(c),
+            ])}
           </span>
+          {request ? <Asking c={c} s={s} r={request} /> : <Said c={c} s={s} full={waits} />}
         </a>
       </ax-pressure>
-      {request && <Quick key={request.id} c={c} s={s} r={request} />}
+      {request && live && !open && <Quick key={request.id} c={c} s={s} r={request} name={name} />}
     </li>
   )
 }
 
-// The letters of an agent on the square of its state, as a tile names an app.
-const marks: Record<string, string> = { claude: 'CC', codex: 'Cx', pi: 'Pi', omp: 'Op' }
+// PaneRow is a pane whose agent shows no session yet, in a list: where it
+// runs, as its session will be named (its project in the inbox, its agent
+// among a project's rows), that it shows no session yet, and the way to its
+// screen, where the agent may ask something first, as a trust dialog or its
+// picker of conversations.
+export function PaneRow({ b, in: inProject = false }: { b: Bare; in?: boolean }) {
+  const { c, p } = b
+  const w = paneWhere(b)
+  const live = c.live.value
+  const several = computers.value.length > 1
+  const agent = agentName(p.agent ?? '')
+  const pane = `${p.server}:${p.id}`
+  const r = route.value
+  const open = r.name === 'pane' && r.at === c.name && (r.pane === pane || r.pane === p.id)
+  return (
+    <li class={cls('row', !live && 'stale', open && 'current')}>
+      <ax-pressure class="row-press" onDragStartCapture={native}>
+        <Lamp />
+        <a class="row-link" href={hash({ name: 'pane', at: c.name, pane })} aria-current={open ? 'page' : undefined}>
+          <span class="line1">
+            <span class="name">{inProject ? agent : (w?.name ?? agent)}</span>
+            <Place w={w} />
+            {!live && <span class="when">{asOf(c.heard.value)}</span>}
+          </span>
+          <span class="meta">{join([!inProject && agent, 'no session yet', several && !inProject && title(c)])}</span>
+        </a>
+      </ax-pressure>
+    </li>
+  )
+}
 
-// mark is the letters of an agent: its own, or the first two of its name.
-const mark = (agent: string) => marks[agent] ?? agentName(agent).slice(0, 2)
+// join sets the parts of a line apart with a middle dot, as text, so that
+// what reads the line reads them apart too.
+export function join(parts: (ComponentChildren | false | undefined | null | '')[]): ComponentChildren[] {
+  const shown = parts.filter((p) => p !== false && p !== undefined && p !== null && p !== '')
+  // biome-ignore lint/suspicious/noArrayIndexKey: a line's parts keep their places
+  return shown.flatMap((p, i) => [...(i ? [' · '] : []), <Fragment key={i}>{p}</Fragment>])
+}
+
+// word is what a session does, in the ink of its state, for a line about
+// it; a session that only rests says nothing, as it has no colour.
+export function word(s: Session, ended = false): ComponentChildren {
+  if (s.state === 'idle' && !ended && s.kind !== 'error') return ''
+  const kind =
+    s.state === 'blocked' ? 'blocked' : s.state === 'working' ? 'working' : s.kind === 'error' ? 'error' : 'ended'
+  return <span class={cls('word', kind)}>{ended && s.kind !== 'error' ? 'done' : status(s)}</span>
+}
 
 // current is the last turn read when it is the turn tmag reports the session
 // in, or tmag names none: a list never shows an older turn's answer as the
@@ -109,59 +160,79 @@ function Asking({ c, s, r }: { c: Computer; s: Session; r: Request }) {
   }, [c, s, r.id])
   const read = c.requestOf(r.id).value
   const input = read.value?.input
-  const question = r.kind === 'question' ? asked(input)?.[0]?.question : undefined
-  const all = !read.error && (r.kind === 'permission' || !r.kind) ? whole(input) : undefined
-  const what = all ?? (r.kind === 'permission' || !r.kind ? shown(input) : undefined)
+  const all = !read.error && permission(r) ? whole(input) : undefined
+  const what = all ?? (permission(r) ? shown(input) : undefined)
+  // What is asked, where it tells more than the line about the session
+  // does: the question, or the tool a permission is for.
+  const line = r.kind === 'question' ? asked(input)?.[0]?.question : permission(r) ? ask(r) : undefined
+  if (!line && !what) return null
   return (
     <span class="asks">
-      <span class="ask">{question ?? ask(r)}</span>
+      {line && <span class="ask">{line}</span>}
       {what && <code class={cls(all && 'whole')}>{what}</code>}
     </span>
   )
 }
 
-// Quick answers in the list a permission to run a command the row shows in
-// full, where tmag can answer it. Anything else it asks, or a permission
-// the row cannot show all of, the person answers on the request itself.
-function Quick({ c, s, r }: { c: Computer; s: Session; r: Request }) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  // What could not be read again may be out of date: it is answered on the request.
+// Quick answers in the list what the row shows all of: a permission to run
+// a command it shows in full, or a question with a few short options to
+// pick one of. Anything else is answered on the request itself; a request
+// nothing on the computer can carry an answer to any more is answered on
+// the agent's own screen.
+function Quick({ c, s, r, name }: { c: Computer; s: Session; r: Request; name: string }) {
+  const action = useAction()
   const read = c.requestOf(r.id).value
-  const command = read.error ? undefined : whole(read.value?.input)
-  const permission = r.kind === 'permission' || !r.kind
-  if (!permission || !command || !can(s, 'answer') || !c.can('answer')) {
-    return (
-      <div class="quick">
-        <a class="button" href={hash({ name: 'session', at: c.name, id: s.id, request: r.id })}>
-          {r.kind === 'question' ? 'Answer' : 'Review'}
-        </a>
+  const answerable = can(s, 'answer') && c.can('answer')
+  const decide = (decision: 'allow' | 'deny', extra: { answers?: Record<string, string> } = {}) =>
+    void action
+      .run('answer', () => c.act({ verb: 'answer', target: s.id, request: r.id, decision, ...extra }))
+      .then((ok) => {
+        if (ok) say(answered(r, decision, extra.answers, name))
+      })
+  // What could not be read again may be out of date: it is answered on the request.
+  const input = read.error ? undefined : read.value?.input
+  const command = answerable && permission(r) ? whole(input) : undefined
+  const one = answerable && r.kind === 'question' ? quick(input) : undefined
+  let body: ComponentChildren
+  if (unanswerable(read.error)) {
+    body = (
+      <Button compact href={hash({ name: 'session', at: c.name, id: s.id, view: 'screen' })}>
+        Answer on its screen
+      </Button>
+    )
+  } else if (command) {
+    body = <Decision compact busy={action.busy} decide={decide} />
+  } else if (one) {
+    body = (
+      <div class="options">
+        {one.options?.map((o, i) => (
+          <Button
+            key={o.label}
+            compact
+            class={cls(i === 0 && 'hang')}
+            disabled={action.busy}
+            onClick={() => decide('allow', { answers: { [one.question]: o.label } })}
+          >
+            {o.label}
+          </Button>
+        ))}
       </div>
     )
-  }
-  const decide = async (decision: 'allow' | 'deny') => {
-    setBusy(true)
-    setError('')
-    try {
-      await c.act({ verb: 'answer', target: s.id, request: r.id, decision })
-    } catch (e) {
-      setError(outcome(e, 'answer'))
-      setBusy(false)
-    }
+  } else {
+    body = (
+      <Button compact href={hash({ name: 'session', at: c.name, id: s.id, request: r.id })}>
+        {r.kind === 'question' ? 'Answer' : 'Review'}
+      </Button>
+    )
   }
   return (
-    <div class="quick">
-      {error && (
+    <div class={cls('quick', one && 'picks')}>
+      {action.error && (
         <p class="error" role="alert">
-          {error}
+          {action.error}
         </p>
       )}
-      <button type="button" disabled={busy} onClick={() => decide('deny')}>
-        Deny
-      </button>
-      <button class="primary" type="button" disabled={busy} onClick={() => decide('allow')}>
-        Allow
-      </button>
+      {body}
     </div>
   )
 }

@@ -162,6 +162,32 @@ func TestCodexTitleOverridesAProcessAttachment(t *testing.T) {
 	}
 }
 
+// A pane whose program ended, kept by remain-on-exit, runs no agent: tmux
+// 3.8 gives it no pid, which reads as 0, the root of every process, and
+// 3.2 the ended program's, which another process may take.
+func TestADeadPaneRunsNoAgent(t *testing.T) {
+	f := &fixture{}
+	f.pane("%1", 100, "codex", 101, "", nil)
+	f.procs = append(f.procs, proc.Process{PID: 1, PPID: 0, Comm: "init", Args: "init"})
+	f.panes = append(f.panes,
+		tmux.Pane{Server: sock, ID: "%2", PID: 0, Command: "sh", Dead: true, DeadStatus: "1", Options: map[string]string{}},
+		tmux.Pane{Server: sock, ID: "%3", PID: 100, Command: "sh", Dead: true, DeadStatus: "0", Options: map[string]string{}},
+		tmux.Pane{Server: sock, ID: "%4", PID: 0, Command: "sh", Options: map[string]string{}},
+	)
+	w := f.world()
+	for _, p := range w.Panes[1:] {
+		if c, ok := w.ClientIn(p); ok {
+			t.Errorf("pane %s (pid %d, dead %v) runs %s %d", p.ID, p.PID, p.Dead, c.Agent, c.Process.PID)
+		}
+	}
+	if c, ok := w.ClientIn(w.Panes[0]); !ok || c.Process.PID != 101 {
+		t.Fatalf("the live pane's client: %v %v", c, ok)
+	}
+	if got := len(w.Clients()); got != 1 {
+		t.Fatalf("clients = %d, want the live pane's alone", got)
+	}
+}
+
 func TestClientOfRejectsNestedAndServiceHosts(t *testing.T) {
 	var f fixture
 	f.pane("%1", 100, proc.Claude, 101, "", nil)

@@ -51,14 +51,14 @@ export function tilde(path: string, home?: string): string {
 }
 
 // apart is, of paths that name alike, how each shows apart from the
-// others in what a tile shows of it, two dozen columns: the fewest of its
+// others in what a row shows of it, two dozen columns: the fewest of its
 // last directories that no other path ends in, whole where they fit, else
 // the places where it parts from each other path, each with a few letters
 // before it, and its end; …, where it leaves letters out. The whole path
 // where nothing of it can be left out. That tells apart the few places a
 // computer names alike; many that part in many places cannot all show
-// apart in two lines, and a tile only opens the start sheet, which shows
-// its whole directory before anything starts.
+// apart in a line, and a row only opens the start sheet, which shows its
+// whole directory before anything starts.
 export function apart(paths: string[]): string[] {
   const letters = paths.map((p) => [...p])
   return paths.map((path, i) => {
@@ -93,6 +93,21 @@ export function apart(paths: string[]): string[] {
   })
 }
 
+// aparts is, of places listed with their names and paths, how those that
+// name alike show apart from each other (see apart), by their index in the
+// list; a place whose name no other has shows its path.
+export function aparts(places: readonly { name: string; path: string }[]): Map<number, string> {
+  const named = new Map<string, number[]>()
+  for (const [i, { name }] of places.entries()) named.set(name, [...(named.get(name) ?? []), i])
+  const ends = new Map<number, string>()
+  for (const same of named.values()) {
+    if (same.length < 2) continue
+    const told = apart(same.map((i) => places[i]?.path ?? ''))
+    for (const [n, i] of same.entries()) ends.set(i, told[n] ?? '')
+  }
+  return ends
+}
+
 const divides = (c: string | undefined) => !!c && ['/', '-', '_', '.', ' '].includes(c)
 
 // The wide letters of East Asian scripts, and emoji, which a monospaced
@@ -120,6 +135,19 @@ export function expand(path: string, home?: string): string {
   return `${home.replace(/\/$/, '')}${path.slice(1)}`
 }
 
+// What a line cut short drops before its ellipsis: the punctuation that
+// ends or joins a clause, and what opens one.
+const dangling = /[\s,.;:!?\p{Pd}\p{Ps}\p{Pi}、，。；：！？]+$/u
+
+// shorten is text cut to its first n characters and an ellipsis: on a word
+// where n falls inside one and a word ends before it, and without the
+// punctuation it stopped after, "a term in…", never "a term in,…".
+function shorten(text: string, n: number): string {
+  const head = text.slice(0, n)
+  const start = /[\s,.;:!?、，。；：！？]/u.test(text[n] ?? '') ? -1 : head.search(/\s\S*$/)
+  return `${(start > 0 ? head.slice(0, start) : head).replace(dangling, '')}…`
+}
+
 // snippet is the first words of what an agent wrote in Markdown, as plain
 // text on one line, at most max characters.
 export function snippet(text: string, max = 280): string {
@@ -135,5 +163,5 @@ export function snippet(text: string, max = 280): string {
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim()
-  return words.length > max ? `${words.slice(0, max - 1).trimEnd()}…` : words
+  return words.length > max ? shorten(words, max - 1) : words
 }

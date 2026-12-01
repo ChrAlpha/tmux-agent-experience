@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
@@ -54,16 +56,24 @@ type StartOptions struct {
 	Name     string // the window's name; "" for the one tmux gives it
 	Text     string // the first prompt; "" for none
 	Ask      Ask
+	// Resume opens the agent's own picker of the sessions it ran in Dir
+	// instead, for the person to pick one; it takes no Text or Worktree.
+	Resume bool
+	// Shown bounds the wait for the agent to show its session; 0 leaves it
+	// to ctx, which bounds the whole start.
+	Shown time.Duration
 }
 
 // Started is what a start opened: the agent's pane, the session it shows,
 // and the delivery of its first prompt, if one went through tmag's verbs
-// (Codex takes its first prompt with its command).
+// (Codex takes its first prompt with its command). A resume opened the
+// agent's picker, which shows no session yet.
 type Started struct {
 	Pane     eventlog.PaneRef `json:"pane"`
 	Session  Session          `json:"session"`
 	Dir      string           `json:"dir"`
 	Seq      int64            `json:"seq"`
+	Resume   bool             `json:"-"`
 	Delivery *Delivery        `json:"-"`
 }
 
@@ -74,11 +84,24 @@ const codexFirst = "tmag started you in this tmux window. Reply ready, and wait 
 
 // Start opens a window for the agent o names in o.Dir, waits until its pane
 // shows its session, logs the Start event, and gives it o.Text as send
-// would. A pane that shows no session before ctx ends is a NotShownError:
-// the window stays, for the person to see what holds it.
+// would. A program the window would not find is a MissingError, before any
+// window opens. A pane that shows no session before ctx ends, or o.Shown
+// passes, is a NotShownError: the window stays, for the person to see what
+// holds it. A window that closes before then is ErrClosed, and a DeadError
+// too when tmux keeps its pane, dead.
+//
+// A resume opens the agent's picker of its sessions in the window instead,
+// and ends there: the session the person picks shows once they pick it, as
+// one started in a pane does, and no Start event is logged for it. Its Seq
+// is the log's head before the window opened. Only the person works a
+// picker, so an agent's resume is refused.
 func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, error) {
 	text := strings.TrimRight(tmux.SanitizePrompt(o.Text), "\n")
 	switch first, _, _ := strings.Cut(strings.TrimLeft(text, " \t\n"), "\n"); {
+	case o.Resume && o.Text != "":
+		return Started{}, fmt.Errorf("%w: a resume picker takes no prompt: the person prompts the session they pick there", errUsage)
+	case o.Resume && o.Worktree != "":
+		return Started{}, fmt.Errorf("%w: a resume picker opens in the directory the sessions ran in, which a worktree to add is not", errUsage)
 	case o.Text != "" && strings.TrimSpace(text) == "":
 		return Started{}, fmt.Errorf("%w: the prompt is empty", errUsage)
 	case strings.HasPrefix(strings.ToLower(first), Marker):
@@ -90,21 +113,38 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 	if err != nil {
 		return Started{}, err
 	}
+	if o.Resume && caller.By != nil {
+		return Started{}, &RefusedError{RefuseAgent, "only the person picks a session in an agent's resume picker"}
+	}
 	here, ok := w.Enclosing(os.Getpid())
-	if !ok {
+	switch {
+	case !ok && len(w.Unlisted) > 0 && w.Proc.UnderTmux(os.Getpid()):
+		// A server tmag may run in did not list its panes: which pane tmag
+		// runs in is unknown, not none.
+		return Started{}, fmt.Errorf("the pane tmag runs in: %w", ErrUnlisted)
+	case !ok:
 		return Started{}, ErrNoWindow
 	}
 	srv := tmux.Server{Socket: here.Server}
-	agent, command, err := startCommand(ctx, srv, o)
-	if err != nil {
-		return Started{}, err
-	}
 	dir := o.Dir
 	if dir == "" {
 		dir = here.Path
 	}
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() || !filepath.IsAbs(dir) {
 		return Started{}, fmt.Errorf("%w: %q is no absolute path of a directory", errUsage, dir)
+	}
+	// The window's shell looks its program up from the directory it opens
+	// in: dir, or a worktree tmag may yet add.
+	opens := dir
+	if o.Worktree != "" {
+		opens = ""
+	}
+	agent, command, err := startCommand(ctx, srv, o, opens)
+	if err == nil && o.Resume {
+		command, err = resumeCommand(agent, command)
+	}
+	if err != nil {
+		return Started{}, err
 	}
 	// A prompt is checked as far as it can be before the window opens: one
 	// refused afterwards would leave an agent that has nothing to do.
@@ -116,7 +156,7 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 			return Started{}, err
 		}
 	}
-	if agent == proc.Codex {
+	if agent == proc.Codex && !o.Resume {
 		command += " -- " + tmux.Quote(codexFirst)
 	}
 	taken := fmt.Errorf("%w: a window of tmux session %s is named %s already, and a name names one window", errUsage, here.Session, o.Name)
@@ -129,6 +169,14 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 	}
 	if o.Worktree != "" {
 		if dir, err = worktree(ctx, srv, dir, o.Worktree); err != nil {
+			return Started{}, err
+		}
+	}
+	// Every event of the session a picker resumes comes after the head
+	// read before its window opens.
+	var head int64
+	if o.Resume {
+		if head, err = log.Head(ctx); err != nil {
 			return Started{}, err
 		}
 	}
@@ -145,11 +193,26 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 		return Started{}, fmt.Errorf("opening a window for %s: %w", agent, err)
 	}
 	pane := eventlog.PaneRef{Server: here.Server, ID: id}
+	if o.Resume {
+		return Started{Pane: pane, Dir: dir, Seq: head, Resume: true}, nil
+	}
 	st := Started{Pane: pane, Dir: dir}
 	store := session.Store{Dir: log.Dir}
-	if st.Session, err = WaitShown(ctx, store, pane); err != nil {
-		if ctx.Err() != nil {
-			err = &NotShownError{Pane: pane, Err: ctx.Err()}
+	shown := ctx
+	if o.Shown > 0 {
+		var cancel context.CancelFunc
+		shown, cancel = context.WithTimeout(ctx, o.Shown)
+		defer cancel()
+	}
+	if st.Session, err = WaitShown(shown, store, pane); err != nil {
+		var dead *DeadError
+		switch {
+		case errors.As(err, &dead):
+			err = fmt.Errorf("%s started in %s, and %w: %w", agent, id, ErrClosed, dead)
+		case errors.Is(err, ErrNotFound):
+			err = fmt.Errorf("%s started in %s, and %w", agent, id, ErrClosed)
+		case shown.Err() != nil:
+			err = &NotShownError{Pane: pane, Err: shown.Err()}
 		}
 		return st, err
 	}
@@ -214,6 +277,38 @@ func (e *NotShownError) Error() string {
 
 func (e *NotShownError) Unwrap() error { return e.Err }
 
+// ErrClosed reports a started agent whose window closed before its pane
+// showed a session: the agent exited at once, as one that cannot start
+// there does, or the person closed it. A pane whose program ended reads so
+// too, although tmux keeps it while remain-on-exit is on: nothing runs
+// there any more.
+var ErrClosed = errors.New("its window closed before it showed a session")
+
+// MissingError refuses a start whose program the window it opens would not
+// find (see onPath): the agent would never run, and its window would close
+// at once. Found are the agents this computer has, to start instead.
+type MissingError struct {
+	Agent    string
+	Template string // the template whose command names Program, if one does
+	Program  string
+	Found    []string
+}
+
+func (e *MissingError) Error() string {
+	why := "is not on the PATH tmag runs with, the one the window it opens gets"
+	if filepath.IsAbs(e.Program) {
+		why = "names no program this computer can run"
+	}
+	if e.Template == "" {
+		return fmt.Sprintf("%v: %s %s", errUsage, e.Program, why)
+	}
+	return fmt.Sprintf("%v: %s%s runs %s, which %s", errUsage, TemplateOption, e.Template, e.Program, why)
+}
+
+// Unwrap makes it a usage error: the start opened nothing, and opens
+// nothing until the program is there.
+func (e *MissingError) Unwrap() error { return errUsage }
+
 // errUsage marks a start whose options are wrong.
 var errUsage = errors.New("usage")
 
@@ -222,12 +317,16 @@ func IsUsage(err error) bool { return errors.Is(err, errUsage) }
 
 // startCommand is the agent o names and the command its window runs: the
 // agent's own name, or the template's command, whose first word must run
-// an agent's program: one tmag knows, or a declared agent's. A declared
-// agent starts only from a template: what a start runs is the person's.
-func startCommand(ctx context.Context, srv tmux.Server, o StartOptions) (agent, command string, err error) {
+// an agent's program, one tmag knows or a declared agent's, and name a
+// program the window, opened in dir, finds (see onPath). A declared agent
+// starts only from a template: what a start runs is the person's.
+func startCommand(ctx context.Context, srv tmux.Server, o StartOptions, dir string) (agent, command string, err error) {
 	if o.Template == "" {
 		if !proc.IsAgent(o.Agent) {
 			return "", "", fmt.Errorf("%w: start one of %s, or a template", errUsage, strings.Join(proc.Agents, ", "))
+		}
+		if !onPath(o.Agent, dir) {
+			return "", "", missing(o.Agent, "", o.Agent)
 		}
 		return o.Agent, o.Agent, nil
 	}
@@ -247,7 +346,83 @@ func startCommand(ctx context.Context, srv tmux.Server, o StartOptions) (agent, 
 	if !proc.IsKind(agent) {
 		return "", "", fmt.Errorf("%w: %s%s runs %s, which is no agent's program", errUsage, TemplateOption, o.Template, fields[0])
 	}
+	if !onPath(fields[0], dir) {
+		return "", "", missing(agent, o.Template, fields[0])
+	}
 	return agent, command, nil
+}
+
+// resumes are what each agent's command takes to open its own picker of
+// the sessions it ran in its directory, where the session the person picks
+// goes on: tmag was seen to open each, and to show the session picked
+// there, in Claude Code 2.1.332, Codex 0.172, Pi 1.7.0 and oh-my-pi
+// 18.18.6. Codex's is a subcommand, after which it still takes the options
+// a template gives before it, as -c and --no-daemon were seen to.
+var resumes = map[string]string{proc.Claude: "--resume", proc.Codex: "resume", proc.Pi: "--resume", proc.OMP: "--resume"}
+
+// resumeCommand is command, the agent's own or a template's, made to open
+// the agent's resume picker.
+func resumeCommand(agent, command string) (string, error) {
+	arg, ok := resumes[agent]
+	if !ok {
+		return "", fmt.Errorf("%w: tmag opens no resume picker of %s", errUsage, agent)
+	}
+	return command + " " + arg, nil
+}
+
+// missing is the refusal of a start whose program, the agent's or the
+// template's, the window would not find.
+func missing(agent, template, program string) *MissingError {
+	e := &MissingError{Agent: agent, Template: template, Program: program}
+	for _, a := range installedAgents() {
+		e.Found = append(e.Found, a.Name)
+	}
+	return e
+}
+
+// plainWord is a program's word a shell runs as written: none of its
+// characters is one a shell expands, unquotes or splits at.
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9._+,:@%/-]+$`)
+
+// onPath reports whether the window tmag opens in dir finds the program a
+// command's first word names. tmux gives a window the PATH of the client
+// that asks for it, which is tmag, and the window's shell looks a name up
+// in each of its entries: an absolute one as it is, a relative or empty
+// one, which it takes for ".", from the window's directory, whatever
+// directory tmag runs in. The file system answers for each, and for an
+// absolute path, with the path as the shell hands it over: a ".." after a
+// symbolic link leads where the link does. With no dir, for a window whose
+// directory is not known, a relative entry may hold the program, and
+// counts as holding it. Any other word, a path from the window's directory
+// or one a shell expands, is the window's shell's to resolve, and counts as
+// found.
+func onPath(word, dir string) bool {
+	switch {
+	case !plainWord.MatchString(word), strings.Contains(word, "/") && !filepath.IsAbs(word):
+		return true
+	case filepath.IsAbs(word):
+		return program(word)
+	}
+	for _, entry := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(entry) {
+			if dir == "" {
+				return true
+			}
+			entry = dir + "/" + entry
+		}
+		if program(entry + "/" + word) {
+			return true
+		}
+	}
+	return false
+}
+
+// program reports whether path names a program this user may run: what
+// the system's lookup accepts for it, a file, through any symbolic links,
+// that the kernel lets the user execute.
+func program(path string) bool {
+	_, err := exec.LookPath(path)
+	return err == nil
 }
 
 // worktree is the directory of branch's worktree of the repository dir is

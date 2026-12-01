@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,7 @@ func TestChangesShowWhatAnAgentsDirectoryChanged(t *testing.T) {
 	}
 	run(repo, "add", ".")
 	run(repo, "commit", "-q", "-m", "init")
+	run(repo, "branch", "start")
 	if err := os.WriteFile(filepath.Join(repo, "parse.go"), []byte("package parse\n\nfunc Parse() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -53,10 +55,59 @@ func TestChangesShowWhatAnAgentsDirectoryChanged(t *testing.T) {
 		t.Fatalf("a file outside the repository: %d %s", r.code, r.out)
 	}
 
+	// The agent commits: against HEAD nothing of it is left, and since the
+	// branch it left, all of it, with the commit.
+	run(repo, "commit", "-q", "-am", "parse: add Parse")
+	if r := h.tmag("", "changes", sidA[:8]); r.code != 0 || r.out != resolved(t, repo)+"\n?? notes.md (+1 -0)\n" {
+		t.Fatalf("changes after a commit: %d %q", r.code, r.out)
+	}
+	r := h.tmag("", "changes", sidA[:8], "--base", "start")
+	if lines := strings.Split(r.out, "\n"); r.code != 0 || len(lines) != 6 || !strings.HasPrefix(lines[1], "since start at ") || !strings.HasSuffix(lines[1], ", 1 commit:") ||
+		!strings.HasSuffix(lines[2], " parse: add Parse") || lines[3] != "M    parse.go (+2 -0)" || lines[4] != "A ?? notes.md (+1 -0)" {
+		t.Fatalf("changes since a base: %d %q", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--base", "start", "--json"); r.code != 0 || !strings.Contains(r.out, `"ref":"start"`) || !strings.Contains(r.out, `"subject":"parse: add Parse"`) ||
+		!strings.Contains(r.out, `{"path":"parse.go","status":"  ","since":"M","added":2,"removed":0}`) {
+		t.Fatalf("changes --base --json: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--base="); r.code != 2 || !strings.Contains(r.out, "--base names a branch") {
+		t.Fatalf("changes with an empty base: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--base", "start", "--file", "parse.go"); r.code != 0 || !strings.Contains(r.out, "+func Parse() {}") {
+		t.Fatalf("a committed file's patch: %d %s", r.code, r.out)
+	}
+	// A patch names the commit it compared with, the one the list names.
+	var list struct {
+		Changes struct{ Base struct{ Commit string } }
+	}
+	var patch struct {
+		Patch string
+		Base  struct{ Ref, Commit string }
+	}
+	r = h.tmag("", "changes", sidA[:8], "--base", "start", "--json")
+	if err := json.Unmarshal([]byte(r.out), &list); err != nil || list.Changes.Base.Commit == "" {
+		t.Fatalf("changes --base --json: %v %s", err, r.out)
+	}
+	r = h.tmag("", "changes", sidA[:8], "--base", "start", "--file", "parse.go", "--json")
+	if err := json.Unmarshal([]byte(r.out), &patch); err != nil || patch.Base.Ref != "start" || patch.Base.Commit != list.Changes.Base.Commit ||
+		!strings.Contains(patch.Patch, "+func Parse() {}") {
+		t.Fatalf("a patch's base: %v %s", err, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--file", "notes.md", "--json"); r.code != 0 || strings.Contains(r.out, `"base"`) {
+		t.Fatalf("a patch against HEAD names a base: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", sidA[:8], "--base", "nowhere"); r.code != 1 || !strings.Contains(r.out, "next: name a branch, tag or commit") {
+		t.Fatalf("changes since no base: %d %s", r.code, r.out)
+	}
+
 	b := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidB, "FAKE_HOOKS": "1"}, filepath.Join(bin, "claude"))
 	h.waitPane(b, "idle", "process")
 	if r := h.tmag("", "changes", sidB[:8]); r.code != 1 || !strings.Contains(r.out, "next: its directory is in no git repository") {
 		t.Fatalf("changes outside a repository: %d %s", r.code, r.out)
+	}
+	// A client tells it from a failure to read: there is nothing to read again.
+	if r := h.tmag("", "changes", sidB[:8], "--json"); r.code != 1 || !strings.Contains(r.out, `"code":"no_repository"`) {
+		t.Fatalf("changes outside a repository, as JSON: %d %s", r.code, r.out)
 	}
 }
 

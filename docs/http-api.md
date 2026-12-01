@@ -20,17 +20,25 @@ checks are browser/deployment restrictions, not proof of the owner.
 
 Every data request carries `Authorization: Bearer <token>`. All credentials
 represent the owner, with the same authority and all the common operation gates.
-Local `tmag auth` management issues invitations or revokes credentials;
-proven agent tools are refused credential mutations and retain agent authority.
+Local `tmag auth` management issues invitations or revokes credentials, and so
+does a credential through `/v2/credentials`; proven agent tools are refused
+credential mutations and retain agent authority.
 Bearer tokens and pairing codes are secrets; clients protect them in transit
 and storage. Tokens are delivered only at issuance and are never put in URLs.
 
 - Missing, expired or revoked credential: 401 with a Bearer challenge.
 - Disallowed host or origin: 403 `forbidden`, whose message says which.
+- A credential to revoke that the store does not hold: 404 `not_found`.
 - Unreadable authorization store: 503, distinct from invalid credentials.
 - Body errors: 400; a non-JSON content type: 415.
 - Control refusal: 409, with the original `tmag/v2` refusal code.
-- Local command usage: 400; timeout: 504; other command error: 422.
+- Local command usage: 400; timeout: 504; other command error: 422, whose
+  code says what a client can tell apart: `records_unavailable`,
+  `not_found`, `no_reply`, `no_patch`, `no_base`, `no_repository` (a
+  directory in no git repository), `ambiguous`, `ended`, or `error`. A
+  target that names a pane is `not_found` only once its tmux server listed
+  its panes without it: one of a server that did not list them, as one too
+  slow to answer does, is an `error`, after which nothing was done.
 - A local runner returning no valid JSON: 502.
 
 HTTP-layer errors have `{schema:"tmag/http/v2",error:{code,message}}`.
@@ -40,21 +48,27 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 
 | Method/path | Input | Result |
 | --- | --- | --- |
-| GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, supported operation names |
+| GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, supported operation names, and `notify`: true when serve's tmux server tells the person of alerts away from the terminal, its `@tmag-notify` set and its `@tmag-alert` naming an alert, false when it does not, and absent when serve could not read those options; never the command, which may hold a secret |
 | GET /v2/list | none | `list --json` |
 | GET /v2/inspect | target | `inspect --json` |
 | GET /v2/request | target, request | `request --json` |
-| GET /v2/changes | target, optional file | `changes --json`: what the agent's directory changed against HEAD, or one file's patch |
-| GET /v2/dirs | optional dir | `dirs --json`: without dir, the home directory, the directories sessions ran in lately with their repositories, and the start templates; with an absolute dir in its shortest form, its subdirectories and its repository |
-| GET /v2/read | target and one of last=1, lines=1..2000 or turns=1..20 | `read --json`; with lines, `ansi` and `cursor` show the screen and `screen` names it for keys |
+| GET /v2/changes | target, optional file and base | `changes --json`: what the agent's directory changed against HEAD, or, with base (a branch, tag or commit), since its history left base's: each file with its status against HEAD and in `since` how it differs from the base, and the commits made since; or one file's patch, which with base names in `base` the ref and the commit it compared with, as the list does |
+| GET /v2/dirs | optional dir | `dirs --json`: without dir, the home directory, the directories sessions ran in lately with their repositories, the agents this computer has (`agents`, each a `name`, and in `resume` whether a start opens the agent's picker of the sessions to resume, those whose program is on the PATH serve runs with, which the windows it opens get, in the order claude, codex, pi, omp, every one while that PATH has a relative entry, which a window looks up from the directory it opens in), and the start templates (`templates`, each a `name`, the `agent` its command runs, `missing: true` when the program its command names is not there, and in `resume` whether a start of it with resume opens that agent's picker, which needs the template's program, not the agent's on the PATH); with an absolute dir in its shortest form, its subdirectories and its repository |
+| GET /v2/read | target and one of last=1, lines=1..2000 or turns=1..20 | `read --json`; with lines, `ansi`, `cursor` (`x,y`, a cell of the pane counted from 0,0 at its top left), `width` and `height` (the pane's size in cells) show the screen, and `screen` names it for keys. A line the pane wrapped comes as one, longer than `width`: a client draws the pane by wrapping it at `width`. `title`, when the agent's pane title names its work, is that title as `inspect` gives it, read in the same shot and no part of `screen`. With turns, each turn has its `id`, its `prompts` and its `reply`, each text within 16 KiB, and `cut: true` when tmag cut the reply to that bound; last=1 gives an idle session's last reply whole, as `text`, with its turn's id as `turn` |
 | GET /v2/watch | optional since cursor, otherwise Last-Event-ID | event stream |
 | POST /v2/act | JSON action | send, interrupt, answer, start or keys result |
-| POST /v2/pair | JSON `{code}`; no bearer needed | `{schema,credential:{id,label,created,expires?,token}}` |
+| POST /v2/pair | JSON `{code}`; no bearer needed | `{schema,credential:{id,label,created,expires?,paired_by?,token}}` |
+| GET /v2/credentials | none | `{schema,instance,credentials:[{id,label,created,expires?,paired_by?}]}`, as `auth list --json` lists them |
+| POST /v2/credentials/pair | JSON `{label}` | `{schema,pairing:{code,expires}}`: an invitation, as `auth pair LABEL` makes, on behalf of the request's credential |
+| POST /v2/credentials/revoke | JSON `{credential}` | `{schema,revoked,paired}`: the credential revoked, the request's own included, and the ids of those revoked with it, an array, empty when none |
 
 A successful action returns its `tmag/v2` CLI document, whose `schema` names the
-contract and whose `seq` is the sequence number at which tmag logged the action.
-A delivery carries `session`, `pane` and the channel in `via`, and a start
-carries `session`, `pane` and the directory in `dir`. Lists and watch snapshots
+contract and whose `seq` is the sequence number at which tmag logged the action,
+or, for a resume, which logs nothing, the last one logged before its window
+opened.
+A delivery carries `session`, `pane` and the channel in `via`, a start
+carries `session`, `pane` and the directory in `dir`, and a resume carries
+`resume: true`, `pane` and `dir`, and no session. Lists and watch snapshots
 also carry `schema` and `seq`, so clients use the verb's fields to recognize its
 receipt.
 Actions contain `verb` and `target`. A send carries `text`; an answer carries
@@ -68,9 +82,28 @@ A start carries no target but `agent` (claude, codex, pi or omp) or
 `template` (a name the person set as `@tmag-start-NAME`), an absolute `dir`,
 and optionally `worktree` (a branch) and `text`: it opens the agent's window
 beside serve's, waits until it shows its session, and delivers `text` as a
-send does. One whose agent shows no session in time fails with `pane`, the
-pane its window keeps, beside the error: a read with lines and keys reach
-it there.
+send does. A start whose program the window would not find, looking a
+relative entry of the PATH up from `dir` as its shell does, is refused as
+usage before any window opens: an agent `dirs` does not list, a template it
+marks `missing`, or one only such an entry would hold that `dir` lacks; in
+a `worktree`, whose directory tmag may yet add, such an entry counts as
+holding it. A start waits at most twenty seconds for its agent to show its
+session, where `tmag start` waits two minutes by default;
+one that shows none by then fails as a timeout (504) with `pane`, the pane
+its window keeps, beside the error: a read with lines and keys reach it
+there, where a trust dialog or a login holds the agent. Once the session
+shows, `text` has the rest of the operation's bound. One whose window closes
+before its session shows, as an agent that exits at once closes it, fails
+saying so, and so does one whose pane tmux keeps, dead, while
+`remain-on-exit` is on, as soon as it is dead, with the exit status tmux
+gives.
+A start with `resume: true` and no `text` or `worktree` opens the agent's
+own picker of the sessions it ran in `dir` instead (`claude --resume`,
+`codex resume`, `pi --resume`, `omp --resume`, after a template's options),
+and returns once the window opens, as a resume's receipt. The person picks
+a session there, through a read with lines and keys, and the session shows
+as one started in a pane does, from its first hook: Claude Code, Pi and
+oh-my-pi once picked, Codex from the first prompt after.
 Keys carry `target`, `screen` (as a read with lines gave it), and
 `keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, Space, BSpace, C-c,
 y, n, 0-9) after an optional `text`: they are typed only once a shot of the
@@ -84,9 +117,19 @@ cannot retain revoked or expired authority. Targets after the CLI's `--` remain 
 
 A local `tmag auth pair LABEL` invitation expires after ten minutes and can be
 redeemed once. Its optional `--ttl` controls the issued credential's lifetime.
-Invalid, consumed or expired invitations return 403 `pairing`. Issuance returns
+There is one invitation at a time: a new one replaces it. One that
+`/v2/credentials/pair` makes pairs the device that redeems it by the request's
+credential, as `paired_by` names it; its credential lives as long as that
+one, until revoked. An older tmag refuses an authorization store that records
+who paired whom, rather than drop that record.
+Revoking a credential revokes those it paired, and those they paired, and its
+open invitation, so a device whose token was taken keeps none of what that
+token paired. Invalid, consumed or expired invitations, and those whose
+credential is no longer admitted, return 403 `pairing`. Issuance returns
 the secret exactly once; listing returns only metadata. CLI issuance/listing
-use the `tmag/v2` CLI envelope; the HTTP pairing envelope is HTTP v2.
+use the `tmag/v2` CLI envelope; the HTTP credential envelopes are HTTP v2.
+The store checks, under its lock, that a credential that pairs or revokes is
+still admitted.
 
 ## Streaming and cancellation
 
@@ -109,8 +152,9 @@ checks the persisted authorization store: revocation, expiry or a failed check
 ends the subscription, including when another process revoked the credential.
 A store check is bounded to five seconds. Subsequent requests authenticate again.
 
-An admitted control operation runs to completion, bounded to two minutes, even
-if its requester disconnects or its credential is subsequently revoked. Reads
+An admitted control operation runs to completion, bounded to two minutes, of
+which a start waits twenty seconds at most for its session, even if its
+requester disconnects or its credential is subsequently revoked. Reads
 cancel with the request. Server shutdown waits for admitted operations. A lost
 response is an unknown outcome; clients reconcile state instead of automatically
 retrying a control action. Subscriptions and content are never persisted by serve.

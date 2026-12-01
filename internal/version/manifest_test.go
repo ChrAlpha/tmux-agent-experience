@@ -125,8 +125,9 @@ func TestPluginHooksUseHookCommand(t *testing.T) {
 					want, timeout := binpath.HookCommand(agent), 10
 					switch {
 					case agent == "claude" && event == "PermissionRequest":
-						// It waits for an answer as long as Claude lets it.
-						want, timeout = binpath.AnswerHookCommand(agent), 600
+						// It waits for an answer as long as its dialog is up,
+						// up to an hour.
+						want, timeout = binpath.AnswerHookCommand(agent), 3600
 					case agent == "codex" && (event == "SessionEnd" || event == "Interrupt"):
 						// Codex 0.166 caps these at 3 s and warns about more.
 						timeout = 3

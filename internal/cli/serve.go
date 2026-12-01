@@ -47,16 +47,31 @@ func parseServe(args []string) (serveFlags, error) {
 	return f, err
 }
 func (a *app) serveConfig(f serveFlags) serve.Config {
-	cfg := serve.Config{Auth: auth.Store{Dir: auth.DefaultDir()}, Hosts: f.hosts, Origins: f.origins, Version: version.Version, Log: log.New(a.stderr, "", log.Ltime)}
+	// serve runs for the tmux server --server names, as prefix + M-r names
+	// its own, or else for the caller's (see tmux.DefaultServer).
+	srv := tmux.DefaultServer()
+	if f.server != "" {
+		srv = tmux.ServerByName(f.server)
+	}
+	cfg := serve.Config{Auth: auth.Store{Dir: auth.DefaultDir()}, Hosts: f.hosts, Origins: f.origins, Version: version.Version, Log: log.New(a.stderr, "", log.Ltime),
+		TmuxOptions: srv.Options}
 	cfg.Run = func(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
 		if in == nil {
 			in = strings.NewReader("")
 		}
-		local := &app{ctx: ctx, stdin: in, stdout: out, stderr: stderr, log: a.log}
+		local := &app{ctx: ctx, stdin: in, stdout: out, stderr: stderr, log: a.log, startShown: serveShown}
 		return local.run(args)
 	}
 	return cfg
 }
+
+// serveShown is how long a start through serve waits for its agent to show
+// its session, where a person at a terminal waits two minutes: a client
+// waits on the request, and an agent held by a trust dialog or a login is
+// better shown on its pane, where the person answers it, than waited for.
+// Once the session shows, its first prompt has the rest of the request's
+// bound.
+const serveShown = 20 * time.Second
 
 func (a *app) cmdServe(args []string) int {
 	f, err := parseServe(args)

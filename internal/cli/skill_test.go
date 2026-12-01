@@ -118,10 +118,23 @@ func TestEveryRefusalSaysWhatNext(t *testing.T) {
 			}
 		}
 	}
-	for _, err := range []error{query.ErrEnded, query.ErrNoReply, query.ErrNotFound, query.ErrAmbiguous} {
+	for _, err := range []error{query.ErrEnded, query.ErrNoReply, query.ErrNotFound, query.ErrAmbiguous, query.ErrUnlisted} {
 		if next("send", "abcd", err) == "" {
 			t.Errorf("%v says nothing about what to do next", err)
 		}
+	}
+	for _, err := range []error{
+		fmt.Errorf("claude started in %%7, and %w", query.ErrClosed),
+		fmt.Errorf("claude started in %%7, and %w: %w", query.ErrClosed, &query.DeadError{Status: "3"}),
+		&query.MissingError{Agent: "omp", Program: "omp"},
+		&query.MissingError{Agent: "claude", Template: "opt", Program: "/opt/ai/claude", Found: []string{"codex"}},
+	} {
+		if next("start", "claude", err) == "" {
+			t.Errorf("a start that met %v says nothing about what to do next", err)
+		}
+	}
+	if err := fmt.Errorf("pane %%7 is dead: %w", &query.DeadError{}); next("wait", "%7", err) == "" {
+		t.Errorf("a wait that met %v says nothing about what to do next", err)
 	}
 }
 
@@ -148,6 +161,9 @@ func TestNextKnowsWhetherAPromptWasDelivered(t *testing.T) {
 		{"send", &query.RefusedError{Reason: query.RefuseBusy}, "try once more in a few seconds"},
 		{"send", &query.RefusedError{Reason: query.RefuseUnbound}, "nothing tmag can prove reaches it"},
 		{"send", &query.RefusedError{Reason: query.RefuseUnsupported}, "only the person can do this"},
+		{"start", &query.RefusedError{Reason: query.RefuseAgent}, "only the person picks in an agent's resume picker: start a new session without --resume"},
+		{"keys", fmt.Errorf("pane %%3: %w", query.ErrUnlisted), "nothing was done: run the same tmag keys again"},
+		{"start", fmt.Errorf("the pane tmag runs in: %w", query.ErrUnlisted), "nothing was done: run the same tmag start again"},
 	} {
 		got := next(c.cmd, "%3", c.err)
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
@@ -170,6 +186,64 @@ func TestNextFollowsTheError(t *testing.T) {
 	}
 	if strings.Contains(stdout.String(), "tmag wait") {
 		t.Errorf("the JSON document carries the advice: %s", stdout.String())
+	}
+}
+
+// A start of an agent this computer does not have is a usage error, and
+// what to do next names the agents it has, and leaves the PATH and the
+// template to the person: no caller is told to install anything.
+func TestAMissingAgentNamesThoseThisComputerHas(t *testing.T) {
+	for _, c := range []struct {
+		err  *query.MissingError
+		next string
+	}{
+		{&query.MissingError{Agent: "omp", Program: "omp", Found: []string{"claude", "pi"}},
+			"tmag dirs lists the agents this computer has: claude, pi; only the person can put omp on that PATH"},
+		{&query.MissingError{Agent: "omp", Program: "omp"}, "tmag dirs lists no agent on this computer; only the person can put omp on that PATH"},
+		{&query.MissingError{Agent: "claude", Template: "opt", Program: "/opt/ai/claude", Found: []string{"codex"}},
+			"tmag dirs lists the agents this computer has: codex; only the person can put claude at /opt/ai/claude, or set @tmag-start-opt to a command this computer has"},
+		{&query.MissingError{Agent: "claude", Template: "fast", Program: "claude"},
+			"tmag dirs lists no agent on this computer; only the person can put claude on that PATH, or set @tmag-start-fast to a command this computer has"},
+	} {
+		var stdout, stderr strings.Builder
+		a := &app{stdout: &stdout, stderr: &stderr, json: true}
+		if code := a.usageError("start", c.err); code != ExitUsage {
+			t.Fatalf("exit %d, want %d", code, ExitUsage)
+		}
+		if want := "tmag start: " + c.err.Error() + "\n" + nextPrefix + c.next + "\n"; stderr.String() != want {
+			t.Errorf("stderr is %q, want %q", stderr.String(), want)
+		}
+		if !strings.Contains(stdout.String(), `"code":"usage"`) || strings.Contains(stdout.String(), "only the person") {
+			t.Errorf("the JSON document is %s", stdout.String())
+		}
+	}
+}
+
+// A start whose window closed before it showed a session says what it left:
+// a pane tmux keeps, dead, with what the agent printed, for the person to
+// see, and the status tmux gives; or nothing, its window gone, which only the
+// person can change. A wait on a dead pane ends the same way.
+func TestAClosedWindowSaysWhatItLeft(t *testing.T) {
+	for _, c := range []struct {
+		cmd, target string
+		err         error
+		want        string
+	}{
+		{"start", "claude", fmt.Errorf("claude started in %%8, and %w: %w", query.ErrClosed, &query.DeadError{Status: "3"}),
+			"tmag start: claude started in %8, and its window closed before it showed a session: its program exited with status 3\n" +
+				"next: tmux keeps its pane, dead, with what it printed, for the person to see in that window\n"},
+		{"start", "claude", fmt.Errorf("claude started in %%8, and %w", query.ErrClosed),
+			"tmag start: claude started in %8, and its window closed before it showed a session\n" +
+				"next: what it printed went with its window: only the person can turn on tmux's remain-on-exit, which keeps such a pane, dead, with what it printed\n"},
+		{"wait", "rev-1", fmt.Errorf("pane %%8 is dead: %w", &query.DeadError{}),
+			"tmag wait: pane %8 is dead: its program has ended\n" +
+				"next: tmux keeps its pane, dead, with what it printed, for the person to see in that window\n"},
+	} {
+		var stdout, stderr strings.Builder
+		a := &app{stdout: &stdout, stderr: &stderr, json: true}
+		if code := a.failOn(c.cmd, c.target, c.err); code != ExitError || stderr.String() != c.want || !strings.Contains(stdout.String(), `"code":"error"`) {
+			t.Errorf("%s: exit %d, stderr %q, want %q; %s", c.cmd, code, stderr.String(), c.want, stdout.String())
+		}
 	}
 }
 

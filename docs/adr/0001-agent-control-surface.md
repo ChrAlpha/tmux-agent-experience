@@ -12,9 +12,12 @@
   failure reasons reach the view; Pi interrupts through its proven inbox, and
   a Codex send into an active turn steers with `expectedTurnId`; amended
   2026-11-17: the person types into a pane with `keys`, on the screen they
-  read; extended by [ADR 0005](0005-agents-report-themselves.md): declared
-  agents take verbs through their inbox, and their tools and the programs
-  `@tmag-agents` names are callers of their own
+  read; amended 2026-11-30: an answer hook waits up to an hour and leaves
+  once Claude Code's status file shows its dialog closed, which closes its
+  request, or its agent gone, and reads close the dialogs that file shows
+  closed beside no hook; extended by [ADR 0005](0005-agents-report-themselves.md):
+  declared agents take verbs through their inbox, and their tools and the
+  programs `@tmag-agents` names are callers of their own
 - Date: 2026-11-03
 - Evidence: [Claude Code control channels](../research/claude-control-channels.md)
   (2.1.317), [Codex control channels](../research/codex-control-channels.md)
@@ -94,16 +97,20 @@ keeps talking to agents through the verbs.
 
 - **On the screen they read.** `read --lines N --json` gives the text, the
   same lines with tmux's escapes for their colours (`ansi`), the cursor
-  (`cursor`, as `x,y`), so a client can show which option a menu selects,
-  and `screen`, all from one shot of the pane's last N lines: N and the SHA-256 of
-  those lines with their colours and attributes, and of where the cursor
-  is, so a menu whose selection moved reads as another screen. `keys` loads
-  its text into a buffer, takes the pane's lock, takes the same shot again
-  and, only if it matches, pastes and presses its keys in one tmux command;
-  otherwise it is refused `changed`. tmux has no compare-and-type: what the
-  agent draws, or what is typed into the pane by other means, between that
-  check and the typing still comes first. The check narrows that to the
-  time between two tmux commands; it does not close it.
+  (`cursor`, as `x,y` in the pane's cells), so a client can show which
+  option a menu selects, the pane's size (`width` and `height`), and
+  `screen`, all from one shot of the pane's last N lines. tmux gives a line
+  the pane wrapped as one, longer than `width`, so a client draws the pane
+  by wrapping the lines at `width`. `screen` is N and the SHA-256 of those
+  lines with their colours and attributes, of where the cursor is and of
+  the pane's size, so a menu whose selection moved, or a pane resized, reads
+  as another screen. `keys` loads its text into a buffer, takes the pane's
+  lock, takes the same shot again and, only if it matches, pastes and
+  presses its keys in one tmux command; otherwise it is refused `changed`.
+  tmux has no compare-and-type: what the agent draws, or what is typed into
+  the pane by other means, between that check and the typing still comes
+  first. The check narrows that to the time between two tmux commands; it
+  does not close it.
 - **A small vocabulary.** Text is a bracketed paste, its control characters
   removed, without Enter; keys are Enter, Escape, Tab, BTab, the arrows,
   Space, BSpace, C-c, y, n and 0-9, at most 32, after at most 4 KiB of text.
@@ -302,13 +309,41 @@ answered it. A request closes with its prompt.
   - `decide` prints the decision as the hook's output, acknowledges once it
     is written, and exits.
   - `close` exits silently. `tmag hook` sends it when the adapter closes the
-    prompt: the person answered in the terminal, the call ran or the turn
-    ended.
+    prompt: the call ran or the turn ended.
 
-  On a signal, from its start, its own timeout (590 s, inside the plugin's
-  600 s) or any error it exits 0 and prints nothing, even for a connection it
-  was serving when told to leave. The dialog is up throughout, so waiting
-  costs nothing.
+  Claude Code 2.1.332 reports to no hook a dialog the person answers in the
+  agent: Yes runs the call while the hooks run on, and No and Esc stop the
+  turn and end the hooks. Its status file says waiting while any dialog of
+  the main agent is up, and within 100 ms of the last one closing says busy
+  while the turn goes on, or idle once it is over: of dialogs up at once,
+  those answered first stay open until the last closes. The file names the
+  start of the process that wrote it as Claude Code reads its own: /proc's
+  start time on Linux, as tmag reads it, and elsewhere ps's lstart in the C
+  locale and UTC, which tmag reads again for the agent's process and
+  compares as the same instant. So the hook looks every 250 ms at its
+  request, at that file and at its agent's process. Once the file, changed
+  since the hook began, says busy or idle for the session and its agent's
+  process, the hook closes its request under the session's lock, decided
+  again against the record and the file as they are then, and leaves: busy
+  closes that request, logged as `Working`, and idle ends the turn with
+  every request of its main agent, logged as `Idle`. Claude Code ends the
+  hook as it writes idle, in either order, so a close once decided is saved
+  and logged whole, whatever ends the wait meanwhile. It leaves without a
+  change when its request closed elsewhere, its session ended or its
+  agent's process is gone. A dialog no hook waits beside any longer, as
+  after No or Esc, or none waited beside, closes on the next read: `list`,
+  a snapshot, reconciliation and the control verbs, `answer` among them,
+  read the file of a session only its main agent's requests block, and once
+  it says busy or idle after the session's last hook contact, close them
+  the same way under the session's lock. A subagent's dialog shows nowhere
+  in the file, which says busy while one is up, never waiting, so leaving
+  subagents out is required: a subagent's request, and any request of a
+  session a subagent's request also blocks, closes only as hooks close it.
+  On a signal, from its start, its own timeout or any error it exits 0 and
+  prints nothing, even for a connection it was serving when told to leave.
+  Its timeout is 3590 s, inside the plugin's 3600 s, which Claude Code
+  honours past its 600 s default: a dialog answered from a phone may stay up
+  for an hour. The dialog is up throughout, so waiting costs nothing.
 - **Codex daemon.** tmag's hook marks the prompt from `PermissionRequest`,
   which Codex fires before prompting. Its payload names no call, but every
   approval the daemon sends names one as `itemId`, the id `PreToolUse`
@@ -338,10 +373,12 @@ logs `Answer`, and delivers:
   other refused `changed`; the request is free again once the first has given
   up, after the service timeout.
 
-A request the person answered in the terminal a moment earlier may still
-accept a decision the agent then ignores. `answer` therefore guarantees
-delivery to an open request; whether the decision applied shows in the
-events that follow, as a turn does for `send`.
+A request the person answered in the agent a moment earlier, before Claude
+Code's status file showed the dialog closed, or while another dialog of the
+session was still up, may still accept a decision the agent then ignores.
+`answer` therefore guarantees delivery to an open request; whether the
+decision applied shows in the events that follow, as a turn does for
+`send`.
 
 ### What tmag's deliveries do
 
@@ -428,10 +465,13 @@ session is idle and has one.
   still needs the session's recorded socket. New tmag events `Halt` and
   `Answer` (with `request` and `decision`); `Send` also carries `via` `inbox`
   when it wrote the session's own channel. `Idle` reports a Claude turn that
-  its native status file proved over while no hook did (an interrupt, say):
-  tmag reads only `sessionId`, `status`, `statusUpdatedAt` and `procStart`
-  from the file the hook recorded, and applies the idle transition an
-  interrupt of tmag's applies.
+  its native status file proved over while no hook did (an interrupt, say,
+  or No in a dialog, which closes its requests): tmag reads only
+  `sessionId`, `status`, `statusUpdatedAt` and `procStart` from the file the
+  hook recorded, and applies the idle transition an interrupt of tmag's
+  applies. `Working` reports requests whose dialogs that file proved closed
+  while the turn goes on, as Yes in the agent leaves them (see
+  [Requests](#requests)).
   `Send`, `Halt` and `Answer` carry `from` (now on `Answer` too) and `by`
   (see [Callers](#callers)).
 - Errors: `refused:unsupported`, `refused:idle`, `refused:self`,

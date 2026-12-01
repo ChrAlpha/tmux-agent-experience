@@ -1,6 +1,7 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -8,18 +9,25 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Changed is a file the work tree of an agent's directory changed against
-// HEAD: its path from the repository's top, how (git's two status letters,
-// staged then unstaged, "??" for an untracked file), and the lines added
-// and removed between HEAD and what the work tree holds, when tmag counted
-// them: not for a binary file, a submodule, a file larger than maxFile or
-// past maxRead in all, and not for a file whose attributes name a filter,
-// which tmag does not run and says so.
+// HEAD, or a base (see Base): its path from the repository's top, how
+// (git's two status letters, staged then unstaged, "??" for an untracked
+// file, "  " for one HEAD holds as the work tree does, which only a base
+// lists), how it differs from the base (A added, M modified, D deleted, T
+// of another type, "" for no difference left; for a file tmag does not
+// compare, D when git deleted it, which the base held, "" when the base
+// did not, A when only the base lacks it, M otherwise), and the lines
+// added and removed between HEAD, or the base, and what the work tree
+// holds, when tmag counted them: not for a binary file, a submodule, a file
+// larger than maxFile or past maxRead in all, and not for a file whose
+// attributes name a filter, which tmag does not run and says so.
 type Changed struct {
 	Path     string `json:"path"`
 	Status   string `json:"status"`
+	Since    string `json:"since,omitempty"`
 	Added    *int   `json:"added,omitempty"`
 	Removed  *int   `json:"removed,omitempty"`
 	Binary   bool   `json:"binary,omitempty"`
@@ -27,20 +35,45 @@ type Changed struct {
 }
 
 // Changes is what an agent's directory changed: the repository's top and
-// its files, read from git when asked and kept nowhere. Truncated says the
-// list stops short of all of them.
+// its files, read from git when asked and kept nowhere, against HEAD or a
+// base. Truncated says the list stops short of all of them.
 type Changes struct {
 	Dir       string    `json:"dir"`
 	Top       string    `json:"top"`
+	Base      *Base     `json:"base,omitempty"`
 	Files     []Changed `json:"files"`
 	Truncated bool      `json:"truncated,omitempty"`
 }
 
+// Base is what a read named to compare the work tree with instead of HEAD:
+// the ref, the commit where HEAD's history meets its, and the commits HEAD
+// has since, newest first, the last maxCommits of them after Earlier
+// others. The files are then those the work tree holds otherwise than that
+// commit, each with git's status against HEAD and how it differs from the
+// base, and its lines added and removed between the base and the work tree.
+type Base struct {
+	Ref     string   `json:"ref"`
+	Commit  string   `json:"commit"`
+	Commits []Commit `json:"commits"`
+	Earlier int      `json:"earlier_commits,omitempty"`
+}
+
+// Commit is a commit of HEAD's since a base: its id, its subject and when
+// it was made.
+type Commit struct {
+	ID      string    `json:"id"`
+	Subject string    `json:"subject"`
+	At      time.Time `json:"at"`
+}
+
 // maxPatch bounds a file's patch as Diff prints it; maxChanged bounds how
-// many files Changes lists.
+// many files Changes lists, maxCommits how many commits a base lists, and
+// maxSubject a commit's subject.
 const (
 	maxPatch   = 1 << 20
 	maxChanged = 1000
+	maxCommits = 50
+	maxSubject = 256
 )
 
 // ErrNoRepository reports a directory in no git repository.
@@ -50,6 +83,10 @@ var ErrNoRepository = errors.New("no git repository")
 // repository's, a submodule, one too large, or one whose attributes name a
 // filter.
 var ErrNoPatch = errors.New("no patch")
+
+// ErrNoBase reports a base tmag cannot compare with: a ref that names no
+// commit of the repository's, or whose history and HEAD's meet nowhere.
+var ErrNoBase = errors.New("no base")
 
 // dirOf is the directory of the agent target names: its session's, or else
 // its pane's.
@@ -67,26 +104,88 @@ func dirOf(ctx context.Context, v View, target string) (string, error) {
 }
 
 // ListChanges lists what the work tree of target's directory changed
-// against HEAD, untracked files included, as git status reports it, with
-// the lines each added and removed as far as tmag counted them.
-func ListChanges(ctx context.Context, v View, target string) (Changes, error) {
+// against HEAD, or since it left the ref base names, untracked files
+// included, as git status reports it, with the lines each added and removed
+// as far as tmag counted them.
+func ListChanges(ctx context.Context, v View, target string, base *string) (Changes, error) {
 	dir, err := dirOf(ctx, v, target)
 	if err != nil {
 		return Changes{}, err
 	}
+	return changesIn(ctx, dir, base)
+}
+
+// changesIn lists what the work tree of dir changed, as ListChanges does.
+func changesIn(ctx context.Context, dir string, base *string) (Changes, error) {
 	g, err := openView(ctx, dir)
 	if err != nil {
 		return Changes{}, err
 	}
 	defer g.close()
-	files, truncated, err := g.status(ctx)
+	c := Changes{Dir: dir, Top: g.top}
+	if base == nil {
+		if c.Files, c.Truncated, err = g.status(ctx); err != nil {
+			return Changes{}, err
+		}
+		if err := g.count(ctx, c.Files); err != nil {
+			return Changes{}, err
+		}
+		return c, nil
+	}
+	// The files, their counts and how they differ from the base come from
+	// git status against the base; then each takes its status against HEAD.
+	if err := g.against(ctx, *base); err != nil {
+		return Changes{}, err
+	}
+	commits, earlier, err := g.commits(ctx)
 	if err != nil {
 		return Changes{}, err
 	}
-	if err := g.count(ctx, files); err != nil {
+	c.Base = &Base{Ref: *base, Commit: g.base, Commits: commits, Earlier: earlier}
+	if c.Files, c.Truncated, err = g.status(ctx); err != nil {
 		return Changes{}, err
 	}
-	return Changes{Dir: dir, Top: g.top, Files: files, Truncated: truncated}, nil
+	if err := g.count(ctx, c.Files); err != nil {
+		return Changes{}, err
+	}
+	if err := g.headStatus(ctx, c.Files); err != nil {
+		return Changes{}, err
+	}
+	return c, nil
+}
+
+// headStatus gives files, which a view against a base listed, their status
+// against HEAD: an untracked file's is that, and a tracked one's what git
+// status says of its path against HEAD, or "  " when it says nothing, as
+// for a file HEAD holds as the work tree does.
+func (g *gitView) headStatus(ctx context.Context, files []Changed) error {
+	if len(files) == 0 {
+		return nil
+	}
+	var paths []string
+	for _, f := range files {
+		if f.Status != "??" && !slices.Contains(paths, f.Path) {
+			paths = append(paths, f.Path)
+		}
+	}
+	tracked := map[string]string{}
+	if len(paths) > 0 {
+		now, err := g.statusAt(ctx, g.head, paths)
+		if err != nil {
+			return err
+		}
+		for _, f := range now {
+			if f.Status != "??" {
+				tracked[f.Path] = f.Status
+			}
+		}
+	}
+	for i := range files {
+		if files[i].Status != "??" {
+			files[i].Status = cmp.Or(tracked[files[i].Path], "  ")
+		}
+	}
+	return nil
 }
 
 // count gives files the lines added and removed between HEAD and what the
@@ -115,9 +214,28 @@ func (g *gitView) count(ctx context.Context, files []Changed) error {
 	if err != nil {
 		return err
 	}
+	var kinds map[string]string
+	if g.compared {
+		if kinds, err = g.kinds(ctx, g.base, tree, paths); err != nil {
+			return err
+		}
+	}
 	for i := range files {
 		f := &files[i]
 		s := sides[f.Path]
+		switch {
+		case !g.compared:
+		case s.compared:
+			f.Since = kinds[f.Path]
+		case f.Status != "??" && strings.ContainsRune(f.Status, 'D') && s.head.mode == "":
+			// added, then deleted: neither the base nor the work tree holds it
+		case f.Status != "??" && strings.ContainsRune(f.Status, 'D'):
+			f.Since = "D"
+		case s.head.mode == "":
+			f.Since = "A"
+		default:
+			f.Since = "M"
+		}
 		c, counted := n[f.Path]
 		switch {
 		case s.filter != "":
@@ -245,21 +363,30 @@ func (g *gitView) sides(ctx context.Context, files []Changed, budget int64) (map
 }
 
 // Diff is the patch of one changed file of target's directory, between
-// HEAD and what the work tree holds, cut at maxPatch: a file git status
-// reports, named by its path from the repository's top, compared as
-// ListChanges compares it and alone, so a patch shows no other path, nothing
-// outside the repository and no file git ignores.
-func Diff(ctx context.Context, v View, target, file string) (string, error) {
+// HEAD, or where it left the ref base names, and what the work tree holds,
+// cut at maxPatch: a file git status reports, named by its path from the
+// repository's top, compared as ListChanges compares it and alone, so a
+// patch shows no other path, nothing outside the repository and no file git
+// ignores. With a base, it also names the commit it compared with, as a
+// list names it, so that a reader can tell a patch and a list of one base.
+func Diff(ctx context.Context, v View, target, file string, base *string) (patch, commit string, err error) {
 	dir, err := dirOf(ctx, v, target)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	g, err := openView(ctx, dir)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	defer g.close()
-	return g.patch(ctx, file)
+	if base != nil {
+		if err := g.against(ctx, *base); err != nil {
+			return "", "", err
+		}
+		commit = g.base
+	}
+	patch, err = g.patch(ctx, file)
+	return patch, commit, err
 }
 
 // patch is the patch of file, as Diff gives it.

@@ -49,6 +49,9 @@ type Turn struct {
 	// when it ended without one. While the turn runs it is what the
 	// transcript holds so far; Codex writes it when the turn ends.
 	Reply string `json:"reply"`
+	// Cut says Turns cut Reply at its bound, which Last does not: what
+	// Reply ends with tells nothing of it.
+	Cut bool `json:"cut,omitempty"`
 }
 
 // Prompt is a prompt a turn was given. From is who sent it when the
@@ -195,21 +198,22 @@ func Bound(t Turn) Turn {
 		t.Prompts = append(t.Prompts[:1:1], t.Prompts[len(t.Prompts)-maxPrompts+1:]...)
 	}
 	for i := range t.Prompts {
-		t.Prompts[i].Text = cut(t.Prompts[i].Text)
+		t.Prompts[i].Text, _ = cut(t.Prompts[i].Text)
 	}
-	t.Reply = cut(t.Reply)
+	t.Reply, t.Cut = cut(t.Reply)
 	return t
 }
 
-// cut ends s within maxText bytes, at a character's boundary.
-func cut(s string) string {
+// cut ends s within maxText bytes, at a character's boundary, with an
+// ellipsis, and says whether it cut it.
+func cut(s string) (string, bool) {
 	if len(s) <= maxText {
-		return s
+		return s, false
 	}
 	const more = "…"
 	end := maxText - len(more)
 	for end > 0 && !utf8.RuneStart(s[end]) {
 		end--
 	}
-	return s[:end] + more
+	return s[:end] + more, true
 }

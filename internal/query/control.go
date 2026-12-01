@@ -183,8 +183,8 @@ func throughPane(ctx context.Context, log *eventlog.Log, v View, s Session, name
 	}
 	store := session.Store{Dir: log.Dir}
 	var d Delivery
-	var idled session.Record
-	nativeIdle := false
+	var settled session.Record
+	native := false
 	if BeforePaneLock != nil {
 		BeforePaneLock()
 	}
@@ -204,18 +204,19 @@ func throughPane(ctx context.Context, log *eventlog.Log, v View, s Session, name
 		}
 		return store.Lock(ctx, s.Agent, s.ID, func() error {
 			// Again, against fresh state: the agent may have started a turn or
-			// received another prompt since. A native idle proved meanwhile is
-			// applied and logged here, before the gate reads the session again.
+			// received another prompt since. What its native status proved
+			// meanwhile, a turn over or a dialog closed, is applied and logged
+			// here, before the gate reads the session again.
 			rec, ok, err := store.Get(ctx, s.Agent, s.ID)
 			if err != nil || !ok {
 				return sessionEnded(s.ID)
 			}
-			rec, nativeIdle, err = attach.Env{Log: log, Store: store}.IdleLocked(ctx, rec)
+			rec, native, err = attach.Env{Log: log, Store: store}.StatusLocked(ctx, rec)
 			if err != nil {
 				return err
 			}
-			if nativeIdle {
-				idled = rec
+			if native {
+				settled = rec
 			}
 			if err := gate(rec, time.Now()); err != nil {
 				return err
@@ -255,17 +256,18 @@ func throughPane(ctx context.Context, log *eventlog.Log, v View, s Session, name
 			return nil
 		})
 	})
-	if nativeIdle {
-		projectNativeIdle(ctx, log, store, idled)
+	if native {
+		projectNative(ctx, log, store, settled)
 	}
 	return d, err
 }
 
-// projectNativeIdle projects a native idle saved under a control lock onto
-// the panes the record lists, once the lock is released and the verb was
-// delivered. It is best effort, and no verb fails on it: the record holds the
-// idle, and the session's next hook or reconciliation projects it again.
-func projectNativeIdle(ctx context.Context, log *eventlog.Log, store session.Store, rec session.Record) {
+// projectNative projects what a native status proved, saved under a control
+// lock, onto the panes the record lists, once the lock is released and the
+// verb was delivered. It is best effort, and no verb fails on it: the record
+// holds the change, and the session's next hook or reconciliation projects it
+// again.
+func projectNative(ctx context.Context, log *eventlog.Log, store session.Store, rec session.Record) {
 	_, _, _ = attach.Env{Log: log, Store: store}.Project(ctx, rec)
 }
 

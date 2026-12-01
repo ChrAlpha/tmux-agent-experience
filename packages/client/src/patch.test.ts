@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type Anchor, anchor, isComment, lines, prompt, where } from './patch'
+import { type Anchor, anchor, isComment, lines, prompt, trusted, where } from './patch'
 
 describe('lines', () => {
   it('numbers the lines of each hunk on both sides', () => {
@@ -21,10 +21,10 @@ describe('lines', () => {
       '',
     ].join('\n')
     expect(lines(patch).map((l) => [l.kind, l.old, l.new, l.text])).toEqual([
-      ['meta', undefined, undefined, 'diff --git a/parse.go b/parse.go'],
-      ['meta', undefined, undefined, 'index 1..2 100644'],
-      ['meta', undefined, undefined, '--- a/parse.go'],
-      ['meta', undefined, undefined, '+++ b/parse.go'],
+      ['header', undefined, undefined, 'diff --git a/parse.go b/parse.go'],
+      ['header', undefined, undefined, 'index 1..2 100644'],
+      ['header', undefined, undefined, '--- a/parse.go'],
+      ['header', undefined, undefined, '+++ b/parse.go'],
       ['hunk', undefined, undefined, '@@ -1,3 +1,4 @@ package parse'],
       ['context', 1, 1, 'package parse'],
       ['removed', 2, undefined, 'func Old() {}'],
@@ -37,8 +37,38 @@ describe('lines', () => {
       ['added', undefined, 21, 'y'],
     ])
   })
-  it('keeps what precedes a hunk, and a cut patch, as meta', () => {
-    expect(lines('Binary files a/logo.png and b/logo.png differ').map((l) => l.kind)).toEqual(['meta'])
+  it("tells git's header of a file from what else precedes a hunk, and keeps a cut patch as meta", () => {
+    const binary = [
+      'diff --git a/logo.png b/logo.png',
+      'new file mode 100644',
+      'index 0000000..1e7434b',
+      'Binary files /dev/null and b/logo.png differ',
+    ]
+    expect(lines(binary.join('\n')).map((l) => l.kind)).toEqual(['header', 'header', 'header', 'header'])
+    expect(lines('diff --git a/run b/run\nold mode 100644\nnew mode 100755').map((l) => l.kind)).toEqual([
+      'header',
+      'meta',
+      'meta',
+    ])
+    const executable = [
+      'diff --git a/run b/run',
+      'new file mode 100755',
+      'index 0000000..1e7434b',
+      '--- /dev/null',
+      '+++ b/run',
+      '@@ -0,0 +1 @@',
+      '+echo',
+    ]
+    expect(lines(executable.join('\n')).map((l) => l.kind)).toEqual([
+      'header',
+      'meta',
+      'header',
+      'header',
+      'header',
+      'hunk',
+      'added',
+    ])
+    expect(lines('diff --git a/gone b/gone\ndeleted file mode 100755').map((l) => l.kind)).toEqual(['header', 'header'])
     expect(lines('@@ -1 +1 @@\n-a\n+b\n\n[cut at 1 MiB]').map((l) => l.kind)).toEqual([
       'hunk',
       'removed',
@@ -46,6 +76,10 @@ describe('lines', () => {
       'meta',
       'meta',
     ])
+  })
+  it('reads an empty patch, as of a file no different from its base, as no lines', () => {
+    expect(lines('')).toEqual([])
+    expect(lines('\n')).toEqual([])
   })
 })
 
@@ -110,6 +144,7 @@ describe('prompt', () => {
           gone,
         ],
         (file) => (file === 'parse.go' ? now : []),
+        undefined,
       ),
     ).toBe(
       [
@@ -122,19 +157,41 @@ describe('prompt', () => {
       ].join('\n'),
     )
   })
+
+  it('names the base a removed line counts from: the one it is found in now, else the one it was said on', () => {
+    const removed = { ...at('@@ -1,2 +1 @@\n a\n-old()\n', 'old()'), file: 'parse.go', text: 'why?', since: 'main' }
+    const still = lines('@@ -4,2 +4 @@\n a\n-old()\n')
+    expect(prompt([removed], () => still, 'HEAD')).toBe('parse.go:5 (removed since HEAD): why?\n> old()')
+    expect(prompt([removed], () => [], 'HEAD')).toBe('parse.go:2 (removed since main): why?\n> old()')
+  })
 })
 
 describe('isComment', () => {
   it('takes back only comments from what the tab kept', () => {
     const ok = { ...at('@@ -1 +1,2 @@\n a\n+b\n', 'b'), file: 'parse.go', text: 'name it Read' }
+    const since = { ...ok, since: 'main' }
     const kept: unknown[] = [
       ok,
+      since,
+      { ...ok, since: 1 },
       { ...ok, line: '3' },
       { ...ok, before: ['a'] },
       { ...ok, hash: undefined },
       null,
       'parse.go:3',
     ]
-    expect(kept.filter(isComment)).toEqual([ok])
+    expect(kept.filter(isComment)).toEqual([ok, since])
+  })
+})
+
+describe('trusted', () => {
+  it('takes a patch only of the commit the list compared with, or any where the list compared with none', () => {
+    const a = 'a'.repeat(40)
+    const doc = { file: 'f', patch: '@@ -1 +1 @@\n-x\n+y\n', base: { ref: 'main', commit: a } }
+    expect(trusted(doc, a)).toBe(doc.patch)
+    expect(trusted(doc, 'b'.repeat(40))).toBeUndefined()
+    expect(trusted({ file: 'f', patch: doc.patch }, a)).toBeUndefined()
+    expect(trusted({ file: 'f', patch: doc.patch }, undefined)).toBe(doc.patch)
+    expect(trusted(undefined, a)).toBeUndefined()
   })
 })
