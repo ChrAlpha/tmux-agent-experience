@@ -34,7 +34,7 @@ type Host struct {
 type Record struct {
 	// LastHookAt is accepted hook contact, independent of state age or authority.
 	LastHookAt time.Time `json:"last_hook_at,omitzero"`
-	Agent      string    `json:"agent"` // one of proc.Agents
+	Agent      string    `json:"agent"` // one of proc.Agents, or a declared agent's program
 	ID         string    `json:"id"`
 	Cwd        string    `json:"cwd,omitempty"`
 	Host       Host      `json:"host"`
@@ -615,7 +615,7 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 			rec.Done = append(rec.Done, c.ID)
 		}
 		running := slices.ContainsFunc(rec.Calls, func(o adapter.Call) bool { return o.Agent == c.Agent && o.Tool == c.Tool })
-		if p := (adapter.Prompt{Agent: c.Agent, Tool: c.Tool}); !running && asks(rec.Requests, p) {
+		if p := adapter.CallPrompt(rec.Agent, c); !running && asks(rec.Requests, p) {
 			rec.Requests = closePrompt(rec.Requests, p)
 		} else {
 			rec.Requests = answerUnnamed(rec.Requests)

@@ -19,6 +19,12 @@ func TestResolve(t *testing.T) {
 			{ID: "abcd1111", Agent: "claude", Panes: []Shown{{Server: "/tmp/tmux-1/work", ID: "%1"}}},
 			{ID: "abcd2222", Agent: "codex", Panes: []Shown{{Server: "/tmp/tmux-1/work", ID: "%2"}, {Server: other, ID: "%2"}}},
 			{ID: "ffff0000", Agent: "codex"},
+			// Declared agents name their sessions as they choose.
+			{ID: "s1", Agent: "gemini"},
+			{ID: "gem1", Agent: "gemini"},
+			{ID: "gem12", Agent: "gemini"},
+			{ID: "dup1", Agent: "gemini"},
+			{ID: "dup1", Agent: "acme"},
 		},
 		Panes: []Pane{
 			{Server: "/tmp/tmux-1/work", ID: "%1", Agent: "claude", Session: "abcd1111"},
@@ -47,9 +53,12 @@ func TestResolve(t *testing.T) {
 	ok("other:%1", "", "%1", other)                   // a pane that shows nothing provable
 	ok("other:%2", "abcd2222", "%2", other)           // one of two panes of a session
 	ok("/tmp/tmux-1/work:%2", "abcd2222", "%2", "/tmp/tmux-1/work")
+	ok("s1", "s1", "", "")     // an id, however short
+	ok("gem1", "gem1", "", "") // an id, before the ids it begins
 
 	for target, want := range map[string]error{
 		"abcd": ErrAmbiguous, "abc": ErrNotFound, "eeee": ErrNotFound, "%9": ErrNotFound,
+		"gem": ErrNotFound, "dup1": ErrAmbiguous,
 	} {
 		if _, err := Resolve(context.Background(), v, target); !errors.Is(err, want) {
 			t.Errorf("Resolve(%q) err = %v, want %v", target, err, want)

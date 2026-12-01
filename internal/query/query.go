@@ -253,7 +253,11 @@ func TakeSnapshot(ctx context.Context, log *eventlog.Log) (Snapshot, error) {
 		}
 	}
 	v := Build(w, recs)
-	return Snapshot{Seq: seq, Caller: callerFor(ctx, v, w), View: v}, ctx.Err()
+	c, err := callerFor(ctx, v, w)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{Seq: seq, Caller: c, View: v}, ctx.Err()
 }
 
 // Errors returned by target resolution and waiting. ErrUnlisted reports a
@@ -279,40 +283,46 @@ type Target struct {
 	Pane    *Pane
 }
 
-// Resolve finds what target names: a session id or a unique prefix of one,
-// a pane id (%N, on the caller's server), server:%N where server is a socket
-// name or path, the exact name of a window in the caller's tmux session or
-// of a session, or any other target-pane tmux takes (work:1.0, {last}, ...),
-// which tmux resolves on the caller's server as its own commands would. A
-// session shown by exactly one pane resolves to both.
+// Resolve finds what target names: a session id, whatever its length, or a
+// unique prefix of at least minIDPrefix characters of one, a pane id (%N, on
+// the caller's server), server:%N where server is a socket name or path, the
+// exact name of a window in the caller's tmux session or of a session, or
+// any other target-pane tmux takes (work:1.0, {last}, ...), which tmux
+// resolves on the caller's server as its own commands would. A session
+// shown by exactly one pane resolves to both.
 func Resolve(ctx context.Context, v View, target string) (Target, error) {
 	if m := paneSpec.FindStringSubmatch(target); m != nil {
 		return paneTarget(v, eventlog.PaneRef{Server: paneServer(m[1]), ID: m[2]}, target)
 	}
-	if len(target) >= minIDPrefix {
-		var matches []int
+	var matches []int
+	for i, s := range v.Sessions {
+		if s.ID == target {
+			matches = append(matches, i)
+		}
+	}
+	if len(matches) == 0 && len(target) >= minIDPrefix {
 		for i, s := range v.Sessions {
 			if strings.HasPrefix(s.ID, target) {
 				matches = append(matches, i)
 			}
 		}
-		switch len(matches) {
-		case 0:
-			// No session's: a pane, as tmux names it.
-		case 1:
-			s := v.Sessions[matches[0]]
-			t := Target{Session: &s}
-			if len(s.Panes) == 1 {
-				for i := range v.Panes {
-					if v.Panes[i].Server == s.Panes[0].Server && v.Panes[i].ID == s.Panes[0].ID {
-						t.Pane = &v.Panes[i]
-					}
+	}
+	switch len(matches) {
+	case 0:
+		// No session's: a pane, as tmux names it.
+	case 1:
+		s := v.Sessions[matches[0]]
+		t := Target{Session: &s}
+		if len(s.Panes) == 1 {
+			for i := range v.Panes {
+				if v.Panes[i].Server == s.Panes[0].Server && v.Panes[i].ID == s.Panes[0].ID {
+					t.Pane = &v.Panes[i]
 				}
 			}
-			return t, nil
-		default:
-			return Target{}, fmt.Errorf("%w: %s matches %d sessions", ErrAmbiguous, target, len(matches))
 		}
+		return t, nil
+	default:
+		return Target{}, fmt.Errorf("%w: %s matches %d sessions", ErrAmbiguous, target, len(matches))
 	}
 	ref, err := tmuxTarget(ctx, v.here, target)
 	if err != nil {

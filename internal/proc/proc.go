@@ -202,17 +202,63 @@ func ProgramKind(p Process) string {
 		// oh-my-pi names its process omp on Linux; elsewhere ps shows the
 		// command it was started as.
 		return OMP
-	case p.Comm == "node" || p.Comm == "bun":
-		switch {
-		case strings.Contains(p.Args, "claude-code") || claudeScriptRE.MatchString(p.Args):
-			return Claude
-		case strings.Contains(p.Args, codexPackage):
-			return Codex
-		case strings.Contains(p.Args, ompScript) || ompScriptRE.MatchString(p.Args):
-			return OMP
-		case strings.Contains(p.Args, piScript):
-			return Pi
+	case runtimeOf(p) == "node" || runtimeOf(p) == "bun":
+		script, _ := launcherScript(p)
+		return launcherKind(script)
+	}
+	return ""
+}
+
+// launcherScript is the script an interpreter p runs, by which tmag knows
+// an agent's launcher, and the arguments after it: its first argument that
+// is no option nor an option's value, after bun's run. What follows it, a
+// prompt among it, names no program. It is "" for a process that runs no
+// interpreter.
+func launcherScript(p Process) (string, []string) {
+	rt := runtimeOf(p)
+	if rt == "" {
+		return "", nil
+	}
+	argv := commandLine(p)
+	for i := 1; i < len(argv); i++ {
+		switch a := argv[i]; {
+		case valued[rt][a]:
+			i++ // its value
+			continue
+		case strings.HasPrefix(a, "-"), i == 1 && a == "run" && (rt == "bun" || rt == "deno"):
+			continue
 		}
+		if p.Argv != nil {
+			return argv[i], argv[i+1:]
+		}
+		script := pathOf(argv[i:])
+		return script, argv[i+len(strings.Fields(script)):]
+	}
+	return "", nil
+}
+
+// valued are the options of node and bun that take their value as the next
+// argument and that a launcher is run with: a module to load first, as an
+// instrumented start does. Any other option is taken to stand alone: which
+// options take a value is the interpreter's to say and changes with it, so
+// a launcher behind another such option is no agent's.
+var valued = map[string]map[string]bool{
+	"node": {"-r": true, "--require": true, "--import": true, "--loader": true, "--experimental-loader": true},
+	"bun":  {"-r": true, "--preload": true},
+}
+
+// launcherKind names the agent whose launcher script an interpreter runs,
+// or returns "".
+func launcherKind(script string) string {
+	switch {
+	case strings.Contains(script, "claude-code") || claudeScriptRE.MatchString(script):
+		return Claude
+	case strings.Contains(script, codexPackage):
+		return Codex
+	case strings.Contains(script, ompScript) || ompScriptRE.MatchString(script):
+		return OMP
+	case strings.Contains(script, piScript):
+		return Pi
 	}
 	return ""
 }
@@ -290,10 +336,8 @@ func IsClaudeService(p Process) bool {
 	if isClaude(filepath.Base(argv[0])) || strings.Contains(argv[0], "claude-code") {
 		return len(argv) > 1 && claudeServices[argv[1]]
 	}
-	for i, arg := range argv[1:] {
-		if strings.Contains(arg, "claude-code") {
-			return i+2 < len(argv) && claudeServices[argv[i+2]]
-		}
+	if script, rest := launcherScript(p); strings.Contains(script, "claude-code") {
+		return len(rest) > 0 && claudeServices[rest[0]]
 	}
 	return false
 }
@@ -522,19 +566,26 @@ func IsCodexService(p Process) bool {
 		// ps joins arguments with spaces, so a prompt may look like several.
 		argv, split = strings.Fields(p.Args), true
 	}
-	for i, arg := range argv {
-		if !strings.HasPrefix(filepath.Base(arg), "codex") && !strings.Contains(arg, codexPackage) {
-			continue
-		}
-		cmd, rest := codexCommand(argv[i+1:])
-		if !codexServices[cmd] {
-			return false
-		}
-		// Without argument boundaries, accept only what a service is started
-		// with: nothing more, flags, or the daemon's own subcommand.
-		return !split || len(rest) == 0 || strings.HasPrefix(rest[0], "-") || rest[0] == "daemon"
+	codex := func(arg string) bool {
+		return strings.HasPrefix(filepath.Base(arg), "codex") || strings.Contains(arg, codexPackage)
 	}
-	return false
+	// The codex executable, or the launcher script an interpreter runs.
+	var args []string
+	switch script, rest := launcherScript(p); {
+	case len(argv) > 0 && codex(argv[0]):
+		args = argv[1:]
+	case codex(script):
+		args = rest
+	default:
+		return false
+	}
+	cmd, rest := codexCommand(args)
+	if !codexServices[cmd] {
+		return false
+	}
+	// Without argument boundaries, accept only what a service is started
+	// with: nothing more, flags, or the daemon's own subcommand.
+	return !split || len(rest) == 0 || strings.HasPrefix(rest[0], "-") || rest[0] == "daemon"
 }
 
 // codexCommand returns the first positional argument of a Codex command line
@@ -607,11 +658,13 @@ func zombie(state string) bool { return strings.HasPrefix(state, "Z") || strings
 
 // candidateCommand reports whether a process with this executable name may be
 // an agent or an agent's launcher: only those need their command line read.
+// An interpreter's names the script it runs, and one Linux cut at commLen
+// the rest of a declared agent's program name (see ProgramName).
 func candidateCommand(comm string) bool {
 	switch {
 	case comm == "claude", comm == "claude.exe",
 		comm == "pi", comm == "pi-rpc", comm == "omp",
-		comm == "node", comm == "bun":
+		interpreter(comm), nodeThreads[comm], len(comm) == commLen:
 		return true
 	case strings.HasPrefix(comm, "codex"):
 		return true

@@ -256,12 +256,18 @@ func unmark(log *eventlog.Log, store session.Store, s Session, prior, marked ses
 }
 
 // inboxChanged reports a fresh record that no longer names the inbox the
-// channel was proven on.
+// channel was proven on, or whose session runs otherwise than when the
+// driver chose that channel for it.
 func inboxChanged(s Session, rec session.Record, proven *session.Inbox) error {
-	if proven == nil || session.SameInbox(rec.Inbox, proven) {
+	switch {
+	case proven == nil:
 		return nil
+	case !session.SameInbox(rec.Inbox, proven):
+		return &RefusedError{RefuseChanged, fmt.Sprintf("%s's inbox changed while it was reached", s.ID)}
+	case string(rec.Host.Role) != s.Runtime:
+		return &RefusedError{RefuseChanged, fmt.Sprintf("%s runs as a %s now, not as the %s it was reached as", s.ID, rec.Host.Role, s.Runtime)}
 	}
-	return &RefusedError{RefuseChanged, fmt.Sprintf("%s's inbox changed while it was reached", s.ID)}
+	return nil
 }
 
 // threadStatus reads the daemon's status for s, refusing a thread it no

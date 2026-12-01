@@ -15,7 +15,9 @@
   read; amended 2026-11-30: an answer hook waits up to an hour and leaves
   once Claude Code's status file shows its dialog closed, which closes its
   request, or its agent gone, and reads close the dialogs that file shows
-  closed beside no hook
+  closed beside no hook; extended by [ADR 0005](0005-agents-report-themselves.md):
+  declared agents take verbs through their inbox, and their tools and the
+  programs `@tmag-agents` names are callers of their own
 - Date: 2026-11-03
 - Evidence: [Claude Code control channels](../research/claude-control-channels.md)
   (2.1.317), [Codex control channels](../research/codex-control-channels.md)

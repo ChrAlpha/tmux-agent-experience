@@ -301,7 +301,7 @@ func TestClaudeAttestationUsesTheDeliveryDecision(t *testing.T) {
 	stale.Permission = adapter.PermissionBypass
 	caller := Caller{By: &eventlog.Actor{Agent: proc.Claude, Session: sender.ID}}
 	v := View{records: []session.Record{stale, receiver}}
-	d, err := throughInbox(ctx, log, v, Session{Agent: proc.Claude, ID: receiver.ID, State: adapter.Idle},
+	d, err := throughInbox(ctx, log, v, Session{Agent: proc.Claude, ID: receiver.ID, State: adapter.Idle, Runtime: string(proc.Terminal)},
 		prompt{text: "hello", caller: caller, ask: AskNoAnswer}, liveGate)
 	if err != nil {
 		t.Fatal(err)
@@ -348,6 +348,15 @@ func TestInboxChanged(t *testing.T) {
 	}
 	if err := inboxChanged(s, session.Record{}, nil); err != nil {
 		t.Fatalf("a service channel: %v", err)
+	}
+	// The driver chose the inbox for a session at its terminal; one that
+	// serves another program now takes nothing through it.
+	terminal := Session{ID: "s1", Runtime: string(proc.Terminal)}
+	if err := inboxChanged(terminal, session.Record{Inbox: same, Host: session.Host{Role: proc.Terminal}}, proven); err != nil {
+		t.Fatalf("the same runtime: %v", err)
+	}
+	if err := inboxChanged(terminal, session.Record{Inbox: same, Host: session.Host{Role: proc.Service}}, proven); !isRefused(err, RefuseChanged) {
+		t.Fatalf("a session that turned to serve: %v", err)
 	}
 }
 

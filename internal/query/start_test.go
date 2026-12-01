@@ -177,8 +177,8 @@ func TestAResumeAppendsWhatOpensThePicker(t *testing.T) {
 			t.Errorf("resume of %q: %q, %v; want %q", c.command, got, err, c.want)
 		}
 	}
-	// An agent missing from resumes, which places would list with resume
-	// false, is refused a picker.
+	// A declared agent's program, missing from resumes, which dirs lists
+	// with resume false, is refused a picker.
 	if got, err := resumeCommand("amp", "amp"); !IsUsage(err) {
 		t.Errorf("a resume of an agent tmag opens no picker of: %q, %v", got, err)
 	}

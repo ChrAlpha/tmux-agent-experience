@@ -23,6 +23,9 @@ func TestAgentKind(t *testing.T) {
 		{"node", "node /usr/local/bin/claude --model haiku", Claude},
 		{"node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", Claude},
 		{"node", "node /home/me/claudette/index.js", ""},
+		// Node 26 names its process node-MainThread.
+		{"node-MainThread", "node /usr/local/bin/claude --model haiku", Claude},
+		{"MainThread", "/opt/node/bin/node /usr/local/bin/claude", Claude},
 		{"codex", "codex", Codex},
 		{"codex", "codex resume --last", Codex},
 		{"node", "node /usr/lib/node_modules/@openai/codex/bin/codex.js", Codex},
@@ -74,6 +77,47 @@ func TestAgentKind(t *testing.T) {
 	} {
 		if got := AgentKind(Process{Comm: c.comm, Args: c.args}); got != c.want {
 			t.Errorf("AgentKind(%q, %q) = %q, want %q", c.comm, c.args, got, c.want)
+		}
+	}
+}
+
+// An interpreter runs the program its script is: what the script is given
+// after it, a task naming an agent or one of its services among them, names
+// no program.
+func TestAPromptNamesNoProgram(t *testing.T) {
+	for _, c := range []struct {
+		comm, args, agent, service string
+	}{
+		{"node-MainThread", "node /home/me/sandpiper review the claude-code adapter", "", ""},
+		{"node", "node /home/me/sandpiper explain the claude-code daemon", "", ""},
+		{"node", "node /home/me/sandpiper ask @openai/codex app-server", "", ""},
+		{"node", "node /home/me/tool.js /usr/local/bin/claude", "", ""},
+		{"bun", "bun /home/me/tool.ts read @oh-my-pi/pi-coding-agent/dist/ and /x/omp", "", ""},
+		{"vim", "vim codex app-server", "", ""},
+		// Options before the script, and bun's run, are the interpreter's,
+		// and an option's value may come between them.
+		{"node", "node --no-warnings /usr/local/bin/claude --model haiku", Claude, ""},
+		{"bun", "bun run /home/me/.bun/bin/omp", OMP, ""},
+		{"node", "node --require /home/me/preload.cjs /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", Claude, ""},
+		{"node", "node -r preload.cjs -r ./trace.cjs /usr/local/bin/claude --model haiku", Claude, ""},
+		{"node", "node --require preload.cjs /usr/lib/node_modules/@openai/codex/bin/codex.js app-server", "", Codex},
+		{"node", "node --require preload.cjs /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js daemon run", "", Claude},
+		{"bun", "bun --preload ./p.ts /home/me/.bun/bin/omp", OMP, ""},
+		// The script, whatever came before it, ends the search: an option
+		// tmag does not list takes no value.
+		{"node", "node --inspect /home/me/sandpiper claude-code", "", ""},
+		{"node", "node -r preload.cjs /home/me/sandpiper /usr/local/bin/claude", "", ""},
+		{"node", "node --no-warnings /home/me/lapwing.cjs /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", "", ""},
+		{"node", "node --title x /usr/local/bin/claude", "", ""},
+		{"node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js daemon run", "", Claude},
+		{"node", "node /usr/lib/node_modules/@openai/codex/bin/codex.js app-server", "", Codex},
+	} {
+		p := Process{Comm: c.comm, Args: c.args}
+		if got := AgentKind(p); got != c.agent {
+			t.Errorf("AgentKind(%q) = %q, want %q", c.args, got, c.agent)
+		}
+		if got := ServiceKind(p); got != c.service {
+			t.Errorf("ServiceKind(%q) = %q, want %q", c.args, got, c.service)
 		}
 	}
 }
@@ -365,7 +409,7 @@ func TestLineageIsIncompleteAndCoversTheHook(t *testing.T) {
 }
 
 func TestCandidateCommandsCoverEveryAgentAndLauncher(t *testing.T) {
-	for _, comm := range []string{"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp", "node", "bun"} {
+	for _, comm := range []string{"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp", "node", "MainThread", "node-MainThread", "bun", "deno", "python3", "claude-code-rou"} {
 		if !candidateCommand(comm) {
 			t.Errorf("%s is not read for its arguments", comm)
 		}

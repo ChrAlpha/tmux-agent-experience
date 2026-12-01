@@ -185,6 +185,10 @@ type Prompt struct {
 	// Tool is the tool asked about, or "" when the event does not say; any
 	// finished tool answers an unnamed prompt.
 	Tool string `json:"tool,omitempty"`
+	// Literal is a declared agent's prompt about one of its own tools, whose
+	// name means nothing to tmag: it asks for permission, whatever the tool
+	// is named.
+	Literal bool `json:"literal,omitempty"`
 }
 
 // Call is a tool call between its start and its end. Permission requests do
@@ -214,7 +218,7 @@ const exitPlanMode = "ExitPlanMode"
 
 // Kind is the record kind a prompt blocks with.
 func (p Prompt) Kind() string {
-	if p.Tool == askUserQuestion || pseudo(p.Tool) {
+	if !p.Literal && (p.Tool == askUserQuestion || pseudo(p.Tool)) {
 		return KindQuestion
 	}
 	return KindPermission
@@ -223,7 +227,7 @@ func (p Prompt) Kind() string {
 // RequestKind is what a prompt asks the user to do: approve a tool call
 // (permission), answer a question, or approve a plan.
 func (p Prompt) RequestKind() string {
-	if p.Tool == exitPlanMode {
+	if !p.Literal && p.Tool == exitPlanMode {
 		return KindPlan
 	}
 	return p.Kind()
@@ -232,10 +236,16 @@ func (p Prompt) RequestKind() string {
 // ToolName is the tool the prompt is about, "" when it names none or is not
 // about a tool.
 func (p Prompt) ToolName() string {
-	if pseudo(p.Tool) {
+	if !p.Literal && pseudo(p.Tool) {
 		return ""
 	}
 	return p.Tool
+}
+
+// CallPrompt is the prompt a call of agent answers once it ends: one about
+// the call's tool, by the same agent.
+func CallPrompt(agent string, c Call) Prompt {
+	return Prompt{Agent: c.Agent, Tool: c.Tool, Literal: proc.Declarable(agent)}
 }
 
 // Transition is the effect of one hook event.
@@ -294,6 +304,9 @@ func Map(agent string, p Payload) Transition {
 	case proc.OMP:
 		return mapOMP(p)
 	}
+	if proc.Declarable(agent) {
+		return mapDeclared(p)
+	}
 	return Transition{}
 }
 
@@ -317,8 +330,9 @@ func subagentLifecycle(p Payload) bool {
 	return false
 }
 
-func ask(p Payload, tool string) Transition {
-	pr := Prompt{Agent: p.AgentID, Tool: tool}
+func ask(p Payload, tool string) Transition { return asks(p, Prompt{Agent: p.AgentID, Tool: tool}) }
+
+func asks(p Payload, pr Prompt) Transition {
 	return Transition{Action: Ask, State: Blocked, Kind: pr.Kind(), Turn: turn(p), Prompt: pr}
 }
 
@@ -468,6 +482,61 @@ func mapCodex(p Payload) Transition {
 			return Transition{Action: Set, State: Idle, Turn: turn(p), KeepSubagents: true}
 		}
 		return Transition{Action: Set, State: Working, Turn: turn(p), KeepSubagents: true}
+	case "SessionEnd":
+		return Transition{Action: End}
+	}
+	return Transition{}
+}
+
+// mapDeclared maps the events of a declared agent, a program tmag does not
+// know that reports itself under its own name (see proc.Declarable): the
+// hook events Claude Code and Codex share, in their meaning there, with
+// PostToolUseFailure, PostToolBatch, StopFailure and Elicitation as Claude
+// Code has them, and PreModelRequest and Interrupt as Codex does. Nothing
+// here depends on a tool's name: a declared agent's tools are its own, and
+// its permission requests are literal (see Prompt.Literal). An
+// event about a subagent changes only what is that subagent's: its turn's
+// end, failure or compaction leaves the main turn as it is.
+func mapDeclared(p Payload) Transition {
+	if subagentLifecycle(p) {
+		return Transition{}
+	}
+	switch p.HookEventName {
+	case "StopFailure", "PreCompact", "PostCompact":
+		if p.AgentID != "" {
+			return Transition{}
+		}
+	}
+	switch p.HookEventName {
+	case "SessionStart":
+		return started(p)
+	case "UserPromptSubmit":
+		return promptSubmitted(p)
+	case "PreToolUse":
+		return start(p)
+	case "PermissionRequest":
+		return asks(p, Prompt{Agent: p.AgentID, Tool: p.ToolName, Literal: true})
+	case "Elicitation":
+		// A question for the person that is about no tool call.
+		return ask(p, elicitation)
+	case "ElicitationResult":
+		return answer(p, elicitation)
+	case "PostToolUse", "PostToolUseFailure":
+		return finish(p)
+	case "PostToolBatch", "PreModelRequest":
+		return settle(p)
+	case "SubagentStart":
+		return spawn(p)
+	case "SubagentStop":
+		return reap(p)
+	case "Stop", "Interrupt":
+		return Transition{Action: Set, State: Idle, Turn: turn(p)}
+	case "StopFailure":
+		return Transition{Action: Set, State: Idle, Kind: KindError, Turn: turn(p), Reason: p.Error, KeepSubagents: true}
+	case "PreCompact":
+		return Transition{Action: Set, State: Working, Kind: KindCompacting, Turn: turn(p), KeepSubagents: true}
+	case "PostCompact":
+		return compacted(p)
 	case "SessionEnd":
 		return Transition{Action: End}
 	}

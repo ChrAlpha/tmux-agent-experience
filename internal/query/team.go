@@ -298,7 +298,7 @@ func answered(d Delivery, err error) bool {
 // that asker no longer runs: a reply to it has nowhere to go. err, why the
 // target did not resolve, is returned with what closing met.
 func forgetAsker(ctx context.Context, log *eventlog.Log, v View, c Caller, target string, err error) error {
-	if c.By == nil || c.By.Session == "" || !errors.Is(err, ErrNotFound) || len(target) < 4 {
+	if c.By == nil || c.By.Session == "" || !errors.Is(err, ErrNotFound) {
 		return err
 	}
 	store := session.Store{Dir: log.Dir}
@@ -309,7 +309,8 @@ func forgetAsker(ctx context.Context, log *eventlog.Log, v View, c Caller, targe
 		}
 		closed := false
 		for _, o := range slices.Clone(rec.Owes) {
-			if _, runs := v.record(o.To.Agent, o.To.Session); !runs && strings.HasPrefix(o.To.Session, target) {
+			names := o.To.Session == target || len(target) >= minIDPrefix && strings.HasPrefix(o.To.Session, target)
+			if _, runs := v.record(o.To.Agent, o.To.Session); !runs && names {
 				closed = rec.Settle(o.ID) || closed
 			}
 		}

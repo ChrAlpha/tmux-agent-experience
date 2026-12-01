@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -335,8 +337,23 @@ func TestStore(t *testing.T) {
 			t.Errorf("Put accepted id %q", id)
 		}
 	}
-	if err := s.Put(ctx, Record{Agent: "aider", ID: "s1"}); err == nil {
-		t.Error("Put accepted an unknown agent")
+	for _, agent := range []string{"bash", "../x", "Gemini", ""} {
+		if err := s.Put(ctx, Record{Agent: agent, ID: "s1"}); err == nil {
+			t.Errorf("Put accepted agent %q", agent)
+		}
+	}
+	// A declared agent's sessions are kept beside the others, after them.
+	for _, r := range []Record{{Agent: "gemini", ID: "g1"}, {Agent: proc.Pi, ID: "p1"}} {
+		if err := s.Put(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(s.Dir, "sessions", "bash"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	all, faults, err = s.All(ctx)
+	if err != nil || len(faults) != 0 || len(all) != 2 || all[0].Agent != proc.Pi || all[1].Agent != "gemini" {
+		t.Fatalf("All = %+v, %v, %v", all, faults, err)
 	}
 }
 
@@ -799,5 +816,21 @@ func TestEventsReportWhatASessionOwes(t *testing.T) {
 	rec.Report(&ev)
 	if len(ev.Owes) != 1 || ev.Owes[0] != rec.Owes[0] {
 		t.Fatalf("event owes = %+v", ev.Owes)
+	}
+}
+
+// A declared agent's tools are its own: a permission request about one
+// named as Claude Code's question or plan tool asks for permission, names
+// its tool, and closes when a call of that tool ends.
+func TestADeclaredAgentsPromptIsLiteral(t *testing.T) {
+	cur := Record{Agent: "gemini", ID: "g1", Main: adapter.Working, Turn: "t1", Since: t0}
+	for _, tool := range []string{"AskUserQuestion", "ExitPlanMode", "@mcp"} {
+		rec, _ := Apply(cur, adapter.Map("gemini", adapter.Payload{HookEventName: "PermissionRequest", TurnID: "t1", ToolName: tool}), t0)
+		is(t, rec, adapter.Blocked, adapter.KindPermission)
+		if refs := rec.RequestRefs(); len(refs) != 1 || refs[0].Kind != adapter.KindPermission || refs[0].Tool != tool {
+			t.Fatalf("%s: requests %+v", tool, refs)
+		}
+		rec, _ = Apply(rec, adapter.Map("gemini", adapter.Payload{HookEventName: "PostToolUse", TurnID: "t1", ToolName: tool, ToolUseID: "c1"}), t0)
+		is(t, rec, adapter.Working, "")
 	}
 }
