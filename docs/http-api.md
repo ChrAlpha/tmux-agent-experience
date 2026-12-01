@@ -18,6 +18,15 @@ public HTTPS origin explicitly. CORS permits
 Authorization, Content-Type and Last-Event-ID for GET/POST/OPTIONS. CORS and Host
 checks are browser/deployment restrictions, not proof of the owner.
 
+Serve may also give a page: with `--page DIR`, an absolute directory that
+holds an `index.html`, every GET or HEAD of a path outside `/v2/` is a file of
+DIR, `/` its `index.html`, given without a credential to whoever the Host and
+Origin checks admit, as the file is when asked, so a page unpacked again in
+DIR is the next load's. A path that names no regular file in DIR, a
+directory or a symbolic link out of DIR among them, is 404, and another
+method 405. A client release unpacked in DIR is then served on the API's own
+origin, by serve alone.
+
 Every data request carries `Authorization: Bearer <token>`. All credentials
 represent the owner, with the same authority and all the common operation gates.
 Local `tmag auth` management issues invitations or revokes credentials, and so

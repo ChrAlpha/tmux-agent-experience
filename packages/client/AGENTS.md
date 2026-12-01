@@ -1,9 +1,10 @@
 # AGENTS.md
 
 This package is a page for a phone: Preact components in TypeScript that
-Vite builds into static files, which `tailscale serve`, or any server that also
-proxies `/v2/` to `tmag serve`, serves as they are, and `/NAME/v2/` to the
-`tmag serve` of each other computer it works with. README.md says what it shows
+Vite builds into static files, which `tmag serve --page` serves beside its
+API, or `tailscale serve`, or any server that also proxies `/v2/` to `tmag
+serve`, serves as they are, with `/NAME/v2/` proxied to the `tmag serve` of
+each other computer it works with. README.md says what it shows
 and how to set it up.
 
 ## Promises

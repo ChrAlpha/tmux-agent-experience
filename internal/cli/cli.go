@@ -72,8 +72,8 @@ Usage:
                 <target> [--client C] [--json] show the person the target's pane, on the
                                                client they used last
   tmag notify   [--json]                       send a test alert through @tmag-notify
-  tmag serve    [--addr ADDR] [--host HOST]... [--origin ORIGIN]...
-                                               local HTTP API, until stopped
+  tmag serve    [--addr ADDR] [--host HOST]... [--origin ORIGIN]... [--page DIR]
+                                               local HTTP API, and the page in DIR, until stopped
   tmag auth     issue|pair LABEL [--ttl D] [--json]
                 list [--json] | revoke ID|--all [--json]
                                                manage owner client credentials

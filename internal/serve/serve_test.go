@@ -8,6 +8,8 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -85,6 +87,76 @@ func TestAdmissionAndIndependentContract(t *testing.T) {
 	preflight := call(s, "OPTIONS", "/v2/act", "", "", "box.example", "https://client.example")
 	if preflight.Code != 204 || preflight.Header().Get("Access-Control-Allow-Origin") != "https://client.example" {
 		t.Fatal("explicit client origin cannot preflight")
+	}
+}
+
+// A page's files are served beside the API to whoever the Host and Origin
+// checks admit, as they are when asked, and nothing outside their directory.
+func TestPageIsItsFiles(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "web")
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("index.html", "<!doctype html>one")
+	write("assets/app.js", "export {}")
+	if err := os.WriteFile(filepath.Join(base, "secret"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "secret"), filepath.Join(dir, "out")); err != nil {
+		t.Fatal(err)
+	}
+	store := auth.Store{Dir: t.TempDir()}
+	run := func(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int { return 0 }
+	for _, bad := range []string{"web", filepath.Join(base, "none"), base} {
+		if _, err := New(Config{Auth: store, Run: run, Page: bad}); err == nil {
+			t.Errorf("a page in %s was taken", bad)
+		}
+	}
+	s, err := New(Config{Auth: store, Run: run, Hosts: []string{"box.example"}, Page: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []struct {
+		method, path, host string
+		status             int
+		body, typ          string
+	}{
+		{"GET", "/", "", 200, "<!doctype html>one", "text/html"},
+		{"GET", "/assets/app.js", "box.example", 200, "export {}", "javascript"},
+		{"HEAD", "/assets/app.js", "", 200, "", "javascript"},
+		{"GET", "/assets/../index.html", "", 200, "<!doctype html>one", "text/html"},
+		{"GET", "/assets", "", 404, "", ""},
+		{"GET", "/missing.js", "", 404, "", ""},
+		{"GET", "/out", "", 404, "", ""},
+		{"GET", "/../secret", "", 404, "", ""},
+		{"POST", "/", "", 405, "", ""},
+		{"GET", "/", "evil.example", 403, "", ""},
+		{"GET", "/v2/list", "", 401, "", ""},
+		{"GET", "/v2", "", 401, "", ""},
+	} {
+		res := call(s, v.method, v.path, "", "", v.host, "")
+		if res.Code != v.status || v.body != "" && res.Body.String() != v.body || !strings.Contains(res.Header().Get("Content-Type"), v.typ) {
+			t.Errorf("%s %s on %q = %d %q %q", v.method, v.path, v.host, res.Code, res.Body.String(), res.Header().Get("Content-Type"))
+		}
+		if res.Code == 200 && res.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s %s caches as %q", v.method, v.path, res.Header().Get("Cache-Control"))
+		}
+	}
+	// A page unpacked again into a new directory of the same name is the
+	// page from then on.
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	write("index.html", "<!doctype html>two")
+	if res := call(s, "GET", "/", "", "", "", ""); res.Code != 200 || res.Body.String() != "<!doctype html>two" {
+		t.Errorf("the updated page = %d %q", res.Code, res.Body.String())
 	}
 }
 func TestActionsPreserveArgumentsAndGates(t *testing.T) {
