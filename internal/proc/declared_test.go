@@ -85,11 +85,45 @@ func TestProgramName(t *testing.T) {
 
 // The interpreters as they run: what the kernel names their processes, and
 // the command lines it keeps, are what ProgramName reads.
+// ps joins a process's arguments with spaces: a script's absolute path runs
+// as far as the file it names, so a space in it splits nothing.
+func TestProgramNameOfAScriptPathWithSpaces(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "Test Agents", "bin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := filepath.Join(dir, "lapwing")
+	if err := os.WriteFile(script, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		p    Process
+		want string
+	}{
+		{Process{Comm: "node", Args: "node " + script + " review the adapter"}, "lapwing"},
+		{Process{Comm: "Python", Args: "/usr/bin/python3 " + script}, "lapwing"},
+		{Process{Comm: "bun", Args: "bun run " + script + " --fast"}, "lapwing"},
+		// A path that names no file keeps its first word.
+		{Process{Comm: "node", Args: "node /nowhere/Test Agents/bin/lapwing"}, "Test"},
+		// Boundaries the platform kept are kept.
+		{Process{Comm: "node", Argv: []string{"node", filepath.Join(filepath.Dir(dir), "Test"), "Agents"}}, "Test"},
+	} {
+		if got := ProgramName(c.p); got != c.want {
+			t.Errorf("ProgramName(%q) = %q, want %q", c.p.Args, got, c.want)
+		}
+	}
+}
+
 func TestProgramNameOfRealInterpreters(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("no process table to read")
 	}
-	dir := t.TempDir()
+	// In a directory whose name has a space, which ps on macOS shows joined
+	// with the other arguments.
+	dir := filepath.Join(t.TempDir(), "Test Agents")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		interpreter, body string
 	}{

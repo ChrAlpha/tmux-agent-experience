@@ -1,6 +1,7 @@
 package proc
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -99,9 +100,11 @@ const commLen = 15
 // of it, and argv[0] the rest), or the script an interpreter runs when its
 // first argument names it, as a script's #! line runs it (`node
 // /usr/local/bin/gemini` runs gemini), with `python -m MODULE` the module's
-// package and `bun run SCRIPT` and `deno run SCRIPT` their script. tmag
-// guesses no other argument: an interpreter given options before its script
-// runs itself as far as tmag tells. It is "" for a process the table cannot
+// package and `bun run SCRIPT` and `deno run SCRIPT` their script; where ps
+// joined the arguments with spaces (macOS), the script's absolute path runs
+// as far as the file it names. tmag guesses no other argument: an
+// interpreter given options before its script runs itself as far as tmag
+// tells. It is "" for a process the table cannot
 // tell.
 func ProgramName(p Process) string {
 	if p.Uncertain {
@@ -119,20 +122,44 @@ func ProgramName(p Process) string {
 	if rt == "" || len(argv) < 2 {
 		return name
 	}
-	first, script := argv[1], ""
+	first, at := argv[1], 0
 	switch {
 	case rt == "python" && first == "-m" && len(argv) > 2:
 		pkg, _, _ := strings.Cut(argv[2], ".")
 		return pkg
 	case (rt == "bun" || rt == "deno") && first == "run" && len(argv) > 2:
-		script = argv[2]
+		at = 2
 	case rt != "deno":
-		script = first
+		at = 1
 	}
-	if script == "" || strings.HasPrefix(script, "-") {
+	if at == 0 || strings.HasPrefix(argv[at], "-") {
 		return name
 	}
+	script := argv[at]
+	if p.Argv == nil {
+		script = pathOf(argv[at:])
+	}
 	return filepath.Base(script)
+}
+
+// pathOf is the path the first of words begins, for a command line ps
+// joined with spaces (macOS): an absolute path that names no file alone, but
+// with the words after it names one, holds those spaces.
+func pathOf(words []string) string {
+	if !filepath.IsAbs(words[0]) || exists(words[0]) {
+		return words[0]
+	}
+	for i := 2; i <= len(words); i++ {
+		if path := strings.Join(words[:i], " "); exists(path) {
+			return path
+		}
+	}
+	return words[0]
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // DeclaredHost is the process a declared agent's hook runs under, as HostOf
