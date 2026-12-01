@@ -139,9 +139,12 @@ your model runs is your agent's: tmag writes its first line and names your
 session there, as long as the process serves one session. While it serves
 several, tmag cannot tell which one runs the command, and refuses it
 `send` and `interrupt` on each of them as on itself. tmag carries no
-answer to a permission prompt of yours, types nothing into your agent's
-terminal and keeps none of its permission settings: a Claude Code session
-that bypasses its prompts holds your agent's messages for the person.
+answer to a permission prompt of yours, gives your agent prompts and
+interrupts through its inbox alone, never its terminal, and keeps none of
+its permission settings: a Claude Code session that bypasses its prompts
+holds your agent's messages for the person. Only the person types into
+your agent's pane, with `tmag keys` on the screen they read, as into any
+pane.
 
 ## Checking it
 

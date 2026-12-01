@@ -129,7 +129,8 @@ promise is documented in the package, and changes with it.
   nearer; from then on the agent is that process, never its program's name,
   and its session stays with that process while it runs.
   Nothing a declared agent reports grants anything: tmag keeps no permission
-  class or transcript for it, and reaches it through its inbox alone.
+  class or transcript for it, and gives it prompts and interrupts through
+  its inbox alone.
 - **Locks.** A session changes under its lock, a pane under its own; whoever
   takes both takes the pane's first. Each change is decided again under the
   lock and logged before it is released.
