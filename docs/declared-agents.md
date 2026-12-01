@@ -98,6 +98,10 @@ Each keeps the meaning Claude Code's and Codex's hooks give it.
 | `PreCompact`, `PostCompact` | a compaction starts and ends | compacting, then working again (`auto`) or idle (`manual`) |
 | `SessionEnd` | the session ends | its end |
 
+An event with `agent_id` is that subagent's: its tool calls, permission
+requests and questions are the session's, and its own session start and
+end, prompts, end of turn, failure and compaction change nothing.
+
 Name every turn with an id of its own, and give the same `turn_id` to every
 event of that turn: tmag tells that a prompt it delivered started a turn from
 a turn id other than the last, and reads the reply of the turn your hooks

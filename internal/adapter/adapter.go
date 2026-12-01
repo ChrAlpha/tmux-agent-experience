@@ -482,10 +482,18 @@ func mapCodex(p Payload) Transition {
 // hook events Claude Code and Codex share, in their meaning there, with
 // PostToolUseFailure, PostToolBatch, StopFailure and Elicitation as Claude
 // Code has them, and PreModelRequest and Interrupt as Codex does. Nothing
-// here depends on a tool's name: a declared agent's tools are its own.
+// here depends on a tool's name: a declared agent's tools are its own. An
+// event about a subagent changes only what is that subagent's: its turn's
+// end, failure or compaction leaves the main turn as it is.
 func mapDeclared(p Payload) Transition {
 	if subagentLifecycle(p) {
 		return Transition{}
+	}
+	switch p.HookEventName {
+	case "StopFailure", "PreCompact", "PostCompact":
+		if p.AgentID != "" {
+			return Transition{}
+		}
 	}
 	switch p.HookEventName {
 	case "SessionStart":
