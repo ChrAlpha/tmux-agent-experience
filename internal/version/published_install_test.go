@@ -1,9 +1,11 @@
 package version
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"testing"
+	"time"
 )
 
 // Run against the public tag and its archives in a private tmux server.
@@ -19,9 +21,12 @@ func TestPublishedTPMInstall(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", scratch+"/state")
 	t.Setenv("TMAG_STATE_DIR", scratch+"/records")
 	t.Setenv("TMUX_PLUGIN_MANAGER_PATH", scratch+"/plugins/")
-	cmd := exec.Command("bash", "-ec", `
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", "-exc", `
 unset TMUX TMUX_PANE
 export GIT_TERMINAL_PROMPT=0
+export GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$TMUX_PLUGIN_MANAGER_PATH"
 git clone -q https://github.com/tmux-plugins/tpm.git "${TMUX_PLUGIN_MANAGER_PATH}tpm"
 git -C "${TMUX_PLUGIN_MANAGER_PATH}tpm" checkout -q --detach e261deb1b47614eed3400089ce7197dc68acc4eb
@@ -47,9 +52,14 @@ tmux list-keys -T prefix | grep 'M-a .*setup'
 uname -sm
 "$plugin/bin/tmag" version
 `)
-	out, err := cmd.CombinedOutput()
-	t.Logf("%s", out)
-	if err != nil {
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.WaitDelay = 3 * time.Second
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			processes, _ := exec.Command("ps", "-axo", "pid,ppid,stat,comm").Output()
+			t.Logf("processes after timeout:\n%s", processes)
+		}
 		t.Fatal(err)
 	}
 }
