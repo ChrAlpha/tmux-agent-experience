@@ -2,15 +2,19 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/answer"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc/svctest"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/sockettest"
@@ -110,4 +114,61 @@ func TestApprovalIsTheRequestsCall(t *testing.T) {
 func isRefused(err error, reason string) bool {
 	var r *RefusedError
 	return errors.As(err, &r) && r.Reason == reason
+}
+
+// A decision for a dialog Claude Code's status shows closed is not handed to
+// its answer hook, which may not have looked yet: the request closes under
+// the session's lock, as the person answered it, and answer is refused.
+func TestAnswerRefusesADialogTheAgentShowsClosed(t *testing.T) {
+	ctx := context.Background()
+	log := eventlog.Open(t.TempDir())
+	store := session.Store{Dir: log.Dir}
+	tb, err := proc.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, ok := tb.Get(os.Getpid())
+	if !ok || self.Start == "" {
+		t.Fatal("this process is not in its own process table")
+	}
+	status := filepath.Join(t.TempDir(), "status.json")
+	rec := session.Record{
+		Agent: proc.Claude, ID: "c1", Main: adapter.Working, Turn: "t1", LastHookAt: time.Now().Add(-time.Second),
+		Host: session.Host{PID: self.PID, Start: self.Start, Role: proc.Terminal}, StatusFile: status,
+		Requests: []session.Request{{ID: "r1", Prompt: adapter.Prompt{Tool: "Bash"}, Turn: "t1", Hook: true, Since: time.Now().UTC()}},
+	}
+	if err := store.Put(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := answer.Listen(ctx, log.Dir, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	waiting, stop := context.WithCancel(ctx)
+	defer stop()
+	printed := make(chan []byte, 1)
+	go answer.Wait(waiting, ln, answer.Asked{Tool: "Bash"}, func(out []byte) error { printed <- out; return nil })
+	body, _ := json.Marshal(map[string]any{"sessionId": "c1", "status": "busy", "statusUpdatedAt": time.Now().UnixMilli(), "procStart": self.Start})
+	if err := os.WriteFile(status, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = answerHook(ctx, log, Session{ID: "c1", Agent: proc.Claude, Runtime: string(proc.Terminal)}, "r1", answer.Decision{Behavior: answer.Allow}, Caller{})
+	var refused *RefusedError
+	if !errors.As(err, &refused) || refused.Reason != RefuseChanged {
+		t.Fatalf("answer = %v, want refused changed", err)
+	}
+	select {
+	case out := <-printed:
+		t.Fatalf("the hook printed %s", out)
+	default:
+	}
+	got, ok, err := store.Get(ctx, proc.Claude, "c1")
+	if err != nil || !ok || len(got.Requests) != 0 || got.State() != adapter.Working {
+		t.Fatalf("session = %+v, %v, %v", got, ok, err)
+	}
+	events, err := log.Since(ctx, 0)
+	if err != nil || len(events) != 1 || events[0].Event != eventlog.Working {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
 }

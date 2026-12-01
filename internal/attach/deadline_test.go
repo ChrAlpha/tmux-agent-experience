@@ -3,11 +3,18 @@ package attach
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/sockettest"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 )
 
 func TestCanceledDiscoveryCannotReconcileAbsence(t *testing.T) {
@@ -27,6 +34,46 @@ func TestCanceledDiscoveryCannotReconcileAbsence(t *testing.T) {
 	}
 	if _, ok, err := store.Get(context.Background(), rec.Agent, rec.ID); !ok || err != nil {
 		t.Fatalf("canceled reconciliation removed session: ok=%v err=%v", ok, err)
+	}
+}
+
+// A server that listens but does not list its panes, as one too slow to
+// answer within its call's time does, is unlisted: the world proves nothing
+// of its panes. A socket no server listens on any more is listed, with no
+// pane: whatever ran there is gone.
+func TestAServerThatDoesNotListItsPanesIsUnlisted(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Skip("tmux not installed")
+	}
+	dir := sockettest.Dir(t)
+	t.Setenv("TMUX_TMPDIR", dir)
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_PANE", "")
+	sockets := filepath.Join(dir, fmt.Sprintf("tmux-%d", os.Getuid()))
+	if err := os.Mkdir(sockets, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// It takes connections and never answers, so a tmux client waits on it.
+	hung, err := net.Listen("unix", filepath.Join(sockets, "hung"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hung.Close()
+	// A server that ended without removing its socket leaves it so.
+	ended, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(sockets, "ended"), Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended.SetUnlinkOnClose(false)
+	if err := ended.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w := &World{}
+	if err := w.LoadPanes(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if w.Listed(tmux.ServerByName("hung").Socket) || !w.Listed(tmux.ServerByName("ended").Socket) || len(w.Panes) != 0 {
+		t.Fatalf("panes %+v, unlisted %v", w.Panes, w.Unlisted)
 	}
 }
 

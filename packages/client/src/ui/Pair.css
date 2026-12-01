@@ -1,0 +1,72 @@
+@layer screens {
+  /* Pairing: one column, narrow enough to take in at a glance, its title on
+     the keyline of what follows; the steps with their numerals in the
+     accent, the command to run as a block of code, the code to enter large,
+     in a terminal's letters. */
+  .screen.pair {
+    --measure: 480px;
+  }
+  .pair .pair-in {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s8);
+    padding-top: var(--s2);
+  }
+  .pair .lead {
+    font: var(--type-subtitle);
+    text-wrap: pretty;
+  }
+  .pair .steps {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+  }
+  .pair .steps > li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+    padding-left: var(--s8);
+    font: var(--type-secondary);
+    counter-increment: step;
+  }
+  .pair .steps > li + li {
+    margin-top: var(--s6);
+  }
+  /* The numeral sits on the line it begins, in the accent's light type. */
+  .pair .steps > li::before {
+    content: counter(step);
+    position: absolute;
+    top: -6px;
+    left: 0;
+    color: var(--accent-ink);
+    font: var(--type-title);
+  }
+  .pair .pair-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s5);
+  }
+  .pair .check {
+    margin-bottom: calc(-1 * var(--s2));
+  }
+  /* The code, as it is printed: large, in a terminal's letters, spaced out
+     to read across at a glance, and whole, in its groups, across the field
+     of the narrowest phone. */
+  .pair .code-field {
+    padding: var(--s2) var(--s3);
+    font: var(--type-mono);
+    font-size: clamp(18px, 7.7vw - 6px, 24px);
+    line-height: 32px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  /* The way to say a code is from another computer: words on the keyline,
+     which wrap where the column is narrow. */
+  .pair .elsewhere {
+    align-self: flex-start;
+    white-space: normal;
+    text-align: left;
+  }
+}

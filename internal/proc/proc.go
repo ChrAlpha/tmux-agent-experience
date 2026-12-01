@@ -35,6 +35,9 @@ type Process struct {
 	// Argv is the command line split into its arguments, when the platform
 	// keeps their boundaries (Linux); otherwise Args split on spaces.
 	Argv []string
+	// exited is true for a process that has exited, whose pid names it only
+	// until its parent reaps it: it runs no more, and no table holds it.
+	exited bool
 }
 
 // Foreground reports whether p's process group holds its terminal, so that
@@ -48,7 +51,7 @@ type Table struct {
 	complete bool
 }
 
-// NewTable indexes the given processes.
+// NewTable indexes the given processes, but those that have exited.
 func NewTable(ps []Process) *Table { return newTable(ps, true) }
 
 // newIncompleteTable indexes a partial view, such as a hook's own lineage.
@@ -58,6 +61,9 @@ func newIncompleteTable(ps []Process) *Table { return newTable(ps, false) }
 func newTable(ps []Process, complete bool) *Table {
 	t := &Table{byPID: make(map[int]Process, len(ps)), children: make(map[int][]int, len(ps)), complete: complete}
 	for _, p := range ps {
+		if p.exited {
+			continue
+		}
 		if p.Uncertain {
 			t.complete = false
 		}
@@ -358,15 +364,57 @@ func (t *Table) claudeWorker(p Process) bool {
 }
 
 // Running reports whether the process with this pid still runs and,
-// when start is set, is the one that started then. It reads one process where
-// the platform allows (Linux) and the whole table otherwise, and conservatively
-// preserves liveness on an unreadable process table. It is not proof of a
-// control channel.
+// when start is set, is the one that started then: one that exited runs no
+// more, though its pid names it until its parent reaps it. It reads one
+// process where the platform allows (Linux) and the whole table otherwise,
+// and conservatively preserves liveness on an unreadable process table. It
+// is not proof of a control channel.
 func Running(ctx context.Context, pid int, start string) bool {
 	if ctx.Err() != nil {
 		return true
 	}
 	return running(ctx, pid, start)
+}
+
+// Gone reports whether the process with this pid that started at start has
+// exited, for a watch that asks often: on Linux it reads that one process,
+// as Running does; elsewhere it asks the kernel whether any process has the
+// pid, which reads no process table, and so tells neither a pid reused since
+// nor a process that exited whose parent has yet to reap it. What it cannot
+// tell, it reports running.
+func Gone(ctx context.Context, pid int, start string) bool {
+	if pid <= 0 || ctx.Err() != nil {
+		return false
+	}
+	return gone(ctx, pid, start)
+}
+
+// StartedAt reports whether the process with this pid started at lstart, a
+// start as `LC_ALL=C TZ=UTC ps -o lstart=` prints it ("Tue Nov  3 07:52:51
+// 2026"), which is how Claude Code writes its own off Linux. A Process's
+// Start there is lstart in its reader's locale and time zone instead, so the
+// process's start is read again that way, and the two compared as the same
+// instant, whatever their spacing. What is no such start, or cannot be read
+// within ctx, is not the process's start.
+func StartedAt(parent context.Context, pid int, lstart string) bool {
+	want, ok := parseLstart(lstart)
+	if !ok || pid <= 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+	defer cancel()
+	cmd := helper.Command(ctx, "ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
+	cmd.Env = append(os.Environ(), "LC_ALL=C", "TZ=UTC")
+	out, err := cmd.Output()
+	got, ok := parseLstart(string(out))
+	return err == nil && ok && got.Equal(want)
+}
+
+// parseLstart reads a start as ps prints lstart in the C locale and UTC:
+// strftime's %c, whose day of the month a space pads.
+func parseLstart(s string) (time.Time, bool) {
+	t, err := time.Parse("Mon Jan _2 15:04:05 2006", strings.TrimSpace(s))
+	return t, err == nil
 }
 
 // Alive reports whether the process with p's pid is still p.
@@ -545,12 +593,17 @@ func parseProcStat(pid int, stat []byte) (Process, bool) {
 	if err1 != nil || err2 != nil || err3 != nil {
 		return Process{}, false
 	}
-	p := Process{PID: pid, PPID: ppid, PGID: pgid, TPGID: tpgid, Comm: string(stat[open+1 : end])}
+	p := Process{PID: pid, PPID: ppid, PGID: pgid, TPGID: tpgid, Comm: string(stat[open+1 : end]), exited: zombie(fields[0])}
 	if len(fields) > 19 {
 		p.Start = fields[19] // starttime, in clock ticks after boot
 	}
 	return p, true
 }
+
+// zombie reports whether a process's state, as /proc's stat or ps gives it,
+// is that of one that has exited: its parent has yet to reap it (Z), or is
+// reaping it (X).
+func zombie(state string) bool { return strings.HasPrefix(state, "Z") || strings.HasPrefix(state, "X") }
 
 // candidateCommand reports whether a process with this executable name may be
 // an agent or an agent's launcher: only those need their command line read.
@@ -575,9 +628,10 @@ func setCommandLine(p *Process, cmdline []byte) {
 func readPS(parent context.Context) ([]Process, error) {
 	ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 	defer cancel()
-	// lstart prints five words ("Tue Nov  3 09:12:22 2026"), before args so
-	// that the command line keeps its spaces.
-	cmd := helper.Command(ctx, "ps", "-A", "-ww", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "tpgid=", "-o", "lstart=", "-o", "args=")
+	// state prints one word, its first letter the process's state; lstart
+	// prints five words ("Tue Nov  3 09:12:22 2026"), before args so that the
+	// command line keeps its spaces.
+	cmd := helper.Command(ctx, "ps", "-A", "-ww", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "tpgid=", "-o", "state=", "-o", "lstart=", "-o", "args=")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil, err
@@ -594,7 +648,7 @@ func readPS(parent context.Context) ([]Process, error) {
 		if len(f) == 0 {
 			continue
 		}
-		if len(f) < 4+lstartWords {
+		if len(f) < 5+lstartWords {
 			return nil, fmt.Errorf("incomplete ps row")
 		}
 		var n [4]int
@@ -606,15 +660,15 @@ func readPS(parent context.Context) ([]Process, error) {
 		if bad {
 			return nil, fmt.Errorf("invalid ps process identity")
 		}
-		args := f[4+lstartWords:]
+		args := f[5+lstartWords:]
 		comm := ""
 		if len(args) > 0 {
 			comm = filepath.Base(args[0])
 		}
 		ps = append(ps, Process{
 			PID: n[0], PPID: n[1], PGID: n[2], TPGID: n[3],
-			Start: strings.Join(f[4:4+lstartWords], " "),
-			Comm:  comm, Args: strings.Join(args, " "),
+			Start: strings.Join(f[5:5+lstartWords], " "),
+			Comm:  comm, Args: strings.Join(args, " "), exited: zombie(f[4]),
 		})
 	}
 	if err := sc.Err(); err != nil {

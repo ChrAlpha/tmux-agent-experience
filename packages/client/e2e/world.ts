@@ -16,8 +16,11 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Credential, Session } from '../src/contract'
 
+/** The port the page is served on: TMAG_E2E_PORT, so that worlds can run beside each other. */
+export const port = Number(process.env.TMAG_E2E_PORT || 4173)
+
 /** Where the page is served; tmag serve accepts only this address. */
-export const origin = 'http://localhost:4173'
+export const origin = `http://localhost:${port}`
 
 /** A computer, by the name the page reaches it at: '' for the first. */
 export type At = '' | 'two'
@@ -64,7 +67,10 @@ function env(at: At = ''): NodeJS.ProcessEnv {
 // tmuxOn runs tmux on a computer's server, which starts with that
 // computer's environment, and gives it to what runs there.
 export const tmuxOn = (at: At, ...args: string[]) =>
-  execFileSync('tmux', ['-L', at ? `e2e-${at}` : 'e2e', '-f', '/dev/null', ...args], { env: env(at), encoding: 'utf8' })
+  execFileSync('tmux', ['-u', '-L', at ? `e2e-${at}` : 'e2e', '-f', '/dev/null', ...args], {
+    env: env(at),
+    encoding: 'utf8',
+  })
 
 /** tmux on the first computer's server. */
 export const tmux = (...args: string[]) => tmuxOn('', ...args)
@@ -85,20 +91,47 @@ export function person(command: string, at: At = ''): string {
 /** A pairing code of a computer, as `tmag auth pair` prints it. */
 export const pairingCode = (at: At = ''): string => JSON.parse(person('tmag auth pair e2e --json', at)).pairing.code
 
-/** A credential of its own on a computer, redeemed as the page would. */
-export async function credential(at: At = ''): Promise<Credential> {
+/** A credential of its own on a computer, redeemed from a code as another device would. */
+export async function redeem(code: string, at: At = ''): Promise<Credential> {
   const res = await fetch(`${origin}${at ? `/${at}` : ''}/v2/pair`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code: pairingCode(at) }),
+    body: JSON.stringify({ code }),
   })
   if (!res.ok) throw new Error(`pairing failed: HTTP ${res.status} ${await res.text()}`)
   const { id, label, token } = (await res.json()).credential
   return { id, label, token }
 }
 
+/** A credential of its own on a computer, redeemed as the page would. */
+export const credential = (at: At = '') => redeem(pairingCode(at), at)
+
+/** A credential paired through an invitation another credential made, as a device the page pairs is. */
+export async function credentialBy(by: Credential, label: string, at: At = ''): Promise<Credential> {
+  const res = await fetch(`${origin}${at ? `/${at}` : ''}/v2/credentials/pair`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${by.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ label }),
+  })
+  if (!res.ok) throw new Error(`inviting failed: HTTP ${res.status} ${await res.text()}`)
+  return redeem((await res.json()).pairing.code, at)
+}
+
+/** The ids of the credentials a computer admits. */
+export const admitted = (at: At = ''): string[] =>
+  JSON.parse(person('tmag auth list --json', at)).credentials.map((c: { id: string }) => c.id)
+
 /** Whether the first computer's tmag serves an operation. */
 export const serves = (operation: string) => (process.env.TMAG_E2E_OPERATIONS ?? '').split(',').includes(operation)
+
+/** Whether the first computer's tmag compares a directory's changes with a base. */
+export const compares = () => process.env.TMAG_E2E_BASE === '1'
+
+/** Whether the first computer's tmag reads a pane with its agent's title. */
+export const titles = () => process.env.TMAG_E2E_TITLES === '1'
+
+/** Whether the fake agent asks to approve a plan ("plan"), holds a turn on sleep ("sleep"), or quits on /quit ("quit"). */
+export const fakes = (what: 'plan' | 'sleep' | 'quit') => (process.env.TMAG_E2E_FAKE ?? '').split(',').includes(what)
 
 /** What an agent was given and how its dialogs were answered, line by line. */
 export const said = (a: Agent): string[] =>
@@ -165,7 +198,7 @@ export function addTurn(a: Agent, turn: { id: string; peer?: string; prompt?: st
   writeFileSync(path, lines.map((l) => `${JSON.stringify(l)}\n`).join(''), { flag: 'a' })
 }
 
-const port = (at: At) => process.env[at ? `TMAG_E2E_SERVE_PORT_${at.toUpperCase()}` : 'TMAG_E2E_SERVE_PORT']
+const servePort = (at: At) => process.env[at ? `TMAG_E2E_SERVE_PORT_${at.toUpperCase()}` : 'TMAG_E2E_SERVE_PORT']
 
 export function startServe(at: At = '') {
   tmuxOn(
@@ -174,7 +207,7 @@ export function startServe(at: At = '') {
     '-d',
     '-n',
     'serve',
-    `exec tmag serve --addr 127.0.0.1:${port(at)} --host localhost:4173 --origin ${origin}`,
+    `exec tmag serve --addr 127.0.0.1:${servePort(at)} --host localhost:${port} --origin ${origin}`,
   )
 }
 
@@ -232,6 +265,8 @@ export default async function setup() {
       `FAKE_OUT=${join(work, 'out')}`,
     ]
     if (a.agent === 'codex') fake.push(`FAKE_TITLE=${a.session.slice(0, 29)}... | ${a.name}`)
+    // ops titles its pane with its task, as Claude Code does.
+    if (a.name === 'ops') fake.push('FAKE_TASK_TITLE=1')
     tmuxOn(
       a.at,
       'new-window',
@@ -246,20 +281,46 @@ export default async function setup() {
   }
   for (const at of ['', 'two'] as const) {
     startServe(at)
-    await until('tmag serve', async () => !!(await fetch(`http://127.0.0.1:${port(at)}/v2/info`)))
+    await until('tmag serve', async () => !!(await fetch(`http://127.0.0.1:${servePort(at)}/v2/info`)))
   }
   await until('the agents', () => Object.values(agents).every((a) => session(a)?.state === 'idle'))
 
-  process.env.TMAG_SERVE = `http://127.0.0.1:${port('')}`
-  process.env.TMAG_COMPUTERS = `two=http://127.0.0.1:${port('two')},again=${process.env.TMAG_SERVE}`
+  process.env.TMAG_SERVE = `http://127.0.0.1:${servePort('')}`
+  process.env.TMAG_COMPUTERS = `two=http://127.0.0.1:${servePort('two')},again=${process.env.TMAG_SERVE}`
   const { preview } = await import('vite')
-  const server = await preview({ preview: { host: '127.0.0.1', port: 4173, strictPort: true } })
+  const server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true } })
 
   // What the first computer's tmag serves, which tests of what an older one
   // lacks ask for.
   const { token } = await credential()
   const info = await (await fetch(`${origin}/v2/info`, { headers: { Authorization: `Bearer ${token}` } })).json()
   process.env.TMAG_E2E_OPERATIONS = (info.operations ?? []).join(',')
+  // Whether it compares with a base, which its usage names: no operation says so.
+  let usage = ''
+  try {
+    usage = execFileSync('tmag', ['help'], { env: env(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  } catch (e) {
+    usage = String((e as { stdout?: string }).stdout ?? '')
+  }
+  process.env.TMAG_E2E_BASE = usage.includes('--base') ? '1' : ''
+  // Whether it reads a pane with its size and its agent's title, which came
+  // together: no operation says so, and no title shows before a task.
+  const shot = execFileSync('tmag', ['read', agents.api.session, '--lines', '1', '--json'], {
+    env: env(),
+    encoding: 'utf8',
+  })
+  process.env.TMAG_E2E_TITLES = 'width' in JSON.parse(shot) ? '1' : ''
+  // What the fake agent built from that source does that an older one did
+  // not: ask to approve a plan, hold a turn that sleep starts until it is
+  // ended, and quit on /quit.
+  const fake = readFileSync(join(src, 'internal', 'e2e', 'fakeagent', 'main.go'), 'utf8')
+  process.env.TMAG_E2E_FAKE = [
+    fake.includes('ExitPlanMode') && 'plan',
+    fake.includes('"sleep"') && 'sleep',
+    fake.includes('"/quit"') && 'quit',
+  ]
+    .filter(Boolean)
+    .join(',')
 
   return async () => {
     await server.close()

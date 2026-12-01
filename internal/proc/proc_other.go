@@ -2,7 +2,10 @@
 
 package proc
 
-import "context"
+import (
+	"context"
+	"syscall"
+)
 
 // snapshot reads every process from ps.
 func snapshot(ctx context.Context) ([]Process, error) { return readPS(ctx) }
@@ -23,3 +26,6 @@ func running(ctx context.Context, pid int, start string) bool {
 	t, err := Snapshot(ctx)
 	return err != nil || t.Alive(pid, start)
 }
+
+// gone asks the kernel whether the pid names any process.
+func gone(_ context.Context, pid int, _ string) bool { return syscall.Kill(pid, 0) == syscall.ESRCH }

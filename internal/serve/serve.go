@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/auth"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/notify"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/transcript"
@@ -43,6 +44,10 @@ type Config struct {
 	Origins []string // additional browser origins, compared as a browser sends them
 	Version string
 	Log     *log.Logger
+
+	// TmuxOptions reads global options of the tmux server serve runs for,
+	// in one tmux command, as tmux.Server.Options does; nil reads none.
+	TmuxOptions func(ctx context.Context, names ...string) (map[string]string, error)
 }
 type Server struct {
 	cfg     Config
@@ -428,9 +433,29 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "authorization_unavailable", "authorization store is unavailable")
 		return
 	}
+	doc := map[string]any{"schema": Schema, "state_schema": version.Schema, "version": s.cfg.Version, "instance": instance,
+		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys", "credentials"}}
+	if tells, known := s.tells(r.Context()); known {
+		doc["notify"] = tells
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"schema": Schema, "state_schema": version.Schema, "version": s.cfg.Version, "instance": instance,
-		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys", "credentials"}})
+	_ = json.NewEncoder(w).Encode(doc)
+}
+
+// tells reports whether serve's tmux server tells the person of alerts away
+// from the terminal (see notify.Tells), read within the request, and known
+// whether it could read the options that say so: a serve that reads no tmux
+// server, or a read that failed, knows nothing of it. What the command runs
+// stays unsaid: it may hold a secret, such as a topic to publish to.
+func (s *Server) tells(ctx context.Context) (tells, known bool) {
+	if s.cfg.TmuxOptions == nil {
+		return false, false
+	}
+	values, err := s.cfg.TmuxOptions(ctx, notify.Option, notify.AlertOption)
+	if err != nil {
+		return false, false
+	}
+	return notify.Tells(values[notify.Option], values[notify.AlertOption]), true
 }
 
 // credentials lists the credentials of the instance, as tmag auth list does:
@@ -617,6 +642,7 @@ type action struct {
 	Template string            `json:"template,omitempty"`
 	Dir      string            `json:"dir,omitempty"`
 	Worktree string            `json:"worktree,omitempty"`
+	Resume   bool              `json:"resume,omitempty"`
 	Text     string            `json:"text,omitempty"`
 	Screen   string            `json:"screen,omitempty"`
 	Keys     []string          `json:"keys,omitempty"`
@@ -647,6 +673,9 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 		args = append(args, "--dir="+a.Dir)
 		if a.Worktree != "" {
 			args = append(args, "--worktree="+a.Worktree)
+		}
+		if a.Resume {
+			args = append(args, "--resume")
 		}
 		args = append(args, "--", name)
 		if a.Text != "" {

@@ -1,0 +1,92 @@
+/* What every element starts from: nothing drawn that a component did not
+   ask for. A button is text until the kit gives it a kind. */
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+  html,
+  body {
+    margin: 0;
+    height: 100%;
+  }
+  body {
+    background: var(--paper);
+    color: var(--text-1);
+    font: var(--type-body);
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    font-synthesis-weight: none;
+  }
+  h1,
+  h2,
+  h3,
+  p,
+  figure,
+  fieldset,
+  legend {
+    margin: 0;
+    padding: 0;
+  }
+  fieldset {
+    min-width: 0;
+    border: 0;
+  }
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: inherit;
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  /* 16 px keeps iOS from zooming the page as a field takes focus. */
+  input,
+  textarea {
+    font-size: 16px;
+  }
+  a {
+    color: var(--accent-ink);
+    text-decoration: none;
+  }
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: var(--mono);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: rgb(63 81 181 / 0.24);
+  }
+  /* What assistive technology reads that the screen shows otherwise. */
+  .hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* What the page hides stays hidden whatever a component shows it as:
+   outside the layers, this comes after all of them. */
+[hidden] {
+  display: none;
+}

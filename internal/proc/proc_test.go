@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -220,6 +221,91 @@ func TestAliveComparesStart(t *testing.T) {
 	}
 }
 
+// Gone tells a process that exited, and on Linux one whose pid another
+// process took since; it never reports gone a process that runs.
+func TestGoneTellsAnExitedProcess(t *testing.T) {
+	ctx := context.Background()
+	child := exec.Command("sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = child.Process.Kill() }()
+	tb, err := Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := tb.Get(child.Process.Pid)
+	if !ok || p.Start == "" {
+		t.Fatalf("the child is not in the process table: %+v", p)
+	}
+	if Gone(ctx, p.PID, p.Start) || Gone(ctx, 0, "") {
+		t.Fatal("a running process, or no pid, reads gone")
+	}
+	if runtime.GOOS == "linux" && !Gone(ctx, p.PID, p.Start+"0") {
+		t.Fatal("a pid another process took reads as the process that started first")
+	}
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	if !Gone(ctx, p.PID, p.Start) {
+		t.Fatal("an exited process reads running")
+	}
+}
+
+// A process that exited and whose parent has yet to reap it, a zombie, runs
+// no more, though its pid still names it: no table holds it, whether read
+// from /proc or from ps, Running says it ended, and so does Gone where it
+// reads the process (Linux).
+func TestAZombieRunsNoMore(t *testing.T) {
+	ctx := context.Background()
+	child := exec.Command("sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
+	tb, err := Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := tb.Get(child.Process.Pid)
+	if !ok || p.Start == "" {
+		t.Fatalf("the child is not in the process table: %+v", p)
+	}
+	// Killed and not waited for, it is a zombie until this test reaps it.
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		out, err := exec.Command("ps", "-o", "state=", "-p", strconv.Itoa(p.PID)).Output()
+		if err != nil {
+			t.Skipf("ps does not show the child: %v", err)
+		}
+		if strings.HasPrefix(strings.TrimSpace(string(out)), "Z") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the killed child is in state %q", out)
+		}
+	}
+	if Running(ctx, p.PID, p.Start) || Running(ctx, p.PID, "") {
+		t.Error("a zombie runs")
+	}
+	if runtime.GOOS == "linux" && !Gone(ctx, p.PID, p.Start) {
+		t.Error("a zombie is not gone")
+	}
+	if tb, err := Snapshot(ctx); err != nil {
+		t.Fatal(err)
+	} else if _, ok := tb.Get(p.PID); ok {
+		t.Error("the process table holds a zombie")
+	}
+	ps, err := readPS(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := NewTable(ps).Get(p.PID); ok {
+		t.Error("the table ps reads holds a zombie")
+	}
+}
+
 func TestPromptNamingAServiceIsNotAService(t *testing.T) {
 	// codex "fix app-server issue": the prompt is one argument.
 	p := Process{Comm: "codex", Argv: []string{"/usr/bin/codex", "fix app-server issue"}, Args: "/usr/bin/codex fix app-server issue"}
@@ -367,6 +453,96 @@ func TestPSFallbackReadsProcessGroupsAndStart(t *testing.T) {
 		}
 	}
 	t.Fatal("ps did not list this process")
+}
+
+// Claude Code writes its own start off Linux as `LC_ALL=C TZ=UTC ps -o
+// lstart=` prints it, trimmed at its ends, where tmag's process table reads
+// lstart in its reader's time zone, eight hours east here, and joins its
+// words: the two name the same instant of a process started on a day below
+// 10, which ps pads, and only that instant of only that process.
+func TestStartedAtTakesClaudeCodesStartForTheSameInstant(t *testing.T) {
+	dir := t.TempDir()
+	// ps for process 42, started on 2026-11-03 at 07:52:51 UTC, in the C
+	// locale.
+	shim := `#!/bin/sh
+case $TZ in
+UTC) start='Tue Nov  3 07:52:51 2026' ;;
+TST-8) start='Tue Nov  3 15:52:51 2026' ;;
+*) exit 1 ;;
+esac
+case " $* " in
+*" -A "*) echo "   42     1    42    -1 Ss   $start claude" ;;
+*" -p 42 "*) echo "$start" ;;
+*) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "ps"), []byte(shim), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("TZ", "TST-8")
+	ctx := context.Background()
+	table, err := readPS(ctx)
+	if err != nil || len(table) != 1 || table[0].Start != "Tue Nov 3 15:52:51 2026" {
+		t.Fatalf("tmag reads %+v, %v", table, err)
+	}
+	own := table[0].Start
+	const claude = "Tue Nov  3 07:52:51 2026"
+	for _, start := range []string{claude, "Tue Nov 3 07:52:51 2026"} {
+		if !StartedAt(ctx, 42, start) {
+			t.Errorf("%q is not the start of the process tmag reads as started at %q", start, own)
+		}
+	}
+	for _, c := range []struct {
+		pid   int
+		start string
+	}{
+		{42, own}, // tmag's own reading, taken for UTC
+		{42, "Tue Nov  3 07:52:52 2026"},
+		{42, "7362204"},
+		{42, ""},
+		{43, claude},
+	} {
+		if StartedAt(ctx, c.pid, c.start) {
+			t.Errorf("%q is the start of process %d", c.start, c.pid)
+		}
+	}
+}
+
+// StartedAt reads a running process's start as Claude Code reads its own,
+// with the real ps, whatever zone its caller is in, and nothing of a
+// process that exited.
+func TestStartedAtReadsAProcessAsClaudeCodeReadsItsOwn(t *testing.T) {
+	t.Setenv("TZ", "TST-8")
+	ctx := context.Background()
+	lstart := func(pid int, env ...string) string {
+		t.Helper()
+		ps := exec.Command("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
+		ps.Env = append(os.Environ(), env...)
+		out, err := ps.Output()
+		if err != nil {
+			t.Skipf("ps unavailable: %v", err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	self := os.Getpid()
+	claude := lstart(self, "LC_ALL=C", "TZ=UTC")
+	if !StartedAt(ctx, self, claude) {
+		t.Fatalf("this process did not start at %q", claude)
+	}
+	if local := lstart(self, "LC_ALL=C"); StartedAt(ctx, self, local) {
+		t.Fatalf("this process started at %q, in UTC as at %q eight hours east", claude, local)
+	}
+	child := exec.Command("sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := lstart(child.Process.Pid, "LC_ALL=C", "TZ=UTC")
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	if StartedAt(ctx, child.Process.Pid, exited) {
+		t.Fatalf("a process that exited started at %q", exited)
+	}
 }
 
 func TestLookPathAll(t *testing.T) {

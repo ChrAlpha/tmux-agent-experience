@@ -10,6 +10,7 @@ import (
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/answer"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/driver"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
@@ -93,9 +94,9 @@ func Show(ctx context.Context, log *eventlog.Log, target, id string) (Asked, err
 // one: nobody, people, or agents too; no session answers its own. The
 // request must still be open, checked again under the session's lock; the
 // Answer event is logged before the lock is released. Delivery reaches the
-// request and no other; a request the person answered in the terminal a
-// moment before may take a decision the agent then ignores, which the
-// events that follow show.
+// request and no other; a request the person answered in the agent a moment
+// before, too soon for the agent's status to show it, may take a decision
+// the agent then ignores, which the events that follow show.
 func Answer(ctx context.Context, log *eventlog.Log, target, id string, d answer.Decision) (Delivery, error) {
 	v, caller, err := prepare(ctx, log)
 	if err != nil {
@@ -137,17 +138,28 @@ func answerGate(ctx context.Context, s Session, c Caller) error {
 // answerHook hands the decision to the answer hook waiting on the request,
 // under the session's lock: the hook prints it and leaves, the request
 // closes, and what the agent then does reaches tmag through hooks that wait
-// for the same lock.
+// for the same lock. A dialog the agent's status shows closed meanwhile is
+// closed first, under the same lock, as the person answered it: the agent
+// would ignore a decision now.
 func answerHook(ctx context.Context, log *eventlog.Log, s Session, id string, d answer.Decision, caller Caller) (Delivery, error) {
 	if answer.Probe(ctx, log.Dir, id) == answer.Dead {
 		return Delivery{}, noHook(s, id)
 	}
 	store := session.Store{Dir: log.Dir}
 	var dl Delivery
+	var settled session.Record
+	native := false
 	err := store.Lock(ctx, s.Agent, s.ID, func() error {
 		rec, ok, err := store.Get(ctx, s.Agent, s.ID)
 		if err != nil || !ok {
 			return sessionEnded(s.ID)
+		}
+		rec, native, err = attach.Env{Log: log, Store: store}.StatusLocked(ctx, rec)
+		if err != nil {
+			return err
+		}
+		if native {
+			settled = rec
 		}
 		if _, open := rec.Request(id); !open {
 			return &RefusedError{RefuseChanged, fmt.Sprintf("request %s of %s was answered or withdrawn", id, s.ID)}
@@ -168,6 +180,9 @@ func answerHook(ctx context.Context, log *eventlog.Log, s Session, id string, d 
 		dl = Delivery{Session: s, Via: driver.Hook, Seq: ev.Seq}
 		return nil
 	})
+	if native {
+		projectNative(ctx, log, store, settled)
+	}
 	return dl, err
 }
 

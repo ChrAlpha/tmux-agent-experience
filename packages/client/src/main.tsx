@@ -1,8 +1,12 @@
 import { render } from 'preact'
-import './app.css'
+import './styles/layers.css'
+import './styles/tokens.css'
+import './styles/base.css'
+import './ui/kit/kit.css'
 import { start } from './store'
 import { App } from './ui/App'
 import { registerAxiom } from './ui/axiom'
+import { headsUp } from './ui/headsUp'
 
 // The page fills the visual viewport, which a phone's keyboard shrinks while
 // its layout viewport stays: the header and the composer stay on screen. A
@@ -22,3 +26,4 @@ if (fit) {
 registerAxiom()
 render(<App />, document.body)
 start()
+headsUp()

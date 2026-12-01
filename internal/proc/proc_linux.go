@@ -121,7 +121,8 @@ func lineage(ctx context.Context, pid int) (*Table, error) {
 }
 
 // running reads one /proc entry. An entry that exists but cannot be read
-// counts as running.
+// counts as running; one of a process that exited, which its parent has
+// yet to reap, does not.
 func running(ctx context.Context, pid int, start string) bool {
 	p, ok := readProcEntry(ctx, pid)
 	if ctx.Err() != nil {
@@ -131,8 +132,11 @@ func running(ctx context.Context, pid int, start string) bool {
 		_, err := os.Stat("/proc/" + strconv.Itoa(pid))
 		return !os.IsNotExist(err)
 	}
-	return start == "" || p.Start == start
+	return !p.exited && (start == "" || p.Start == start)
 }
+
+// gone reads the one process.
+func gone(ctx context.Context, pid int, start string) bool { return !running(ctx, pid, start) }
 
 // readProcEntry reads one /proc entry: stat always, cmdline only when
 // the executable name can be an agent or launcher.

@@ -45,6 +45,12 @@ type Pane struct {
 	WindowName string
 	// TTY is the pane's terminal device.
 	TTY string
+	// Dead is true when the pane's program has ended and tmux keeps the
+	// pane, as its remain-on-exit option has it do; DeadStatus is the status
+	// the program exited with, as tmux gives it: "" until it has one, and
+	// for a program a signal ended.
+	Dead       bool
+	DeadStatus string
 	// Watched is true when an attached session shows this pane as its active pane.
 	Watched bool
 	Options map[string]string
@@ -78,12 +84,14 @@ func clean(name string) string {
 }
 
 // PaneFormat prints a pane as a line ParsePane reads: its identity, its
-// display, every tmag pane option and its title, free text cleaned.
+// display, whether its program ended, every tmag pane option and its title,
+// free text cleaned.
 var PaneFormat = func() string {
 	fields := []string{
 		"#{pane_id}", "#{pane_pid}", clean("pane_current_command"), clean("pane_current_path"),
 		clean("session_name"), "#{window_index}", "#{pane_index}", "#{pane_tty}",
 		"#{&&:#{session_attached},#{&&:#{window_active},#{pane_active}}}", clean("window_name"),
+		"#{pane_dead}", "#{pane_dead_status}",
 	}
 	for _, k := range OptionKeys {
 		fields = append(fields, clean(OptionPrefix+k))
@@ -227,7 +235,7 @@ func (s Server) Pane(ctx context.Context, id string) (Pane, error) {
 
 // ParsePane reads a line PaneFormat printed for a pane of s.
 func (s Server) ParsePane(line string) (Pane, bool) {
-	const fixed = 10
+	const fixed = 12
 	f := strings.Split(line, sep)
 	if len(f) != fixed+len(OptionKeys)+1 || !paneIDRE.MatchString(f[0]) {
 		return Pane{}, false
@@ -238,7 +246,7 @@ func (s Server) ParsePane(line string) (Pane, bool) {
 	p := Pane{
 		Server: s.Socket, ID: f[0], PID: pid, Command: f[2], Path: f[3],
 		Session: f[4], Window: win, Index: idx, TTY: f[7], Watched: f[8] == "1", WindowName: f[9],
-		Title: f[len(f)-1], Options: map[string]string{},
+		Dead: f[10] == "1", DeadStatus: f[11], Title: f[len(f)-1], Options: map[string]string{},
 	}
 	for i, k := range OptionKeys {
 		if v := f[fixed+i]; v != "" {
@@ -358,36 +366,56 @@ const nameTaken = "tmag-name-taken"
 
 // Shot is what a pane shows at one moment: its last lines as text, the same
 // lines with tmux's escapes for their colours and attributes, where the
-// cursor is, and a digest of all of them, so that a menu whose selection
-// moved reads, and shows, as another screen.
+// cursor is, the pane's size, and a digest of all of them, so that a menu
+// whose selection moved, or a pane resized, reads, and shows, as another
+// screen; and, beside them, the pane's title and directory, which the
+// digest leaves out: a title an agent animates is no other screen.
 type Shot struct {
 	Text   string
 	Ansi   string
 	Cursor string
-	Digest string
+	// Width and Height are the pane's size in cells.
+	Width, Height int
+	Digest        string
+	// Title and Path are the pane's title and current directory, control
+	// characters removed.
+	Title, Path string
 }
 
-// Shot captures the pane's last lines and its cursor in one tmux command.
+// Shot captures the pane's last lines, its cursor, its size, its title and
+// its directory in one tmux command.
 func (s Server) Shot(ctx context.Context, pane string, lines int) (Shot, error) {
 	out, err := s.Run(ctx, "capture-pane", "-p", "-e", "-J", "-t", pane, "-S", strconv.Itoa(-lines),
-		";", "display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y}")
+		";", "display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y} #{pane_width},#{pane_height}",
+		";", "display-message", "-p", "-t", pane, clean("pane_current_path")+sep+clean("pane_title"))
 	if err != nil {
 		return Shot{}, err
 	}
 	return shot(string(out)), nil
 }
 
-// shot reads capture-pane -e's output followed by the cursor's line.
+// shot reads capture-pane -e's output followed by the line of the cursor and
+// the pane's size, and the line of its directory and title.
 func shot(out string) Shot {
+	out, about := strings.TrimRight(out, "\n"), ""
+	if i := strings.LastIndexByte(out, '\n'); i >= 0 {
+		out, about = out[:i+1], out[i+1:]
+	}
+	path, title, _ := strings.Cut(about, sep)
 	sum := sha256.Sum256([]byte(out))
-	ansi, cursor := strings.TrimRight(out, "\n"), ""
+	ansi, last := strings.TrimRight(out, "\n"), ""
 	if i := strings.LastIndexByte(ansi, '\n'); i >= 0 {
-		ansi, cursor = ansi[:i], ansi[i+1:]
+		ansi, last = ansi[:i], ansi[i+1:]
 	} else {
-		ansi, cursor = "", ansi
+		ansi, last = "", ansi
 	}
 	ansi = strings.TrimRight(ansi, "\n") + "\n"
-	return Shot{Text: escapes.ReplaceAllString(ansi, ""), Ansi: ansi, Cursor: cursor, Digest: hex.EncodeToString(sum[:])}
+	s := Shot{Text: escapes.ReplaceAllString(ansi, ""), Ansi: ansi, Digest: hex.EncodeToString(sum[:]), Title: title, Path: path}
+	s.Cursor, last, _ = strings.Cut(last, " ")
+	width, height, _ := strings.Cut(last, ",")
+	s.Width, _ = strconv.Atoi(width)
+	s.Height, _ = strconv.Atoi(height)
+	return s
 }
 
 // escapes matches the escape sequences capture-pane -e writes: SGR and

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -83,6 +82,16 @@ func TestDoctorCountsHookCategories(t *testing.T) {
 	}
 }
 
+// A probe ends with the host: what the host left running with the stderr a
+// probe does not read holds nothing of the probe's.
+func TestHostProbeEndsWithTheHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if out, err := run(ctx, "/bin/sh", "-c", "printf v1.0; sleep 5 >/dev/null &"); err != nil || out != "v1.0" {
+		t.Fatalf("probe read %q: %v", out, err)
+	}
+}
+
 func TestHostProbeContainsHangingCommandAndRetainedPipe(t *testing.T) {
 	for _, script := range []string{"exec /bin/sleep 60", "/bin/sleep 60 & exit 0"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
@@ -98,8 +107,17 @@ func TestHostProbeContainsHangingCommandAndRetainedPipe(t *testing.T) {
 	if _, err := run(ctx, "/bin/sh", "-c", "exit 0"); !errors.Is(err, context.Canceled) {
 		t.Fatal("probe lost parent cancellation", err)
 	}
-	cap := &hostOutput{}
-	if n, err := cap.Write(bytes.Repeat([]byte{'x'}, (1<<20)+1)); err != nil || n != (1<<20)+1 || cap.Len() != 1<<20 || !cap.truncated {
-		t.Fatal("retained host output exceeded cap")
+}
+
+// A probe keeps at most 1 MiB of what a host prints, and refuses a host
+// that printed more.
+func TestHostProbeRefusesOutputPastItsBound(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if out, err := run(ctx, "/bin/sh", "-c", "head -c 1048576 /dev/zero"); err != nil || len(out) != 1<<20 {
+		t.Fatalf("a probe of 1 MiB kept %d bytes: %v", len(out), err)
+	}
+	if out, err := run(ctx, "/bin/sh", "-c", "head -c 1048577 /dev/zero"); err == nil || out != "" {
+		t.Fatalf("a probe past 1 MiB kept %d bytes: %v", len(out), err)
 	}
 }

@@ -1,0 +1,222 @@
+/* The page's tokens: classic Material Design's colours on Material's greys,
+   one type scale, a 4 px grid, and the shapes, depths and motion of the
+   Axiom Design System as the page uses them, light and dark.
+   The page is a plane, type-led, square and flat; what floats above it is
+   paper, with a black shadow and 2 px corners; the computer at home is seen
+   through a window, the terminal, dark in both themes. Type carries
+   hierarchy, colour carries state, depth carries what floats, motion
+   carries what changed. */
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* The plane, and paper at the depths it floats at. */
+    --paper: #fafafa;
+    --sheet: #ffffff;
+    --sheet-raised: #ffffff;
+    --text-1: #212121;
+    --text-2: #616161;
+    --text-3: #9e9e9e;
+    --rule: rgb(0 0 0 / 0.12);
+    --edge: rgb(0 0 0 / 0.42);
+    --hover: rgb(0 0 0 / 0.04);
+    --press: rgb(0 0 0 / 0.08);
+    --code: #eeeeee;
+    --code-inline: rgb(0 0 0 / 0.05);
+    --code-bar: #90a4ae;
+    /* Idle, and a computer that answers: Blue Grey, colour only as a quiet
+       signal. */
+    --idle: #546e7a;
+    --field: rgb(0 0 0 / 0.04);
+    --disabled-fill: rgb(0 0 0 / 0.12);
+
+    /* Roles, each a fill and an ink for text: Indigo 500 for what the
+       person does and has chosen, Pink 600 for what waits on them, Cyan 800
+       for what works, Red 700 for what failed or cannot be undone. Idle is
+       the absence of colour; green lives only in diffs. */
+    --accent: #3f51b5;
+    --accent-ink: #3949ab;
+    --accent-down: #303f9f;
+    --wash: rgb(63 81 181 / 0.08);
+    --needs: #d81b60;
+    --needs-ink: #c2185b;
+    --works: #00838f;
+    --works-ink: #006064;
+    --danger: #d32f2f;
+    --danger-ink: #c62828;
+    /* A mark of a role without words (an edge, a bar, a square, the dots
+       of work) takes its fill on the light plane, and its ink on a dark
+       one, where a fill is too dark to read as a mark: Indigo 500 and
+       Red 700 on #121212 are 2.7:1. */
+    --accent-mark: var(--accent);
+    --needs-mark: var(--needs);
+    --works-mark: var(--works);
+    --danger-mark: var(--danger);
+    --add: #2e7d32;
+    --added: #e8f5e9;
+    --removed: #ffebee;
+    --on-fill: #ffffff;
+    /* The snackbar is the inverse of what it floats over: dark on the
+       light plane; light on the dark one, and over the computer's window,
+       whose dark a dark snackbar would sink into. */
+    --snack: #323232;
+    --on-snack: #ffffff;
+    --snack-action: #9fa8da;
+
+    /* The terminal: the computer at home, seen through a window. Its 16
+       colours are the agent's, as a dark terminal draws them. */
+    --term-bg: #1b1b1b;
+    --term-fg: #e8e8e8;
+    --term-dim: rgb(255 255 255 / 0.6);
+    --term-rule: rgb(255 255 255 / 0.08);
+    --term-key: rgb(255 255 255 / 0.06);
+    --t0: #3a3f47;
+    --t1: #f2777a;
+    --t2: #8fd18a;
+    --t3: #e6c463;
+    --t4: #7aa6f2;
+    --t5: #d49ae6;
+    --t6: #70c9d2;
+    --t7: #c8c8cc;
+    --t8: #6b6b74;
+    --t9: #ff8f8f;
+    --t10: #a8e6a1;
+    --t11: #f5d97a;
+    --t12: #9dbdff;
+    --t13: #e6b3f5;
+    --t14: #8fe0e8;
+    --t15: #f5f5f7;
+
+    /* One family per voice, the platform's own: Segoe on Windows, SF on
+       Apple's, Roboto on Android, and Han text in simplified forms. Weight
+       300 only at 24 px and above. */
+    --sans:
+      "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+    --type-display: 300 32px / 38px var(--sans);
+    --type-title: 300 24px / 30px var(--sans);
+    --type-subtitle: 400 20px / 26px var(--sans);
+    --type-row: 400 17px / 22px var(--sans);
+    --type-body: 400 16px / 24px var(--sans);
+    --type-reading: 400 16px / 1.55 var(--sans);
+    --type-secondary: 400 15px / 21px var(--sans);
+    --type-label: 600 15px / 21px var(--sans);
+    --type-caption: 400 13px / 18px var(--sans);
+    --type-overline: 600 12px / 16px var(--sans);
+    --type-mono: 400 13px / 20px var(--mono);
+    --type-mono-small: 400 12px / 18px var(--mono);
+
+    /* Space on a 4 px grid; the page's margins; control sizes. */
+    --s1: 4px;
+    --s2: 8px;
+    --s3: 12px;
+    --s4: 16px;
+    --s5: 20px;
+    --s6: 24px;
+    --s8: 32px;
+    --s12: 48px;
+    --margin: max(20px, env(safe-area-inset-left));
+    --margin-end: max(20px, env(safe-area-inset-right));
+    --control: 44px;
+    --control-compact: 40px;
+    --bar: 56px;
+    --measure: 720px;
+    --narrow: 640px;
+    --list: 360px;
+
+    /* Square on the plane, 2 px on paper. */
+    --paper-radius: 2px;
+
+    /* Windows' curve for what enters, Material's for what changes in
+       place, and an accelerating one for what leaves. */
+    --enter: cubic-bezier(0.1, 0.9, 0.2, 1);
+    --standard: cubic-bezier(0.4, 0, 0.2, 1);
+    --exit: cubic-bezier(0.7, 0, 1, 0.5);
+    --t-press: 100ms;
+    --t-fade: 167ms;
+    --t-expand: 250ms;
+    --t-page: 367ms;
+  }
+
+  @media (min-width: 600px) {
+    :root {
+      --margin: max(24px, env(safe-area-inset-left));
+      --margin-end: max(24px, env(safe-area-inset-right));
+    }
+  }
+
+  @media (min-width: 1280px) {
+    :root {
+      --list: 400px;
+    }
+  }
+
+  /* Over the computer's window, the snackbar is light in either theme. */
+  .screen.window > .snack-slot {
+    --snack: #e0e0e0;
+    --on-snack: #212121;
+    --snack-action: #3f51b5;
+  }
+
+  /* What sits on the computer's window reads as on a dark page, in either
+     theme: the dark theme's values for text and controls. */
+  .screen.window > .scroll,
+  .screen.window .dock-in > :not(.cards) {
+    color-scheme: dark;
+    --text-1: rgb(255 255 255 / 0.87);
+    --text-2: rgb(255 255 255 / 0.6);
+    --text-3: rgb(255 255 255 / 0.38);
+    --rule: rgb(255 255 255 / 0.12);
+    --edge: rgb(255 255 255 / 0.5);
+    --hover: rgb(255 255 255 / 0.05);
+    --press: rgb(255 255 255 / 0.1);
+    --field: rgb(255 255 255 / 0.06);
+    --accent-ink: #9fa8da;
+    --needs-ink: #f48fb1;
+    --works-ink: #4dd0e1;
+    --danger-ink: #e57373;
+    --accent-mark: var(--accent-ink);
+    --needs-mark: var(--needs-ink);
+    --works-mark: var(--works-ink);
+    --danger-mark: var(--danger-ink);
+    color: var(--text-1);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #121212;
+      --sheet: #1e1e1e;
+      --sheet-raised: #242424;
+      --text-1: rgb(255 255 255 / 0.87);
+      --text-2: rgb(255 255 255 / 0.6);
+      --text-3: rgb(255 255 255 / 0.38);
+      --rule: rgb(255 255 255 / 0.12);
+      --edge: rgb(255 255 255 / 0.5);
+      --hover: rgb(255 255 255 / 0.05);
+      --press: rgb(255 255 255 / 0.1);
+      --code: rgb(255 255 255 / 0.06);
+      --code-inline: rgb(255 255 255 / 0.07);
+      --code-bar: #546e7a;
+      --idle: #90a4ae;
+      --field: rgb(255 255 255 / 0.06);
+      --disabled-fill: rgb(255 255 255 / 0.12);
+      --accent-ink: #9fa8da;
+      --wash: rgb(159 168 218 / 0.12);
+      --needs-ink: #f48fb1;
+      --works-ink: #4dd0e1;
+      --danger-ink: #e57373;
+      --accent-mark: var(--accent-ink);
+      --needs-mark: var(--needs-ink);
+      --works-mark: var(--works-ink);
+      --danger-mark: var(--danger-ink);
+      --add: #81c784;
+      --added: rgb(129 199 132 / 0.12);
+      --removed: rgb(229 115 115 / 0.12);
+      --snack: #e0e0e0;
+      --on-snack: #212121;
+      --snack-action: #3f51b5;
+      --term-bg: #0b0b0b;
+    }
+  }
+}

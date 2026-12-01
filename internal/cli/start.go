@@ -16,14 +16,16 @@ import (
 
 // cmdStart starts an agent in a window beside the pane tmag runs in, waits
 // until the pane shows its session, and gives it its first prompt as send
-// does. The first argument names an agent, or a template the person set as
-// @tmag-start-NAME.
+// does; with --resume, it opens the agent's picker of the sessions to
+// resume there instead, for the person. The first argument names an agent,
+// or a template the person set as @tmag-start-NAME.
 func (a *app) cmdStart(args []string) int {
 	fs := flag.NewFlagSet("start", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
 	dir := fs.String("dir", "", "")
 	branch := fs.String("worktree", "", "")
 	name := fs.String("name", "", "")
+	resume := fs.Bool("resume", false, "")
 	wait := fs.Bool("wait", false, "")
 	reply := fs.Bool("reply", false, "")
 	timeout := fs.Duration("timeout", 2*time.Minute, "")
@@ -43,7 +45,7 @@ func (a *app) cmdStart(args []string) int {
 	if err != nil {
 		return a.usageError("start", err)
 	}
-	o := query.StartOptions{Dir: *dir, Worktree: *branch, Name: *name, Ask: query.AskNoAnswer}
+	o := query.StartOptions{Dir: *dir, Worktree: *branch, Name: *name, Resume: *resume, Ask: query.AskNoAnswer, Shown: a.startShown}
 	if slices.Contains(proc.Agents, pos[0]) {
 		o.Agent = pos[0]
 	} else {
@@ -94,8 +96,17 @@ func (e notShownStart) Error() string { return e.err.Error() }
 func (e notShownStart) Unwrap() error { return e.err }
 
 // reportStart prints what a start opened, and the delivery of its prompt.
+// A resume's receipt names no session, and says it is one.
 func (a *app) reportStart(st query.Started) {
 	where := paneName(tmux.DefaultServer().Socket, st.Pane.Server, st.Pane.ID)
+	switch {
+	case st.Resume && a.json:
+		a.emit(map[string]any{"pane": st.Pane, "dir": st.Dir, "seq": st.Seq, "resume": true})
+		return
+	case st.Resume:
+		fmt.Fprintf(a.stdout, "opened the resume picker in %s (%s) seq %d\n", where, st.Dir, st.Seq)
+		return
+	}
 	if a.json {
 		doc := map[string]any{"pane": st.Pane, "session": st.Session, "dir": st.Dir, "seq": st.Seq}
 		if d := st.Delivery; d != nil {

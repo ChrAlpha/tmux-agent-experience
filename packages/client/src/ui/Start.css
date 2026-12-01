@@ -1,0 +1,178 @@
+@layer screens {
+  /* The start sheet: what to start and where, in groups under their
+     overlines, and Start at its foot. */
+  .start .start-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s6);
+  }
+  .start .start-group > * + * {
+    margin-top: var(--s2);
+  }
+
+  /* Where: the directory chosen, a row on the plane between hairlines, and
+     the way to change it. Its path keeps its end in sight, where the
+     directory's name is. */
+  .start .where-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: var(--s4);
+    width: 100%;
+    min-height: 64px;
+    padding: var(--s3) 0;
+    border-block: 1px solid var(--rule);
+    transition: background-color var(--t-press) linear;
+  }
+  .start .where-row:active {
+    background: var(--press);
+  }
+  @media (hover: hover) {
+    .start .where-row:hover {
+      background: var(--hover);
+    }
+  }
+  .start .where-row > .icon {
+    width: 24px;
+    height: 24px;
+    color: var(--text-2);
+  }
+  .start .where-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .start .where-line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    min-width: 0;
+  }
+  .start .where-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font: var(--type-row);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .start .where-line .place {
+    flex: 0 1 auto;
+  }
+  .start .where-path {
+    overflow: hidden;
+    color: var(--text-2);
+    font: var(--type-mono);
+    text-overflow: ellipsis;
+    white-space: pre;
+    direction: rtl;
+    text-align: left;
+  }
+  .start .where-change {
+    padding-left: var(--s1);
+    color: var(--accent-ink);
+    font: var(--type-label);
+  }
+
+  /* The picker: the path, the way up beside it, the directories it
+     completes in and the places agents ran in, a hairline between each. */
+  .start .picker {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+  .start .path-row {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+  }
+  .start .path-row .field {
+    flex: 1;
+    min-width: 0;
+  }
+  .start .start-note {
+    padding: var(--s2) 0;
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  /* Under the path, the way to use it, which wakes once the computer said
+     it is a directory, and why it cannot be, in a row whose height never
+     changes: the directories under it stay where the person aims. */
+  .start .use {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s2);
+    min-height: var(--control);
+    margin-top: calc(-1 * var(--s1));
+  }
+  .start .use > .start-note {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0;
+    text-wrap: balance;
+  }
+  .start .recent-label {
+    padding-top: var(--s2);
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+
+  /* What a choice brings with it, under the box that asked for it, in
+     line with its words. */
+  .start .start-hint {
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  .start .branch {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+    padding-left: var(--s8);
+  }
+  .start .check + .branch {
+    margin-top: calc(-1 * var(--s1));
+  }
+  .start .check + .start-hint {
+    margin-top: calc(-1 * var(--s1));
+    padding-left: var(--s8);
+  }
+  /* A box out of use for what else was chosen keeps its place, quieter,
+     and so does what it brought. */
+  .start .check:has(input:disabled) {
+    color: var(--text-3);
+    cursor: default;
+  }
+  .start .check input:disabled {
+    border-color: var(--text-3);
+    cursor: default;
+  }
+  .start .check input:disabled:checked {
+    background: var(--text-3);
+  }
+  .start .branch .field:disabled {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--rule);
+  }
+  .start .branch:has(input:disabled) .start-hint {
+    color: var(--text-3);
+  }
+  @media (forced-colors: active) {
+    .start .check:has(input:disabled),
+    .start .check input:disabled {
+      border-color: GrayText;
+      color: GrayText;
+    }
+  }
+
+  /* The first prompt: a field five lines tall that grows with it, up to
+     the room the screen has. */
+  .start .start-form textarea.field {
+    max-height: calc(var(--room, 100dvh) * 0.6);
+  }
+
+  /* At the foot: what went wrong over the start under way, and Start. */
+  .start .dock-in {
+    gap: var(--s2);
+  }
+}

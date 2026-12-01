@@ -4,14 +4,13 @@ import { type AxNavigation, type AxNavigationItem, register as registerNavigatio
 import { register as registerPressure } from '@ax-design/pressure'
 import { registerRevealLayer } from '@ax-design/reveal-highlight'
 import { register as registerSurface } from '@ax-design/surface'
-import { register as registerTile } from '@ax-design/tile'
 import type { ComponentChildren, HTMLAttributes } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 
 // The page draws with the Axiom Design System: surfaces whose shapes,
 // layers and tilt Axiom paints (the acrylic of a bar, the shadow of what
-// floats, the tail of a prompt), the press of what the person taps, the
-// indicator of what they chose, and tiles that start what they name.
+// floats, the tail of a prompt), the press of what the person taps, and the
+// indicator of what they chose.
 
 /**
  * Whether the device points with a mouse. Only then does Reveal light what
@@ -32,7 +31,6 @@ export function registerAxiom() {
   registerElevationLayer()
   registerAcrylic()
   registerNavigation()
-  registerTile()
   if (reveals) registerRevealLayer()
 }
 
@@ -54,17 +52,13 @@ export function Navigation({ at, children }: { at: number; children: ComponentCh
 
 type Axiom = HTMLAttributes<HTMLElement>
 
-// Surface is a box Axiom paints its layers on, under what it holds; Tile is
-// one that starts what it names, pressed before its action runs. Preact
+// Surface is a box Axiom paints its layers on, under what it holds. Preact
 // gives an element as a property whatever it has one of, and a surface
 // keeps its layers in a field of that name: the layers go to it as its
 // attribute instead, by a name it has no property of, which the document
 // lowercases to the attribute's.
 export const Surface = ({ layers, ...rest }: Axiom & { layers: string }) => (
   <ax-surface {...rest} Layers={layers} onDragStartCapture={native} />
-)
-export const Tile = ({ layers, ...rest }: Axiom & { layers: string }) => (
-  <ax-tile {...rest} Layers={layers} onDragStartCapture={native} />
 )
 
 // native lets the browser drag a link out of a surface, as anywhere: a
@@ -81,7 +75,6 @@ declare module 'preact' {
     interface IntrinsicElements {
       'ax-surface': Axiom & { Layers: string }
       'ax-pressure': Axiom
-      'ax-tile': Axiom & { Layers: string }
       'ax-navigation': HTMLAttributes<AxNavigation> & { mode?: 'links' | 'tabs' | 'none'; horizontal?: boolean }
       'ax-navigation-item': Axiom & { default?: boolean }
     }

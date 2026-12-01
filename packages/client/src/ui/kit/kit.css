@@ -1,0 +1,1163 @@
+/* The kit: the frame every screen shares, and the controls, notices and
+   surfaces screens are made of. */
+@layer kit {
+  /* Back: a ring, as Windows draws an app's back, which leans as it is
+     pressed. */
+  .press {
+    display: block;
+    flex: none;
+    position: relative;
+    width: var(--control);
+    height: var(--control);
+    --pressure-tilt-mode: absolute;
+    --pressure-tilt-depth: 1px;
+    --pressure-tilt-factor: 2;
+    --pressure-perspective: 25px;
+    --pressure-zoom: 0.8px;
+    -webkit-touch-callout: default;
+  }
+  .round {
+    display: grid;
+    place-items: center;
+    width: var(--control);
+    height: var(--control);
+    border-radius: 50%;
+    color: var(--text-1);
+  }
+  .round .ring {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 1.5px solid currentColor;
+    border-radius: 50%;
+    transition: background-color var(--t-press) linear;
+  }
+  .round:active .ring {
+    background: var(--press);
+  }
+  .icon {
+    flex: none;
+    display: block;
+  }
+
+  /* Code in a line of text: the terminal's letters on a tint. In a block,
+     and on the terminal's screen, it is the block's. */
+  code {
+    padding: 0 3px;
+    background: var(--code-inline);
+    font: 0.875em var(--mono);
+    overflow-wrap: anywhere;
+  }
+  pre code,
+  .terminal code {
+    padding: 0;
+    background: none;
+    font: inherit;
+  }
+  /* A block of code, an agent's or one the page gives: a caption naming its
+     language and copying it, over a neutral bar; its lines wrap. */
+  .code-block {
+    margin: 0;
+    border-left: 3px solid var(--code-bar);
+  }
+  .code-block figcaption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 32px;
+    padding-left: var(--s3);
+    background: var(--code);
+    box-shadow: inset 0 -1px 0 var(--rule);
+  }
+  .code-lang {
+    color: var(--text-2);
+    font: var(--type-overline);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .code-block pre {
+    margin: 0;
+    padding: var(--s2) var(--s3);
+    background: var(--code);
+    color: var(--text-1);
+    font: var(--type-mono);
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* Tags name a quality in a hairline box; a place names a branch with its
+     glyph, cut at its end. */
+  .tag {
+    display: inline-block;
+    flex: none;
+    padding: 0 6px;
+    border: 1px solid var(--rule);
+    color: var(--text-2);
+    font: var(--type-caption);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+  .place {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    min-width: 0;
+    max-width: 100%;
+    color: var(--text-2);
+    font: var(--type-mono-small);
+  }
+  .place-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Windows Phone's progress: dots that fly in, slow down and fly on. */
+  .dots {
+    position: relative;
+    display: block;
+    width: 100%;
+    max-width: 220px;
+    height: 4px;
+    overflow: hidden;
+  }
+  .dots i {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 4px;
+    height: 4px;
+    background: var(--works-mark);
+    opacity: 0;
+    animation: fly 2.4s infinite;
+  }
+  .dots i:nth-child(2) {
+    animation-delay: 0.16s;
+  }
+  .dots i:nth-child(3) {
+    animation-delay: 0.32s;
+  }
+  .dots i:nth-child(4) {
+    animation-delay: 0.48s;
+  }
+  .dots i:nth-child(5) {
+    animation-delay: 0.64s;
+  }
+  @keyframes fly {
+    0% {
+      left: 0;
+      opacity: 0;
+      animation-timing-function: cubic-bezier(0.1, 0.9, 0.2, 1);
+    }
+    8% {
+      opacity: 1;
+    }
+    36% {
+      left: 42%;
+      animation-timing-function: linear;
+    }
+    64% {
+      left: 58%;
+      opacity: 1;
+      animation-timing-function: cubic-bezier(0.8, 0, 0.9, 0.1);
+    }
+    88%,
+    100% {
+      left: 100%;
+      opacity: 0;
+    }
+  }
+  /* The page: one screen on a phone; on a wide screen the sessions beside
+     what the person opened, each pane a screen of its own. */
+  .app {
+    position: fixed;
+    inset-inline: 0;
+    top: var(--app-top, 0);
+    height: var(--app-height, 100dvh);
+    display: flex;
+    flex-direction: column;
+  }
+  .app.wide {
+    display: grid;
+    grid-template-columns: var(--list) minmax(0, 1fr);
+  }
+  .pane {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .pane.list {
+    box-shadow: inset -1px 0 0 var(--rule);
+    --margin: 20px;
+    --margin-end: 20px;
+  }
+  .pane.detail {
+    --margin: 32px;
+    --margin-end: 32px;
+  }
+  /* One gutter for every column of a screen: the page's margin, or as much
+     as centres the reading measure. The bar, what scrolls and the dock all
+     take it, so their edges fall on the same keylines at every width. */
+  .screen {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    overflow: clip;
+    --gutter: max(var(--margin), (100% - var(--measure)) / 2);
+    --gutter-end: max(var(--margin-end), (100% - var(--measure)) / 2);
+  }
+  /* What scrolls passes under the bar and the dock, whose heights the
+     screen keeps in --head and --foot. */
+  .scroll {
+    position: absolute;
+    inset: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    padding: calc(var(--head, 0px) + var(--s3)) var(--gutter-end) calc(var(--foot, 0px) + var(--s8)) var(--gutter);
+    scroll-padding: calc(var(--head, 0px) + var(--s2)) 0 calc(var(--foot, 0px) + var(--s2));
+    /* What sticks as the rest scrolls sticks inside that padding: these
+       bring it to just under the bar, and just over the dock. */
+    --stick-top: calc(-1 * var(--s3));
+    --stick-bottom: calc(var(--s2) - var(--s8));
+    animation: enter-forward var(--t-page) var(--enter) 40ms backwards;
+  }
+  .app[data-going="back"] .scroll {
+    animation-name: enter-back;
+  }
+  .app[data-going="none"] .scroll {
+    animation-name: fade-in;
+    animation-duration: var(--t-fade);
+  }
+  /* Forward comes in from the right, back from the left, as Windows brings
+     in a page. */
+  @keyframes enter-forward {
+    from {
+      opacity: 0;
+      transform: translateX(40px);
+    }
+  }
+  @keyframes enter-back {
+    from {
+      opacity: 0;
+      transform: translateX(-40px);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* The bar and the dock: acrylic over what scrolls beneath them, tinted
+     enough that nothing beneath reads through; an edge only while something
+     lies beneath. */
+  .bar-top,
+  .dock {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 2;
+    display: block;
+    --acrylic-tint-color: var(--paper);
+    --acrylic-tint-opacity: 0.92;
+    --acrylic-blur: 48px;
+    --acrylic-saturate: 150%;
+    --acrylic-noise-opacity: 0.012;
+    --acrylic-fallback-color: var(--paper);
+    /* What lies beneath reads through as a haze at most, whether or not the
+       engine blurs it. */
+    background: color-mix(in srgb, var(--paper) 94%, transparent);
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+  @media (prefers-color-scheme: dark) {
+    .bar-top,
+    .dock {
+      --acrylic-tint-opacity: 0.94;
+    }
+  }
+  .bar-top {
+    top: 0;
+    z-index: 3;
+  }
+  .bar-top::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 1px;
+    background: var(--rule);
+    opacity: 0;
+    transition: opacity var(--t-fade) linear;
+  }
+  .screen.beneath > .bar-top::after {
+    opacity: 1;
+  }
+  /* The list's divider runs from the top, over its bar too. */
+  .pane.list .bar-top {
+    box-shadow: inset -1px 0 0 var(--rule);
+  }
+  .dock {
+    bottom: 0;
+    --elevation-depth: 0;
+    transition: --elevation-depth var(--t-fade) linear;
+  }
+  .screen.under > .dock {
+    --elevation-depth: 8;
+  }
+  /* What stays at the foot never grows over the bar: what it asks gives way
+     first, scrolling in itself. */
+  .dock-in {
+    display: flex;
+    flex-direction: column;
+    max-height: var(--room, none);
+    overflow-y: auto;
+    padding: var(--s2) var(--gutter-end) max(var(--s2), env(safe-area-inset-bottom)) var(--gutter);
+  }
+  .head {
+    padding: max(var(--s2), env(safe-area-inset-top)) var(--gutter-end) 0 var(--gutter);
+  }
+  /* The bar's row: the way back, then what the screen shows, and its
+     actions, on one line; under them a line about it, hanging from the
+     title, cut at its end, so that what it says first stays. The ring of
+     Back sits on the keyline; with no Back, the title does. */
+  .head-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: minmax(calc(var(--bar) - 2 * var(--s1)), auto);
+    grid-template-areas:
+      "back title actions"
+      ". meta meta"
+      ". more more";
+    align-items: center;
+    padding-block: var(--s1);
+  }
+  .head .what {
+    display: contents;
+  }
+  .head h1 {
+    grid-area: title;
+    min-width: 0;
+    font: var(--type-title);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .head .meta {
+    grid-area: meta;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font: var(--type-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .head .what > :not(h1, .meta) {
+    grid-area: more;
+  }
+  /* The app's name, on the bar's row of a screen the page opens on, over
+     what the screen is. */
+  .app-name {
+    grid-area: title;
+    font: var(--type-overline);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .actions-top {
+    grid-area: actions;
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    margin: 0 -10px 0 auto;
+  }
+
+  /* The state of a session, in its own ink and weight, where a line names it. */
+  .word.blocked,
+  .word.working,
+  .word.error,
+  .word.ended {
+    font-weight: 600;
+  }
+  .word.blocked,
+  .word.done-unseen {
+    color: var(--needs-ink);
+  }
+  .word.working {
+    color: var(--works-ink);
+  }
+  .word.error {
+    color: var(--danger-ink);
+  }
+  .word.ended {
+    color: var(--accent-ink);
+  }
+  .sep::before {
+    content: "·";
+    margin-right: var(--s1);
+    color: var(--text-3);
+  }
+
+  /* Buttons by what they do. */
+  .btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    min-height: var(--control);
+    padding: 0 var(--s3);
+    color: var(--accent-ink);
+    font: var(--type-label);
+    white-space: nowrap;
+    text-decoration: none;
+    transition: background-color var(--t-press) linear;
+  }
+  .btn.compact {
+    min-height: var(--control-compact);
+  }
+  .btn.compact::after {
+    content: "";
+    position: absolute;
+    inset: -2px 0;
+  }
+  /* A button that cannot be pressed now, disabled or, while what it started
+     runs, marked so for assistive technology so that it keeps the focus it
+     holds, shows no press or hover, and is drawn as one disabled. */
+  .btn:active:not(:disabled, [aria-disabled="true"]) {
+    background: var(--press);
+  }
+  @media (hover: hover) {
+    .btn:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--hover);
+    }
+  }
+  .btn.filled,
+  .btn.danger {
+    padding: 0 var(--s5);
+    color: var(--on-fill);
+    background: var(--accent);
+  }
+  .btn.danger {
+    background: var(--danger);
+  }
+  .btn.filled:active:not(:disabled, [aria-disabled="true"]) {
+    background: var(--accent-down);
+  }
+  .btn.danger:active:not(:disabled, [aria-disabled="true"]) {
+    background: color-mix(in srgb, var(--danger) 82%, #000);
+  }
+  @media (hover: hover) {
+    .btn.filled:hover:not(:disabled, [aria-disabled="true"]) {
+      background: color-mix(in srgb, var(--accent) 88%, #000);
+    }
+    .btn.danger:hover:not(:disabled, [aria-disabled="true"]) {
+      background: color-mix(in srgb, var(--danger) 88%, #000);
+    }
+  }
+  .btn.neutral {
+    color: var(--text-2);
+  }
+  .btn:is(:disabled, [aria-disabled="true"]) {
+    color: var(--text-3);
+    cursor: default;
+  }
+  .btn.filled:is(:disabled, [aria-disabled="true"]),
+  .btn.danger:is(:disabled, [aria-disabled="true"]) {
+    background: var(--disabled-fill);
+    color: var(--text-3);
+  }
+  .btn.wide {
+    width: 100%;
+  }
+  /* A word to press that starts on the keyline, as the text above it does,
+     its padding hanging into the margin. */
+  .btn.hang {
+    margin-left: calc(-1 * var(--s3));
+  }
+  /* The one thing a form does, at its foot: across a phone, at the right
+     where there is room, the dots beside it while it works. */
+  .submit {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s2) var(--s4);
+  }
+  .submit > .btn {
+    width: 100%;
+  }
+  .submit > .dots {
+    flex: 1 0 100%;
+    max-width: none;
+  }
+  @media (min-width: 600px) {
+    .submit > .btn {
+      width: 200px;
+    }
+    .submit > .dots {
+      flex: 0 1 220px;
+    }
+  }
+  /* A row of actions ends at the right, the one to do last. */
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s2);
+  }
+
+  /* A glyph to press: a bar's, or one beside a field. */
+  .icon-btn {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: var(--control);
+    height: var(--control);
+    border-radius: 50%;
+    color: var(--text-1);
+    transition: background-color var(--t-press) linear;
+  }
+  .icon-btn:active:not(:disabled) {
+    background: var(--press);
+  }
+  @media (hover: hover) {
+    .icon-btn:hover:not(:disabled) {
+      background: var(--hover);
+    }
+  }
+  .icon-btn:disabled {
+    color: var(--text-3);
+  }
+  .icon-btn.accent {
+    color: var(--accent-ink);
+  }
+  .icon-btn.accent:disabled {
+    color: var(--text-3);
+  }
+  @media (hover: hover) {
+    .round:hover .ring {
+      background: var(--hover);
+    }
+  }
+
+  /* Reveal's light over what the person presses, where they point with a
+     mouse: a border that lights near the pointer. */
+  .lamp {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    --ax-border-width: 1px;
+    --reveal-color: var(--text-1);
+    --reveal-opacity: 0.18;
+    --reveal-hover-light: false;
+  }
+  .press .lamp,
+  .icon-btn .lamp {
+    inset: 4px;
+    --ax-radius: 50%;
+  }
+
+  /* Notices: an edge in the colour of their role on the plane. */
+  .notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s1) var(--s3);
+    padding: var(--s2) 0 var(--s2) var(--s3);
+    border-left: 4px solid var(--code-bar);
+    color: var(--text-1);
+    font: var(--type-secondary);
+  }
+  .notice.needs {
+    border-color: var(--needs-mark);
+  }
+  .notice.danger {
+    border-color: var(--danger-mark);
+  }
+  .notice-text {
+    flex: 1 1 16em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .notice-actions {
+    display: flex;
+    gap: var(--s1);
+    margin-left: auto;
+  }
+  .notice-actions .btn {
+    min-height: 36px;
+    padding: 0 var(--s2);
+  }
+  /* A word a finger finds, as tall as a control, however short it is drawn. */
+  .notice-actions .btn::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+
+  /* The snackbar: what became of what the person did, over the foot of the
+     screen they look at, one at a time. */
+  .snack-slot {
+    position: absolute;
+    inset-inline: var(--margin) var(--margin-end);
+    bottom: calc(var(--foot, 0px) + var(--s2));
+    z-index: 4;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .snackbar {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    width: min(100%, 560px);
+    min-height: 48px;
+    padding: var(--s1) var(--s2) var(--s1) var(--s4);
+    border-radius: var(--paper-radius);
+    background: var(--snack);
+    color: var(--on-snack);
+    font: var(--type-secondary);
+    box-shadow:
+      0 3px 5px -1px rgb(0 0 0 / 0.2),
+      0 6px 10px 0 rgb(0 0 0 / 0.14),
+      0 1px 18px 0 rgb(0 0 0 / 0.12);
+    pointer-events: auto;
+    animation: rise var(--t-fade) var(--enter);
+  }
+  .snack-text {
+    flex: 1;
+    min-width: 0;
+    padding: var(--s2) 0;
+    overflow-wrap: anywhere;
+  }
+  .snack-action {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    min-height: 40px;
+    padding: 0 var(--s2);
+    color: var(--snack-action);
+    font: var(--type-label);
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /* What a screen shows in place of its content. */
+  .state {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s2);
+    padding: var(--s6) 0;
+  }
+  .state-title {
+    font: var(--type-subtitle);
+  }
+  .state-body {
+    color: var(--text-2);
+    font: var(--type-secondary);
+  }
+  .state.state-error .state-body {
+    color: var(--text-1);
+  }
+  .state-action {
+    margin-top: var(--s2);
+  }
+  /* A word to press under a state starts on the keyline, as its text does. */
+  .state-action > .btn:not(.filled, .danger) {
+    margin-left: calc(-1 * var(--s3));
+  }
+
+  /* Paper: what floats and asks for the person. Axiom paints its fill a
+     frame after it comes: the same fill under it, from its first frame. */
+  .paper {
+    position: relative;
+    display: block;
+    border-radius: var(--ax-radius);
+    background-color: var(--ax-fill-color);
+    --ax-fill-color: var(--sheet);
+    --ax-radius: var(--paper-radius);
+    --ax-border-width: 0px;
+    --elevation-depth: 8;
+  }
+  .paper.depth-2 {
+    --elevation-depth: 2;
+  }
+  .paper.depth-6 {
+    --elevation-depth: 6;
+  }
+  .paper.depth-16 {
+    --elevation-depth: 16;
+    --ax-fill-color: var(--sheet-raised);
+  }
+  /* What asks something carries an edge on top in the colour of what it
+     asks, drawn by its fill as its border is. */
+  .paper[class*="edge-"] {
+    --ax-border-top-width: 4px;
+    --ax-border-color: var(--accent-mark);
+  }
+  .paper.edge-needs {
+    --ax-border-color: var(--needs-mark);
+  }
+  .paper.edge-danger {
+    --ax-border-color: var(--danger-mark);
+  }
+  /* A confirmation on paper under what it would take away: what goes, in
+     words, the way to keep it and the last step. */
+  .confirm {
+    margin-top: var(--s3);
+    padding: var(--s4) var(--s4) var(--s3);
+  }
+  .confirm-in > p {
+    font: var(--type-secondary);
+    overflow-wrap: anywhere;
+  }
+  .confirm-in p > code {
+    -webkit-user-select: all;
+    user-select: all;
+  }
+  .confirm-in > .actions {
+    margin-top: var(--s3);
+  }
+
+  /* A menu: a list on paper under the glyph that opened it. */
+  .menu {
+    position: relative;
+  }
+  /* A menu opens over the glyph that opened it, as Material's do, so its
+     edge never cuts a line of text. */
+  .menu-list {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 5;
+    min-width: 220px;
+    max-width: min(320px, calc(100vw - 2 * var(--s4)));
+    padding: var(--s2) 0;
+    animation: menu-in var(--t-fade) var(--enter);
+  }
+  .menu-item {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    width: 100%;
+    min-height: var(--control);
+    padding: var(--s2) var(--s4);
+    color: var(--text-1);
+    font: var(--type-secondary);
+    text-align: left;
+  }
+  .menu-item:active,
+  .menu-item:focus-visible {
+    background: var(--press);
+    outline-offset: -2px;
+  }
+  @media (hover: hover) {
+    .menu-item:hover {
+      background: var(--hover);
+    }
+  }
+  .menu-item.unless {
+    color: var(--text-3);
+    cursor: default;
+  }
+  .menu-hint {
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  @keyframes menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+
+  /* Fields, one design everywhere, first-gen Material's: a tint to type
+     on, a line under it that turns the accent and thickens with focus;
+     square, as the plane is. */
+  .field,
+  .composer textarea {
+    width: 100%;
+    margin: 0;
+    padding: 10px var(--s3);
+    border: 0;
+    border-radius: 0;
+    background: var(--field);
+    box-shadow: inset 0 -1px 0 var(--edge);
+    color: var(--text-1);
+    font: var(--type-body);
+    outline: none;
+    transition: box-shadow var(--t-press) linear;
+  }
+  .field:focus,
+  .composer textarea:focus {
+    box-shadow: inset 0 -2px 0 var(--accent-ink);
+  }
+  .field::placeholder,
+  .composer textarea::placeholder {
+    color: var(--text-2);
+    opacity: 1;
+  }
+  .field:disabled {
+    color: var(--text-3);
+  }
+  textarea.field {
+    resize: none;
+    line-height: 24px;
+  }
+  .field.mono {
+    font: var(--type-mono);
+    font-size: 16px;
+    line-height: 24px;
+  }
+  /* A field under its name, an overline, with what it takes under it. */
+  .form-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+  }
+  .field-hint {
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  /* What keeps what is typed from being taken, said in the ink of a failure. */
+  .field[aria-invalid="true"] + .field-hint {
+    color: var(--danger-ink);
+  }
+
+  /* A choice among a few: cells of a grid, the chosen one outlined in the
+     accent, on its wash, its name heavier. The radio inside is read, not
+     seen. */
+  .choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s2);
+  }
+  /* Two cells a row on a phone; where there is room, as many as fit at the
+     width of a name, so a short one sits in no wide cell. */
+  @media (min-width: 600px) {
+    .choices {
+      grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    }
+  }
+  .choice {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    min-height: 52px;
+    padding: var(--s1) var(--s3);
+    box-shadow: inset 0 0 0 1px var(--rule);
+    cursor: pointer;
+    transition: background-color var(--t-press) linear;
+  }
+  .choice-name {
+    overflow-wrap: anywhere;
+    font: var(--type-body);
+  }
+  .choice-note {
+    color: var(--text-2);
+    font: var(--type-caption);
+    overflow-wrap: anywhere;
+  }
+  .choice.on {
+    box-shadow: inset 0 0 0 2px var(--accent-ink);
+    background: var(--wash);
+  }
+  .choice.on .choice-name {
+    font-weight: 600;
+  }
+  .choice:active:not(.off, .bones) {
+    background: var(--press);
+  }
+  @media (hover: hover) {
+    .choice:hover:not(.on, .off, .bones) {
+      background: var(--hover);
+    }
+  }
+  .choice:has(:focus-visible) {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
+  }
+  .choice.off,
+  .choice.bones {
+    cursor: default;
+  }
+  .choice.off .choice-name {
+    color: var(--text-3);
+  }
+
+  /* A checkbox, drawn square as the page's other controls are. */
+  .check {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    min-height: var(--control);
+    cursor: pointer;
+    font: var(--type-secondary);
+  }
+  .check input {
+    appearance: none;
+    flex: none;
+    display: grid;
+    place-content: center;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border: 1.5px solid var(--text-2);
+    background: none;
+    cursor: pointer;
+  }
+  .check input:checked {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .check input:checked::after {
+    content: "";
+    width: 10px;
+    height: 5px;
+    margin-top: -2px;
+    border: solid var(--on-fill);
+    border-width: 0 0 2px 2px;
+    transform: rotate(-45deg);
+  }
+
+  /* The overline names a group: the only uppercase on the page. */
+  .overline {
+    color: var(--text-2);
+    font: var(--type-overline);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  /* A section of a list: its name and how many it holds. */
+  .section + .section {
+    margin-top: var(--s8);
+  }
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    margin-bottom: var(--s1);
+    font: var(--type-subtitle);
+  }
+  .section-head .count {
+    color: var(--text-2);
+    font: var(--type-secondary);
+  }
+  /* A hairline list: rows on the plane, a rule between each. */
+  .list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .list > li + li {
+    border-top: 1px solid var(--rule);
+  }
+
+  /* A directory, a row of a list: a folder's glyph, its name, and of a
+     place agents ran in, where in its project, the branch first, over its
+     path, which keeps its end in sight where it is cut. */
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: var(--s3);
+    width: 100%;
+    min-height: var(--control);
+    padding: var(--s2) 0;
+    color: inherit;
+    transition: background-color var(--t-press) linear;
+  }
+  .folder:active {
+    background: var(--press);
+  }
+  @media (hover: hover) {
+    .folder:hover {
+      background: var(--hover);
+    }
+  }
+  .folder > .icon {
+    color: var(--text-2);
+  }
+  .folder > .tag {
+    margin-left: auto;
+  }
+  .folder.placed {
+    align-items: flex-start;
+    padding-block: 10px;
+  }
+  .placed > .icon {
+    margin-top: 1px;
+  }
+  .folder-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .folder-line {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    min-width: 0;
+  }
+  .folder-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font: var(--type-body);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .folder-line .place {
+    flex: 0 1 auto;
+  }
+  .folder-path {
+    overflow: hidden;
+    color: var(--text-2);
+    font: var(--type-mono);
+    text-overflow: ellipsis;
+    white-space: pre;
+    direction: rtl;
+    text-align: left;
+  }
+  .folder-path.apart {
+    direction: ltr;
+  }
+
+  /* Bones of what is still to come. */
+  .bone {
+    display: block;
+    height: 12px;
+    margin: 6px 0;
+    width: 40%;
+    background: var(--press);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .bone.short {
+    width: 25%;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.4;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scroll,
+    .snackbar,
+    .menu-list {
+      animation: fade-in 100ms linear;
+    }
+    .dots i {
+      animation: none;
+      opacity: 1;
+    }
+    .dots i:nth-child(1) {
+      left: 40%;
+    }
+    .dots i:nth-child(2) {
+      left: calc(40% + 8px);
+    }
+    .dots i:nth-child(3) {
+      left: calc(40% + 16px);
+    }
+    .dots i:nth-child(4) {
+      left: calc(40% + 24px);
+    }
+    .dots i:nth-child(5) {
+      left: calc(40% + 32px);
+    }
+    .bone {
+      animation: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .bar-top,
+    .dock {
+      background: Canvas;
+    }
+    .notice {
+      border-left-color: CanvasText;
+    }
+    .btn.filled,
+    .btn.danger {
+      border: 1px solid ButtonText;
+    }
+    .snackbar {
+      border: 1px solid CanvasText;
+    }
+    /* A cell keeps its edge where the system draws no shadow, the chosen
+       one a heavier one in the system's colour of what is chosen. */
+    .choice {
+      border: 1px solid CanvasText;
+    }
+    .choice.on {
+      border: 2px solid Highlight;
+      padding: calc(var(--s1) - 1px) calc(var(--s3) - 1px);
+    }
+  }
+  /* The ring's outer edge on the keyline, the title 12 px after it. */
+  .head-row > .press {
+    grid-area: back;
+    margin: 0 var(--s2) 0 -4px;
+  }
+  .btn .icon {
+    flex: none;
+  }
+  .icon-btn .icon {
+    width: 24px;
+    height: 24px;
+  }
+  .btn.hang .icon {
+    margin-left: -3px;
+  }
+  /* Copy keeps the caption's height, and a finger's target past it. */
+  .code-block figcaption .btn {
+    min-height: 32px;
+    padding: 0 var(--s3);
+    font: var(--type-caption);
+    font-weight: 600;
+  }
+  .code-block figcaption .btn::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+  .choice.bones .bone {
+    width: 56%;
+    margin: 0;
+  }
+  .meta .place {
+    display: inline;
+    font-size: 12px;
+  }
+  .meta .place .icon {
+    display: inline-block;
+    margin-right: 2px;
+    vertical-align: -2px;
+  }
+  .state .dots {
+    margin-bottom: var(--s2);
+  }
+  /* While a confirmation's last step runs, the dots run beside its buttons. */
+  .confirm-in > .actions > .dots {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+}

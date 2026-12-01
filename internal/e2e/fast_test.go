@@ -294,7 +294,9 @@ func TestHookAfterAttachFindsThePaneListed(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(err)
 	}
-	rec.Main, rec.Since, rec.Shown = "working", time.Unix(100, 0), nil
+	// Times in UTC, as hooks save them and as a pane's projection reads them
+	// back, in any local time zone.
+	rec.Main, rec.Since, rec.Shown = "working", time.Unix(100, 0).UTC(), nil
 	if err := store.Put(ctx, rec); err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +337,7 @@ func TestHookAfterAttachFindsThePaneListed(t *testing.T) {
 			if err != nil || !ok {
 				return err
 			}
-			cur.Main, cur.Since = "idle", time.Unix(200, 0)
+			cur.Main, cur.Since = "idle", time.Unix(200, 0).UTC()
 			return store.Put(ctx, cur)
 		})
 	}()

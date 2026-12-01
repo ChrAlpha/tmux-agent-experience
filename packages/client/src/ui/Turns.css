@@ -1,0 +1,177 @@
+@layer screens {
+  /* Turns: what the agent was given, as messages with a tail, and what it
+     answered, as text on the plane. */
+  /* The turns rest on the dock, as a conversation rests on its composer:
+     a short one sits right above what asks or the box to prompt. */
+  .scroll > .timeline {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 100%;
+  }
+  .turn + .turn {
+    margin-top: var(--s6);
+  }
+  /* Where the turns read begin, when older ones may come before them. */
+  .timeline > .older {
+    margin-bottom: var(--s6);
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  @media (min-width: 600px) {
+    .turn + .turn {
+      margin-top: var(--s8);
+    }
+  }
+  /* A prompt is a message as Windows Phone drew one: a square of colour with
+     a tail, the person's on the right in the accent, pointing down to them,
+     another's on the left in grey, pointing up to where it came from. */
+  .timeline .prompt {
+    display: block;
+    width: fit-content;
+    max-width: 85%;
+    margin: 0 0 var(--s4) auto;
+    color: var(--on-fill);
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+    --ax-fill-color: var(--accent);
+    --ax-border-width: 0px;
+    --ax-radius: 0px;
+    /* Axiom paints the fill a frame after a bubble comes: the same fill
+       under it, so that its words never stand on the page alone. */
+    background-color: var(--ax-fill-color);
+    --ax-edge-bottom-kind: triangle;
+    --ax-edge-bottom-at: 16px;
+    --ax-edge-bottom-span: 14px;
+    --ax-edge-bottom-depth: 8px;
+  }
+  .timeline .prompt .text {
+    padding: 10px 14px 11px;
+    font: var(--type-body);
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* Another's fill is translucent in the dark, which one under it would
+     double; its words read on the page meanwhile. */
+  .timeline .prompt.from {
+    margin: var(--s6) auto var(--s4) 0;
+    background-color: transparent;
+    color: var(--text-1);
+    --ax-fill-color: var(--code);
+    --ax-edge-bottom-kind: none;
+    --ax-edge-top-kind: triangle;
+    --ax-edge-top-at: 16px;
+    --ax-edge-top-span: 14px;
+    --ax-edge-top-depth: 8px;
+  }
+  /* A prompt on its way, which no turn shows yet: drawn in outline, with
+     what becomes of it. */
+  .timeline .prompt.sent {
+    color: var(--accent-ink);
+    --ax-fill-color: var(--paper);
+    --ax-border-width: 1.5px;
+    --ax-border-color: var(--accent-ink);
+  }
+  .timeline .prompt .sent-note {
+    display: block;
+    padding: 0 14px 9px;
+    font: var(--type-caption);
+    opacity: 0.8;
+  }
+  .timeline .prompt.folded .text {
+    max-height: 13em;
+    overflow: hidden;
+    mask-image: linear-gradient(#000 calc(100% - 3.5em), transparent);
+  }
+  .timeline .prompt .who {
+    display: block;
+    margin-bottom: 2px;
+    font: var(--type-overline);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.8;
+  }
+  /* Its words carry a chevron after them, which turns as all of it shows. */
+  .timeline .prompt .more {
+    display: flex;
+    align-items: center;
+    gap: var(--s1);
+    min-height: 36px;
+    margin: 0 var(--s2) var(--s2) auto;
+    padding: 0 var(--s3);
+    color: inherit;
+    font: var(--type-label);
+    font-size: 13px;
+  }
+  .timeline .prompt .more .icon {
+    transition: transform var(--t-fade) var(--standard);
+  }
+  .timeline .prompt .more[aria-expanded="true"] .icon {
+    transform: rotate(180deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .timeline .prompt .more .icon {
+      transition: none;
+    }
+  }
+  .timeline .prompt .more:active {
+    background: color-mix(in srgb, currentColor 16%, transparent);
+  }
+  .reply-foot {
+    display: flex;
+    margin: var(--s1) 0 0 calc(-1 * var(--s3));
+  }
+  .reply-foot .btn {
+    font: var(--type-caption);
+    font-weight: 600;
+  }
+  .no-reply {
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  /* What the turn that runs does: what the agent says it works on and for
+     how long, with the last rows its pane shows; or what it asks. */
+  .running {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+  .running .dots {
+    max-width: none;
+  }
+  .running-line {
+    font: var(--type-secondary);
+  }
+  .running-time {
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
+  }
+  .tail {
+    display: block;
+    margin-top: var(--s1);
+    color: inherit;
+  }
+  /* The last six rows in a window six rows tall, from its foot, so that it
+     keeps its height as rows come. */
+  .tail .terminal {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    height: calc(6 * 1.5em + 2 * var(--s2));
+  }
+  .tail:active .terminal {
+    filter: brightness(1.2);
+  }
+  /* On a dark page, the window keeps an edge. */
+  @media (prefers-color-scheme: dark) {
+    .tail .terminal {
+      box-shadow: inset 0 0 0 1px var(--term-rule);
+    }
+  }
+  .timeline > .error {
+    color: var(--danger-ink);
+    font: var(--type-caption);
+  }
+}

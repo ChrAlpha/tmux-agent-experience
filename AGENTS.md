@@ -249,14 +249,20 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   agents and no agent's name reaches the developer's own, in a window opened
   from a pane either: tmux gives it the `PATH` of the client that asks; a
   last argument that is no option is its first prompt, as `codex TASK`
-  takes one; as `pi` and `omp` it reports what tmag's extensions report. Run
+  takes one, but `--resume` (`resume` as `codex`) opens a resume picker;
+  as `pi` and `omp` it reports what tmag's extensions report. Run
   as `codex app-server …` it is a Codex daemon outside every pane that runs
   hooks for any thread and serves a control socket under `CODEX_HOME`
   (`internal/codexsvc/svctest` is its server end), replaying the approvals a
   `PermissionRequest` leaves to its clients. `FAKE_KEYS=1` makes the
   interactive fake read keys like a TUI, so Escape interrupts its turn;
   `FAKE_ANSWER=1` makes it open permission dialogs as Claude Code does, with
-  `tmag answer-hook` waiting beside them. `FAKE_INBOX=1` makes it serve the
+  `tmag answer-hook` waiting beside each: `block` asks about a Bash call,
+  `block2` about two reads at once, as parallel calls ask, `ask` asks a
+  question, and `plan` asks to approve a plan, as plan mode does.
+  `FAKE_TASK_TITLE=1` makes the fake Claude Code title its pane as Claude
+  Code does in tmux, its first prompt's first words standing for the
+  summary Claude Code has a model write. `FAKE_INBOX=1` makes it serve the
   session's inbox: Claude Code's envelope, whose sender it records, or Pi's
   and oh-my-pi's extension framing; an interrupt request stops a working Pi
   turn, and oh-my-pi's extension refuses it as unsupported. Like the agents
@@ -266,11 +272,12 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   last line is, typed or through its inbox, or a `{"tool":[…]}` line given
   to the daemon, runs tmag as the agent's tool, so tmag sees an agent
   calling, a peer's prompt under tmag's first line included; `/pretool`
-  runs one PreToolUse event, for hook-cost tests, and `sleep`, alone or
+  runs one PreToolUse event, for hook-cost tests, `sleep`, alone or
   followed by words, starts a turn that only `/end` or an interrupt ends
-  before a minute is up, for tests that act while a turn runs. The same binary answers `--version`
-  and `plugin …` as a fake host CLI. Plugin tests lay out a TPM directory
-  and serve a local release over `file://`.
+  before a minute is up, for tests that act while a turn runs, and `/quit`
+  ends an idle agent and its session, as the agents' own does. The same
+  binary answers `--version` and `plugin …` as a fake host CLI. Plugin
+  tests lay out a TPM directory and serve a local release over `file://`.
 - `TestExtensionsReport` runs Pi's and oh-my-pi's extensions on Node.js 22.6
   or later, which strips TypeScript types (skipped without it), through each
   host's events against a fake host, and reads what they ran `tmag hook`

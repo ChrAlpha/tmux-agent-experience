@@ -1,21 +1,24 @@
 // Where the page is, as its address's hash says: the inbox of every
 // computer's sessions or the same sessions by project, a session of one,
-// with a request of it, the start sheet of one, in a directory, a pane of
-// one, the computers this device works with, or pairing another. A
-// computer is named in the hash by its name; the computer that serves the
-// page by none.
+// its turns, its screen or its changes, or a request of it, the start sheet
+// of one, in a directory, a pane of one, the computers this device works
+// with, or pairing another. A computer is named in the hash by its name;
+// the computer that serves the page by none.
 
 export type Route =
   | { name: 'inbox' }
   | { name: 'projects' }
   | { name: 'settings' }
   | { name: 'add' }
-  | { name: 'session'; at: string; id: string; request?: string }
+  | { name: 'session'; at: string; id: string; request?: string; view?: View }
   | { name: 'start'; at: string; dir?: string }
   | { name: 'pane'; at: string; pane: string }
 
 /** The two views of every computer's sessions the page opens on. */
 export type Home = 'inbox' | 'projects'
+
+/** What a session shows besides its turns, which it shows by default. */
+export type View = 'screen' | 'changes'
 
 /** What a computer may be named: the path it is proxied at, `/NAME/v2/`. */
 export const computerName = /^[a-z0-9-]{1,32}$/
@@ -50,6 +53,7 @@ export function parse(hash: string): Route {
   const [what, id, r, request, ...more] = all
   if (what === 's' && id) {
     if (r === undefined) return { name: 'session', at, id }
+    if ((r === 'screen' || r === 'changes') && request === undefined) return { name: 'session', at, id, view: r }
     if (r === 'r' && request && !more.length) return { name: 'session', at, id, request }
   }
   if (what === 'start' && r === undefined) {
@@ -72,7 +76,7 @@ export function hash(r: Route): string {
     case 'add':
       return `#/${r.name}`
     case 'session':
-      return `#/${on(r.at)}s/${encodeURIComponent(r.id)}${r.request ? `/r/${encodeURIComponent(r.request)}` : ''}`
+      return `#/${on(r.at)}s/${encodeURIComponent(r.id)}${r.request ? `/r/${encodeURIComponent(r.request)}` : r.view ? `/${r.view}` : ''}`
     case 'start':
       return `#/${on(r.at)}start${r.dir ? `/${encodeURIComponent(r.dir)}` : ''}`
     case 'pane':

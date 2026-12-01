@@ -28,22 +28,27 @@ and how to set it up.
   screen) it reads again when an event reports that session; a session's
   last turn, for the lists, when its state or turn changes; where agents may
   start, at each snapshot and once a session runs in a directory it did not
-  name; and what changes unreported on its own while it shows: a screen
-  every two seconds, and turns, or a list's last turn, every second, three
-  times, while they lag what tmag reported. A control action whose answer
-  is lost is an unknown outcome: the page says so and never tries again by
-  itself.
+  name; and what changes unreported on its own while it shows: a screen,
+  with its agent's title, every two seconds, as it shows and under a turn
+  that runs, and turns, or a list's last turn, every second, three times,
+  while they lag what tmag reported. Every request but the watch has a
+  deadline, a little over the time tmag serve takes at most to answer it
+  (`src/api.ts`): a read past it failed, and a control action whose answer
+  is lost, or does not come by then, is an unknown outcome: the page says
+  so and never tries again by itself.
 - **What an agent wrote stays text.** Components render strings as text,
   a screen's in the colours its SGR escapes name and no other escape.
   Only `src/ui/Markdown.tsx` sets HTML, from `src/markdown.ts`: markdown-it
   with raw HTML off, links to http and https only, no images.
-- **The page keeps its credentials, drafts and what the person saw, nothing
-  else.** A credential lives in the browser's storage, goes only in the
-  `Authorization` header, and never in a URL or a log; drafts (a prompt,
-  the first prompt of an agent to start, comments on a patch's lines with
-  the line each quotes) live in the tab's storage; what the person saw is
-  the turn each session last ended while they looked. Turns, requests,
-  screens and directories are read when shown.
+- **The page keeps its credentials, the topic of its alerts, drafts and what
+  the person saw, nothing else.** A credential lives in the browser's
+  storage, goes only in the `Authorization` header, and never in a URL or a
+  log; the ntfy topic, made once, lives beside the credentials, and the
+  lines that send each computer's alerts name it; drafts (a prompt, the
+  first prompt of an agent to start, comments on a patch's lines with the
+  line each quotes) live in the tab's storage; what the person saw is the
+  turn each session last ended while they looked. Turns, requests, screens
+  and directories are read when shown.
 - **Out of scope, by decision:** push of its own (`@tmag-notify` and ntfy
   carry alerts). Changing that is the owner's decision, not an agent's.
 
@@ -55,18 +60,25 @@ and how to set it up.
 | `public/` | tmag's icon, as the landing page (`site/`) has it, and the PNG iOS needs of it |
 | `vite.config.ts` | The build, its Content-Security-Policy, the `/v2/` proxy of `dev` and `preview`, and Vitest |
 | `src/contract.ts` | The documents the page reads and writes |
-| `src/api.ts` | Requests, pairing, and the event stream, at a computer's path |
+| `src/api.ts` | Requests with their deadlines, pairing, and the event stream, at a computer's path |
 | `src/view.ts` | The view rebuilt from watch documents, how a session reads, what the person saw, and how sessions tie |
-| `src/computer.ts` | A computer: its credential, its watch's lifecycle, what a session of it shows, what the person saw of it |
+| `src/computer.ts` | A computer: its credential, its watch's lifecycle, what a session of it shows and the base its changes are compared with, the devices it admits, what the person saw of it |
 | `src/route.ts` | The routes the address's hash names |
 | `src/store.ts` | Signals the screens read across computers: the computers, pairing, the route and the way back, one inbox, its projects |
 | `src/places.ts` | Where a directory is: its project, branch and place in it; paths from `~`; a reply as a line of text |
+| `src/devices.ts` | The devices a computer admits: who paired whom, and what revoking one takes with it, in words |
+| `src/agents.ts` | The agents tmag knows, by their makers' names, and the command each quits on |
+| `src/requests.ts` | What a session asks: its words, what of it a line shows whole, and when the page can no longer answer it |
+| `src/start.ts` | What the start sheet offers on a computer before the person changes it, and what became of a start |
+| `src/alerts.ts` | The lines that send a computer's alerts through ntfy, linking to the page, and the topic the browser keeps for them |
+| `src/explain.ts` | What went wrong, and what became of an action, in the person's words |
 | `src/markdown.ts` | Markdown to HTML that holds only Markdown's tags |
 | `src/ansi.ts` | A terminal's SGR escapes read into runs of styled text |
 | `src/patch.ts` | A file's patch read into numbered lines, and comments on them written as a prompt |
-| `src/ui/` | Screens: pairing, the inbox and projects, a session with its turns, screen and keys, requests and composer, a pane, the start sheet with its directories, the computers |
-| `src/app.css` | Styles, light and dark, for phones first |
-| `src/*.test.ts` | Vitest tests of the modules that need no browser |
+| `src/styles/` | The design's tokens (colours, type, space, sizes, motion) light and dark, the CSS layers, and what every element starts from |
+| `src/ui/kit/` | What every screen is drawn with: the frame, its bar and dock, buttons, fields, choices, notices, the snackbar, paper, menus, blocks of code, confirmations and the rows of places, and their hooks |
+| `src/ui/` | Screens, each with its styles beside it: pairing, the inbox and projects, a session with its turns, screen and keys, requests, changes and composer, a pane, the start sheet with its directories, the computers with their devices and alerts |
+| `src/*.test.ts`, `src/test-setup.ts` | Vitest tests of the modules that need no browser, each with a tab's storage of its own |
 | `e2e/` | Playwright tests against two computers' tmag and fake agents in a private tmux server |
 | `../../.github/workflows/` | `ci.yml`'s client jobs, the checks and end-to-end tests; `client-release.yml`, releases from `client/v*` tags |
 

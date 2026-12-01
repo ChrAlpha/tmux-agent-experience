@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/contextio"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/notify"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/version"
@@ -105,7 +106,7 @@ func checkTmuxOptions(ctx context.Context) check {
 	}
 	var problems []string
 	for _, s := range servers {
-		alert, err := s.Option(ctx, "@tmag-alert")
+		alert, err := s.Option(ctx, notify.AlertOption)
 		if err != nil {
 			continue
 		}

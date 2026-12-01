@@ -116,7 +116,9 @@ func start(t *testing.T) *harness {
 
 func (h *harness) tmux(args ...string) string {
 	h.t.Helper()
-	out, err := exec.Command("tmux", append([]string{"-L", h.name}, args...)...).CombinedOutput()
+	// -u, as tmag runs tmux: without a UTF-8 locale tmux prints any
+	// non-ASCII text, a title's glyph included, as '_'.
+	out, err := exec.Command("tmux", append([]string{"-u", "-L", h.name}, args...)...).CombinedOutput()
 	if err != nil {
 		h.t.Fatalf("tmux %v: %v %s", args, err, out)
 	}
@@ -628,6 +630,32 @@ func TestInterruptThroughThePane(t *testing.T) {
 	f.agrees(h)
 }
 
+// opens types line into the agent in pane and returns the n requests it
+// opens, once an answer hook waits on each.
+func (h *harness) opens(pane, line string, n int) []eventlog.Request {
+	h.t.Helper()
+	h.tmux("send-keys", "-t", pane, line, "Enter")
+	var reqs []eventlog.Request
+	h.eventually(fmt.Sprintf("%d waiting requests", n), func() bool {
+		_, s, ok := h.paneIn(pane)
+		if !ok || len(s.Requests) != n || slices.ContainsFunc(s.Requests, func(q eventlog.Request) bool { return !answer.Waiting(h.state, q.ID) }) {
+			return false
+		}
+		reqs = s.Requests
+		return true
+	})
+	return reqs
+}
+
+// received waits until the last line a fake agent wrote to out is want.
+func (h *harness) received(out, want string) {
+	h.t.Helper()
+	h.eventually("the agent receives "+want, func() bool {
+		got, _ := os.ReadFile(out)
+		return strings.HasSuffix(string(got), want+"\n")
+	})
+}
+
 // Claude Code's answer hook waits beside the agent's dialog for a decision
 // made with tmag answer; whoever answers first decides.
 func TestClaudeAnswersThroughTheHook(t *testing.T) {
@@ -639,31 +667,8 @@ func TestClaudeAnswersThroughTheHook(t *testing.T) {
 	if !slices.Contains(s.Capabilities, "answer") {
 		t.Fatalf("capabilities = %v", s.Capabilities)
 	}
-	received := func(want string) {
-		t.Helper()
-		h.eventually("the agent receives "+want, func() bool {
-			got, _ := os.ReadFile(out)
-			return strings.HasSuffix(string(got), want+"\n")
-		})
-	}
-	// open types line into the agent and returns the request it opens, once
-	// its answer hook waits.
-	open := func(line string) eventlog.Request {
-		t.Helper()
-		h.tmux("send-keys", "-t", pane, line, "Enter")
-		var req eventlog.Request
-		h.eventually("a waiting request", func() bool {
-			s, ok := h.sessionOf(sidA)
-			if !ok || len(s.Requests) != 1 || !answer.Waiting(h.state, s.Requests[0].ID) {
-				return false
-			}
-			req = s.Requests[0]
-			return true
-		})
-		return req
-	}
 
-	req := open("block")
+	req := h.opens(pane, "block", 1)[0]
 	if req.Kind != "permission" || req.Tool != "Bash" {
 		t.Fatalf("request = %+v", req)
 	}
@@ -679,7 +684,7 @@ func TestClaudeAnswersThroughTheHook(t *testing.T) {
 	if r := h.tmag("", "answer", sidA[:8], req.ID, "allow", "--json"); r.code != 0 || !strings.Contains(r.out, `"via":"hook"`) {
 		t.Fatalf("answer: %d %s", r.code, r.out)
 	}
-	received("hook:allow")
+	h.received(out, "hook:allow")
 	h.waitSession(sidA, "idle")
 	// The answer closes the request at once; the call runs on.
 	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PermissionRequest:blocked Answer:working Stop:idle") {
@@ -690,24 +695,24 @@ func TestClaudeAnswersThroughTheHook(t *testing.T) {
 		t.Fatalf("answering twice: %d %s", r.code, r.out)
 	}
 
-	req = open("block")
+	req = h.opens(pane, "block", 1)[0]
 	if r := h.tmag("", "answer", h.target(pane), req.ID, "deny", "--message", "not now"); r.code != 0 {
 		t.Fatalf("deny: %d %s", r.code, r.out)
 	}
-	received("hook:deny:not now")
+	h.received(out, "hook:deny:not now")
 
 	// The person answers in the terminal first: the hook leaves, and the
 	// request is gone.
-	req = open("block")
+	req = h.opens(pane, "block", 1)[0]
 	h.tmux("send-keys", "-t", pane, "yes", "Enter")
-	received("terminal:yes")
+	h.received(out, "terminal:yes")
 	h.eventually("the hook leaves", func() bool { return answer.Probe(context.Background(), h.state, req.ID) == answer.Dead })
 	if r := h.tmag("", "answer", sidA[:8], req.ID, "allow"); r.code != 3 || !strings.Contains(r.out, "changed") {
 		t.Fatalf("answer after the terminal did: %d %s", r.code, r.out)
 	}
 
 	// A question is answered with labels, keyed by its text.
-	req = open("ask")
+	req = h.opens(pane, "ask", 1)[0]
 	if req.Kind != "question" || req.Tool != "AskUserQuestion" {
 		t.Fatalf("question request = %+v", req)
 	}
@@ -720,7 +725,7 @@ func TestClaudeAnswersThroughTheHook(t *testing.T) {
 	if r := h.tmag("", "answer", sidA[:8], req.ID, "allow", "--answers", `{"Pick a color":"blue"}`); r.code != 0 {
 		t.Fatalf("answer a question: %d %s", r.code, r.out)
 	}
-	received("hook:allow Pick a color=blue")
+	h.received(out, "hook:allow Pick a color=blue")
 
 	// With answering off, the hook does not wait and the dialog alone decides.
 	h.tmux("set-option", "-g", "@tmag-answer", "off")
@@ -740,7 +745,114 @@ func TestClaudeAnswersThroughTheHook(t *testing.T) {
 		t.Fatalf("request with answering off: %d %s", r.code, r.out)
 	}
 	h.tmux("send-keys", "-t", pane, "no", "Enter")
-	received("terminal:no")
+	h.received(out, "terminal:no")
+	f.agrees(h)
+}
+
+// Plan mode asks the person to approve the plan the agent wrote as Claude
+// Code asks for a permission: tmag shows the plan and the file it is in, an
+// approval hands the plan back for the agent to go on with, and a denial
+// keeps it planning with the person's word.
+func TestClaudePlanIsApprovedThroughTheHook(t *testing.T) {
+	h := start(t)
+	f := h.follow()
+	out := filepath.Join(h.dir, "received")
+	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_ANSWER": "1", "FAKE_PERMISSION_MODE": "plan"}, filepath.Join(bin, "claude"))
+	h.waitPane(pane, "idle", "process")
+
+	req := h.opens(pane, "plan", 1)[0]
+	if s, _ := h.sessionOf(sidA); req.Kind != "plan" || req.Tool != "ExitPlanMode" || s.State != "blocked" || s.Kind != "permission" {
+		t.Fatalf("request = %+v of %+v", req, s)
+	}
+	if r := h.tmag("", "inspect", sidA[:8]); r.code != 0 || !strings.Contains(r.out, "request: "+req.ID+" (plan, ExitPlanMode)\n") {
+		t.Fatalf("inspect: %d %s", r.code, r.out)
+	}
+	r := h.tmag("", "request", sidA[:8], req.ID, "--json")
+	var asked struct {
+		Tool  string `json:"tool"`
+		Input struct {
+			Plan         string `json:"plan"`
+			PlanFilePath string `json:"planFilePath"`
+		} `json:"input"`
+	}
+	if r.code != 0 || json.Unmarshal([]byte(strings.SplitN(r.out, "\n", 2)[0]), &asked) != nil || asked.Tool != "ExitPlanMode" || !strings.HasPrefix(asked.Input.Plan, "# Fix the parser\n") {
+		t.Fatalf("request: %d %s", r.code, r.out)
+	}
+	if b, err := os.ReadFile(asked.Input.PlanFilePath); err != nil || string(b) != asked.Input.Plan {
+		t.Fatalf("plan file %q: %q %v", asked.Input.PlanFilePath, b, err)
+	}
+	if r := h.tmag("", "request", sidA[:8], req.ID); r.code != 0 || !strings.Contains(r.out, " plan asks: ExitPlanMode\n") {
+		t.Fatalf("request: %d %s", r.code, r.out)
+	}
+	f.agrees(h)
+
+	ok(t, h.tmag("", "answer", sidA[:8], req.ID, "allow"))
+	h.received(out, "hook:allow plan=# Fix the parser")
+	h.waitSession(sidA, "idle")
+	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PermissionRequest:blocked Answer:working Stop:idle") {
+		t.Fatalf("events = %s", got)
+	}
+	f.agrees(h)
+
+	req = h.opens(pane, "plan", 1)[0]
+	ok(t, h.tmag("", "answer", sidA[:8], req.ID, "deny", "--message", "keep planning"))
+	h.received(out, "hook:deny:keep planning")
+	h.waitSession(sidA, "idle")
+	f.agrees(h)
+}
+
+// Claude Code asks about calls it runs at once, as it runs reads, in a
+// dialog each, with an answer hook beside each: tmag shows and answers each
+// request on its own, and the session waits on the person until the last is
+// answered.
+func TestClaudeAnswersParallelRequests(t *testing.T) {
+	h := start(t)
+	f := h.follow()
+	out := filepath.Join(h.dir, "received")
+	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_ANSWER": "1"}, filepath.Join(bin, "claude"))
+	h.waitPane(pane, "idle", "process")
+
+	// Either hook may take the session's lock first: tell the requests apart
+	// by what they ask.
+	reading := map[string]string{}
+	for _, q := range h.opens(pane, "block2", 2) {
+		r := h.tmag("", "request", sidA[:8], q.ID, "--json")
+		var asked struct {
+			Input struct {
+				FilePath string `json:"file_path"`
+			} `json:"input"`
+		}
+		if q.Kind != "permission" || q.Tool != "Read" || r.code != 0 || json.Unmarshal([]byte(strings.SplitN(r.out, "\n", 2)[0]), &asked) != nil {
+			t.Fatalf("request %+v: %d %s", q, r.code, r.out)
+		}
+		reading[asked.Input.FilePath] = q.ID
+	}
+	hostname, release := reading["/etc/hostname"], reading["/etc/os-release"]
+	if hostname == "" || release == "" {
+		t.Fatalf("the requests ask to read %v", reading)
+	}
+	if r := h.tmag("", "inspect", sidA[:8]); r.code != 0 || !strings.Contains(r.out, "request: "+hostname+" (permission, Read)\n") || !strings.Contains(r.out, "request: "+release+" (permission, Read)\n") {
+		t.Fatalf("inspect: %d %s", r.code, r.out)
+	}
+	f.agrees(h)
+
+	// One answer leaves the session blocked on the other request.
+	ok(t, h.tmag("", "answer", sidA[:8], release, "allow"))
+	h.received(out, "hook:allow")
+	if s, _ := h.sessionOf(sidA); s.State != "blocked" || len(s.Requests) != 1 || s.Requests[0].ID != hostname {
+		t.Fatalf("after one answer: %+v", s)
+	}
+	if r := h.tmag("", "answer", sidA[:8], release, "deny"); r.code != 3 || !strings.Contains(r.out, "changed") {
+		t.Fatalf("answering a request twice: %d %s", r.code, r.out)
+	}
+
+	// The last answer resolves the calls, and the turn ends.
+	ok(t, h.tmag("", "answer", sidA[:8], hostname, "deny", "--message", "not that one"))
+	h.received(out, "hook:deny:not that one")
+	h.waitSession(sidA, "idle")
+	if got := h.eventNames(sidA); !strings.HasSuffix(got, "UserPromptSubmit:working PermissionRequest:blocked PermissionRequest:blocked Answer:blocked Answer:working Stop:idle") {
+		t.Fatalf("events = %s", got)
+	}
 	f.agrees(h)
 }
 
@@ -1227,6 +1339,7 @@ func eventOf(doc map[string]any) map[string]any {
 // and the pane list of the latest panes document.
 type follower struct {
 	t         *testing.T
+	cmd       *exec.Cmd
 	lines     chan []byte
 	seq       int64
 	sessions  map[string]query.Session
@@ -1244,7 +1357,7 @@ func (h *harness) follow() *follower {
 	if err := cmd.Start(); err != nil {
 		h.t.Fatal(err)
 	}
-	f := &follower{t: h.t, lines: make(chan []byte, 1024), sessions: map[string]query.Session{}}
+	f := &follower{t: h.t, cmd: cmd, lines: make(chan []byte, 1024), sessions: map[string]query.Session{}}
 	go func() {
 		sc := bufio.NewScanner(out)
 		sc.Buffer(make([]byte, 64<<10), 16<<20)
@@ -1253,11 +1366,15 @@ func (h *harness) follow() *follower {
 		}
 		close(f.lines)
 	}()
-	h.t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
+	h.t.Cleanup(f.stop)
 	return f
+}
+
+// stop ends the follower's watch, whose rescans read sessions as any read
+// does, for a test to see what happens while nothing reads.
+func (f *follower) stop() {
+	_ = f.cmd.Process.Kill()
+	_ = f.cmd.Wait()
 }
 
 func (f *follower) apply(line []byte) {

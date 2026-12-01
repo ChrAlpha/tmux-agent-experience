@@ -7,10 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
@@ -90,13 +94,16 @@ type View struct {
 	// here is the pane the caller runs in, as its process tree proves it:
 	// names resolve in its tmux session.
 	here *tmux.Pane
+	// unlisted are the servers that listen but did not list their panes:
+	// the view proves nothing of their panes (see attach.World.Unlisted).
+	unlisted []string
 }
 
 // Build computes the view from the world and the stored sessions. It writes
 // nothing: it shows what reconciliation would make of the world.
 func Build(w *attach.World, recs []session.Record) View {
 	live, _ := attach.Live(w, recs)
-	v := View{Sessions: []Session{}, Panes: []Pane{}, records: live}
+	v := View{Sessions: []Session{}, Panes: []Pane{}, records: live, unlisted: w.Unlisted}
 	v.links = attach.Links(w, live)
 	shown := map[[2]string][]Shown{}
 	for _, l := range v.links {
@@ -220,9 +227,9 @@ type Snapshot struct {
 	View
 }
 
-// TakeSnapshot reads the log's head, then the view, after a native status
-// file has ended any Claude turn no hook reported. Events it logs are after
-// Seq, so a follower applies them to the snapshot.
+// TakeSnapshot reads the log's head, then the view, once a native status
+// file has ended any Claude turn, and closed any dialog, no hook reported.
+// Events it logs are after Seq, so a follower applies them to the snapshot.
 func TakeSnapshot(ctx context.Context, log *eventlog.Log) (Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, eventlog.ReadTimeout)
 	defer cancel()
@@ -241,7 +248,7 @@ func TakeSnapshot(ctx context.Context, log *eventlog.Log) (Snapshot, error) {
 	}
 	env := attach.Env{Log: log, Store: store}
 	for i := range recs {
-		if err := env.IdleFromStatus(ctx, w, &recs[i]); err != nil {
+		if err := env.FromStatus(ctx, w, &recs[i]); err != nil {
 			return Snapshot{}, err
 		}
 	}
@@ -249,11 +256,15 @@ func TakeSnapshot(ctx context.Context, log *eventlog.Log) (Snapshot, error) {
 	return Snapshot{Seq: seq, Caller: callerFor(ctx, v, w), View: v}, ctx.Err()
 }
 
-// Errors returned by target resolution and waiting.
+// Errors returned by target resolution and waiting. ErrUnlisted reports a
+// pane of a tmux server that listens but did not list its panes when tmag
+// looked: nothing tmag saw says whether an agent runs there, or whether the
+// pane is gone.
 var (
 	ErrNotFound  = errors.New("no such agent")
 	ErrAmbiguous = errors.New("ambiguous target")
 	ErrEnded     = errors.New("agent session ended")
+	ErrUnlisted  = errors.New("its tmux server did not list its panes")
 )
 
 var paneSpec = regexp.MustCompile(`^(?:(.+):)?(%\d+)$`)
@@ -382,7 +393,8 @@ func isName(target string) bool {
 }
 
 // paneTarget is what a pane shows, as the view has it; typed is the target
-// as given.
+// as given. A pane the view does not hold runs no agent, unless its server
+// did not list its panes.
 func paneTarget(v View, ref eventlog.PaneRef, typed string) (Target, error) {
 	for i := range v.Panes {
 		p := &v.Panes[i]
@@ -400,6 +412,9 @@ func paneTarget(v View, ref eventlog.PaneRef, typed string) (Target, error) {
 	where := ref.ID
 	if typed != ref.ID {
 		where = typed + " (" + ref.ID + ")"
+	}
+	if slices.Contains(v.unlisted, ref.Server) {
+		return Target{}, fmt.Errorf("pane %s: %w", where, ErrUnlisted)
 	}
 	return Target{}, fmt.Errorf("%w in pane %s", ErrNotFound, where)
 }
@@ -422,18 +437,118 @@ func SessionEvents(ctx context.Context, log *eventlog.Log, id string, limit int)
 	return out, nil
 }
 
-// Title is the title an agent set for its pane, the task it works on as it
-// says, read from tmux when asked and kept nowhere; "" when it set none,
-// tmux's own being the host's name.
+// Title is what the agent in a pane says it works on, in the title it set
+// for the pane (see title), read from tmux when asked and kept nowhere; ""
+// when that title names no work.
 func Title(ctx context.Context, server, pane string) string {
 	p, err := tmux.Server{Socket: server}.Pane(ctx, pane)
 	if err != nil {
 		return ""
 	}
+	return TitleOf(p.Title, p.Path)
+}
+
+// TitleOf is what a pane's title, raw as tmux shows it, says of the work of
+// the agent in it, the pane's directory being dir (see title).
+func TitleOf(raw, dir string) string {
 	host, _ := os.Hostname()
-	short, _, _ := strings.Cut(host, ".")
-	if t := strings.TrimSpace(p.Title); t != host && t != short {
-		return t
+	return title(raw, dir, host)
+}
+
+// maxTitle bounds a title, in bytes.
+const maxTitle = 128
+
+// title is what a pane's title says of the agent's work: its first line,
+// past the pictographs agents draw their state with, such as a spinner's
+// frame or Claude Code's ✳, and past the π of Pi and oh-my-pi with the mark
+// after it ("π - name - dir", "π ⠋ label"), its punctuation kept; without
+// what an agent adds of where it runs, which says nothing of its work: of
+// Codex's items, joined by " | ", the thread-id item and the name of the
+// pane's directory or of one above it, whole or cut as Codex cuts it, and
+// that name after Pi's last " - "; at most maxTitle bytes, cut at a
+// character's boundary with an ellipsis. It is "" for a title that names no
+// work: tmux's own, the host's name, and an agent's own before it has a
+// task, Claude Code's name, a lone π, or that name alone, which Codex shows
+// before its thread has a name, Pi for a session nobody named and oh-my-pi
+// until it titles its session.
+func title(t, dir, host string) string {
+	if i := strings.IndexAny(t, "\n\v\f\r\u0085\u2028\u2029"); i >= 0 {
+		t = t[:i]
 	}
-	return ""
+	t = strings.TrimLeftFunc(t, glyph)
+	if rest, ok := strings.CutPrefix(t, "π"); ok {
+		// Pi's and oh-my-pi's π stands alone or before a mark; a π that
+		// starts a word or a phrase is the title's own.
+		rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+		if after := strings.TrimLeftFunc(rest, mark); after != rest || rest == "" {
+			t = strings.TrimLeftFunc(after, unicode.IsSpace)
+		}
+	}
+	places := placeNames(dir)
+	var items []string
+	for _, item := range strings.Split(t, " | ") {
+		item = strings.TrimSpace(item)
+		if item != "" && !places[item] && len(attach.TitleIDs(item)) == 0 {
+			items = append(items, item)
+		}
+	}
+	t = strings.Join(items, " | ")
+	if i := strings.LastIndex(t, " - "); i >= 0 && places[t[i+len(" - "):]] {
+		t = t[:i]
+	}
+	t = strings.TrimRightFunc(t, unicode.IsSpace)
+	short, _, _ := strings.Cut(host, ".")
+	switch t {
+	case "", "Claude Code", host, short:
+		return ""
+	}
+	if len(t) > maxTitle {
+		end := maxTitle - len("…")
+		for end > 0 && !utf8.RuneStart(t[end]) {
+			end--
+		}
+		t = strings.TrimRightFunc(t[:end], unicode.IsSpace) + "…"
+	}
+	return t
+}
+
+// codexName is how many characters of a project's name Codex shows, and
+// codexCut how many it keeps before "..." of a longer one.
+const codexName, codexCut = 24, 21
+
+// placeNames are the names an agent may show of where it runs: those of
+// dir and of each directory above it, as Codex names its project by the
+// top of its repository, or the folder its .codex is in, each also as
+// Codex cuts a long one.
+func placeNames(dir string) map[string]bool {
+	names := map[string]bool{}
+	for d := filepath.Clean(dir); dir != ""; d = filepath.Dir(d) {
+		name := filepath.Base(d)
+		if name == string(filepath.Separator) || name == "." {
+			break
+		}
+		names[name] = true
+		if utf8.RuneCountInString(name) > codexName {
+			names[string([]rune(name)[:codexCut])+"..."] = true
+		}
+	}
+	return names
+}
+
+// glyph reports whether r says nothing in words: a space, or a character
+// beyond ASCII that is no letter, number, punctuation, or math or currency
+// sign, as the pictographs agents draw their state with are, and what
+// emoji and icons are made of.
+func glyph(r rune) bool {
+	if unicode.IsSpace(r) {
+		return true
+	}
+	return r >= utf8.RuneSelf && !unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.Sm, unicode.Sc)
+}
+
+// mark reports whether r belongs to the mark Pi and oh-my-pi put after
+// their π, such as "-", ">", "⠋", ":" or "!": neither a space, a letter nor
+// a number.
+func mark(r rune) bool {
+	return !unicode.IsSpace(r) && !unicode.IsLetter(r) && !unicode.IsNumber(r)
 }

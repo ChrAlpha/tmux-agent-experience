@@ -61,6 +61,15 @@ func TestRunGivesTheVariablesAndTheOutput(t *testing.T) {
 	}
 }
 
+// A command that prints more than a report needs is read to its end, and
+// only the first maxOutput bytes of it are kept.
+func TestRunKeepsOnlyTheFirstOutput(t *testing.T) {
+	out, err := Run(context.Background(), t.TempDir(), "head -c 1000000 /dev/zero", os.Environ())
+	if err != nil || len(out) != maxOutput {
+		t.Fatalf("kept %d bytes: %v", len(out), err)
+	}
+}
+
 // A command that hangs is ended with everything it started, so that a
 // notifier stuck on the network leaves nothing behind.
 func TestRunEndsTheWholeCommandInTime(t *testing.T) {
