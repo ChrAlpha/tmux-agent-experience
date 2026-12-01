@@ -160,7 +160,7 @@ func TestServeGivesThePageAndJumps(t *testing.T) {
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &doc) != nil || doc.Pane.ID != pane || doc.Client == "" {
 		t.Fatalf("jump: %d %s", code, body)
 	}
-	if got := h.tmux("display-message", "-p", "-c", doc.Client, "#{pane_id}"); got != pane {
+	if got := clientPane(h, doc.Client); got != pane {
 		t.Fatalf("the client shows %s after the jump to %s", got, pane)
 	}
 }
