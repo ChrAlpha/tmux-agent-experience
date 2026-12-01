@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -208,5 +209,66 @@ func TestOnlyAValidatedGrantEstablishesOwnerAuthority(t *testing.T) {
 	owner.stamp(&event)
 	if event.By != nil || event.Credential != issued.ID {
 		t.Fatal("owner provenance was not logged separately")
+	}
+}
+
+// A declared agent names its session in no variable: when its process runs
+// several, the caller may be any of them, and it acts on none, while its
+// sessions stay reachable from another process of its program.
+func TestADeclaredAgentWithSeveralSessionsActsOnNone(t *testing.T) {
+	w := &attach.World{
+		Panes: []tmux.Pane{
+			{Server: sock, ID: "%1", PID: 10, Command: "gemini"},
+			{Server: sock, ID: "%2", PID: 20, Command: "gemini"},
+		},
+		Proc: proc.NewTable([]proc.Process{
+			{PID: 1, Comm: "init"},
+			{PID: 10, PPID: 1, Comm: "zsh"},
+			{PID: 11, PPID: 10, Comm: "gemini", Args: "gemini", Start: "a"},
+			{PID: 12, PPID: 11, Comm: "tmag"},
+			{PID: 20, PPID: 1, Comm: "zsh"},
+			{PID: 21, PPID: 20, Comm: "gemini", Args: "gemini", Start: "b"},
+			{PID: 22, PPID: 21, Comm: "tmag"},
+		}),
+	}
+	host := func(pid int, start string) session.Host {
+		return session.Host{PID: pid, Start: start, Role: proc.Terminal}
+	}
+	v := Build(w, []session.Record{
+		{Agent: "gemini", ID: "g1", Main: adapter.Idle, Host: host(11, "a")},
+		{Agent: "gemini", ID: "g2", Main: adapter.Working, Host: host(11, "a")},
+		{Agent: "gemini", ID: "g3", Main: adapter.Idle, Host: host(21, "b")},
+	})
+	none := func(string) string { return "" }
+	shared := identify(v, w, 12, none, nil)
+	if shared.By == nil || *shared.By != (eventlog.Actor{Agent: "gemini"}) {
+		t.Fatalf("a tool of a process running two sessions: by %+v", shared.By)
+	}
+	for _, id := range []string{"g1", "g2"} {
+		s, _ := v.Session("gemini", id)
+		if err := shared.selfGate(s, "interrupt"); !isRefused(err, RefuseSelf) {
+			t.Errorf("%s, which may run the caller: %v", id, err)
+		}
+	}
+	g3, _ := v.Session("gemini", "g3")
+	if err := shared.selfGate(g3, "prompt"); err != nil {
+		t.Errorf("another process's session: %v", err)
+	}
+	other := identify(v, w, 22, none, nil)
+	for _, id := range []string{"g1", "g2"} {
+		s, _ := v.Session("gemini", id)
+		if err := other.selfGate(s, "prompt"); err != nil {
+			t.Errorf("%s from another process of its program: %v", id, err)
+		}
+	}
+}
+
+// @tmag-agents is read from every server, those that did not list their
+// panes too: one that cannot be read fails the caller, who would otherwise
+// pass for the person.
+func TestCountedAgentsAskEveryServer(t *testing.T) {
+	w := &attach.World{Proc: proc.NewTable(nil), Unlisted: []string{filepath.Join(t.TempDir(), "gone")}}
+	if counted, err := countedAgents(t.Context(), w); err == nil {
+		t.Fatalf("an unlisted server unread: counted %v", counted)
 	}
 }

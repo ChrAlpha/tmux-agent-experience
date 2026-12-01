@@ -23,6 +23,9 @@ type Caller struct {
 	Credential string            `json:"credential,omitempty"`
 	Pane       *eventlog.PaneRef `json:"pane,omitempty"`
 	By         *eventlog.Actor   `json:"by,omitempty"`
+	// shared are the sessions a declared agent's process runs when it runs
+	// several and By names none: any of them may be the caller's own.
+	shared []string
 }
 
 // sessionVars are the variables each agent sets for the commands its tools
@@ -55,16 +58,20 @@ func (v View) Caller(ctx context.Context, w *attach.World) (Caller, error) {
 const AgentsOption = "@tmag-agents"
 
 // countedAgents are the programs @tmag-agents names on any of the world's
-// servers.
+// servers, those that did not list their panes included.
 func countedAgents(ctx context.Context, w *attach.World) ([]string, error) {
 	var values []string
 	seen := map[string]bool{}
+	servers := slices.Clone(w.Unlisted)
 	for _, p := range w.Panes {
-		if seen[p.Server] {
+		servers = append(servers, p.Server)
+	}
+	for _, socket := range servers {
+		if seen[socket] {
 			continue
 		}
-		seen[p.Server] = true
-		v, err := (tmux.Server{Socket: p.Server}).Option(ctx, AgentsOption)
+		seen[socket] = true
+		v, err := (tmux.Server{Socket: socket}).Option(ctx, AgentsOption)
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", AgentsOption, err)
 		}
@@ -95,7 +102,8 @@ func parseAgents(values ...string) []string {
 // hosts sessions runs: the one the agent's variable names, or else the only
 // one. A counted program hosts none, and ends the search: what runs below it
 // is its own, never an agent's above it. Anything else leaves the session
-// unknown.
+// unknown; a declared agent, which names its session in no variable, then
+// shares every session its process runs with the caller.
 func identify(v View, w *attach.World, pid int, getenv func(string) string, counted []string) Caller {
 	var c Caller
 	if p, ok := w.Enclosing(pid); ok {
@@ -146,6 +154,11 @@ func identify(v View, w *attach.World, pid int, getenv func(string) string, coun
 				c.By.Session, c.By.Subagent = r.ID, named
 			}
 		}
+		if c.By.Session == "" && proc.Declarable(kind) {
+			for _, r := range hosted {
+				c.shared = append(c.shared, r.ID)
+			}
+		}
 		break
 	}
 	return c
@@ -169,10 +182,14 @@ func (c Caller) Is(s Session) bool {
 }
 
 // selfGate refuses a verb a session's own agent turns on itself: its turn is
-// the one running the command.
+// the one running the command, or may be, as one of the sessions a declared
+// agent's process runs that tmag cannot tell apart.
 func (c Caller) selfGate(s Session, verb string) error {
-	if c.Is(s) {
+	switch {
+	case c.Is(s):
 		return &RefusedError{RefuseSelf, fmt.Sprintf("%s is the session running this command; an agent does not %s itself", s.ID, verb)}
+	case c.By != nil && c.By.Agent == s.Agent && slices.Contains(c.shared, s.ID):
+		return &RefusedError{RefuseSelf, fmt.Sprintf("%s runs in the process running this command, beside its other sessions, and may be the one running it; an agent does not %s itself", s.ID, verb)}
 	}
 	return nil
 }
