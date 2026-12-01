@@ -1,0 +1,169 @@
+@layer screens {
+  /* Home: the inbox and the projects under the app's name, a choice
+     between them in the large light type of a pivot. */
+  /* How the computers answer, on the way to them: a small square, pink
+     while one connects, red while one fails. */
+  .health.wait::after,
+  .health.bad::after {
+    content: "";
+    position: absolute;
+    top: 9px;
+    right: 9px;
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--paper);
+    box-sizing: content-box;
+    background: transparent;
+  }
+  .health.wait::after {
+    background: var(--needs-mark);
+  }
+  .health.bad::after {
+    background: var(--danger-mark);
+  }
+  .navigation {
+    display: block;
+    --navigation-indicator-color: var(--accent-ink);
+    --navigation-indicator-width: 3px;
+  }
+  .navigation ax-navigation-item {
+    margin: 0 var(--s6) 0 0;
+    padding: 0;
+  }
+  /* The count stands beside its word, outside what the indicator
+     measures, so the indicator spans the word alone. */
+  .pivot {
+    position: relative;
+    display: inline-flex;
+    align-items: flex-start;
+    padding-bottom: var(--s2);
+    color: var(--text-2);
+    font: var(--type-display);
+    transition: color var(--t-fade) linear;
+  }
+  .pivot[aria-current="page"] {
+    color: var(--text-1);
+  }
+  /* A count: pink while something there asks, the accent while what waits
+     only ended unseen. */
+  .badge {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    background: var(--needs);
+    color: var(--on-fill);
+    font: 600 12px / 1 var(--sans);
+    font-variant-numeric: tabular-nums;
+  }
+  .badge.ended {
+    background: var(--accent);
+  }
+  .pivot .badge {
+    position: absolute;
+    top: 6px;
+    left: calc(100% + 6px);
+  }
+  .home .navigation ax-navigation-item:first-child {
+    margin-right: calc(var(--s6) + 28px);
+  }
+  .clear {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin-bottom: var(--s6);
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  .clear .icon {
+    color: var(--text-2);
+  }
+  /* The idle rows folded away: a row that ends in a chevron. */
+  .more-rows {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: var(--control);
+    border-top: 1px solid var(--rule);
+    color: var(--accent-ink);
+    font: var(--type-label);
+    text-align: left;
+  }
+  .more-rows .icon {
+    color: var(--text-2);
+  }
+  .more-rows:active {
+    background: var(--press);
+  }
+
+  /* Projects: each with its sessions, a way to start another agent there;
+     then the places that run none now. */
+  .project + .project,
+  .project + .section {
+    margin-top: var(--s8);
+  }
+  .project-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    margin-bottom: var(--s1);
+  }
+  .project-head .what {
+    flex: 1;
+    min-width: 0;
+  }
+  .project-head h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    font: var(--type-subtitle);
+  }
+  /* Where a project is: its path from ~, cut at its start so that its name
+     stays, then its computer where the page works with several. */
+  .project-head .meta {
+    display: flex;
+    min-width: 0;
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .project-head .path {
+    min-width: 0;
+    overflow: hidden;
+    direction: rtl;
+    text-align: left;
+    text-overflow: ellipsis;
+    font: var(--type-mono-small);
+  }
+  .project-head .on {
+    flex: none;
+    font: var(--type-caption);
+  }
+  .project-head .on::before {
+    content: "·";
+    margin: 0 var(--s1);
+  }
+  .project-head .icon-btn {
+    margin-right: -10px;
+    color: var(--text-2);
+  }
+  /* The places agents ran in lately, rows as the start sheet lists them,
+     at the size of the rows of sessions above them. */
+  .recent-places .folder-name {
+    font: var(--type-row);
+  }
+  .recent-places .folder-path {
+    font: var(--type-mono-small);
+  }
+  .recent-places .on {
+    flex: none;
+    margin-left: auto;
+    padding-left: var(--s2);
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  .state.first {
+    padding-top: 15vh;
+  }
+}

@@ -72,3 +72,17 @@ describe('routes', () => {
     for (const n of ['mini', 'box-2', 'x'.repeat(32)]) expect(nameable(n), n).toBe(true)
   })
 })
+
+describe('a session view', () => {
+  it('names the screen and the changes after the session, and the turns by none', () => {
+    expect(parse('#/s/abc/screen')).toEqual({ name: 'session', at: '', id: 'abc', view: 'screen' })
+    expect(parse('#/two/s/abc/changes')).toEqual({ name: 'session', at: 'two', id: 'abc', view: 'changes' })
+    expect(parse('#/s/abc/turns')).toEqual({ name: 'inbox' })
+    expect(parse('#/s/abc/screen/more')).toEqual({ name: 'inbox' })
+    expect(hash({ name: 'session', at: '', id: 'abc', view: 'screen' })).toBe('#/s/abc/screen')
+    expect(hash({ name: 'session', at: 'two', id: 'abc', view: 'changes' })).toBe('#/two/s/abc/changes')
+  })
+  it('shows a request with the turns', () => {
+    expect(hash({ name: 'session', at: '', id: 'abc', request: 'r1', view: 'screen' })).toBe('#/s/abc/r/r1')
+  })
+})

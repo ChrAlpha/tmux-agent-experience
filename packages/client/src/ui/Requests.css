@@ -1,0 +1,196 @@
+@layer screens {
+  /* What a session asks: paper over the composer, a pink edge on top, the
+     kind over the thing to decide, the decision at its foot. */
+  .cards {
+    max-height: calc(var(--app-height, 100dvh) * 0.5);
+    overflow: hidden auto;
+    margin: calc(-1 * var(--s2)) calc(-1 * var(--s3)) 0;
+    padding: var(--s2) var(--s3) var(--s3);
+  }
+  .card-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s3);
+  }
+  .card {
+    padding: var(--s4) var(--s4) var(--s3);
+  }
+  .card.focus {
+    outline: 2px solid var(--needs-mark);
+    outline-offset: 2px;
+  }
+  .card .overline {
+    color: var(--needs-ink);
+  }
+  .card h2 {
+    margin: var(--s1) 0 var(--s3);
+    font: var(--type-subtitle);
+    overflow-wrap: anywhere;
+  }
+  .card .asks {
+    margin-bottom: var(--s3);
+  }
+  .card pre {
+    margin: 0;
+    padding: var(--s2) var(--s3);
+    border-left: 3px solid var(--code-bar);
+    background: var(--code);
+    font: var(--type-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .card details {
+    margin-top: var(--s2);
+  }
+  /* Its full input folds under a row. */
+  .card summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s2);
+    min-height: var(--control-compact);
+    color: var(--text-2);
+    font: var(--type-caption);
+    list-style: none;
+    cursor: pointer;
+  }
+  .card summary::-webkit-details-marker {
+    display: none;
+  }
+  /* The chevron that ends a row, its full input's or the folded cards'
+     line, turns as what it folds shows. */
+  .fold .icon,
+  .card summary .icon {
+    flex: none;
+    color: var(--text-2);
+    transition: transform var(--t-fade) var(--standard);
+  }
+  .fold[aria-expanded="true"] .icon,
+  .card details[open] summary .icon {
+    transform: rotate(180deg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fold .icon,
+    .card summary .icon {
+      transition: none;
+    }
+  }
+  .card details pre {
+    margin-top: var(--s1);
+    max-height: 30vh;
+    overflow-y: auto;
+  }
+  .card .plan {
+    max-height: 40vh;
+    overflow-y: auto;
+    margin-bottom: var(--s3);
+  }
+  .card .muted {
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  .card .error {
+    margin-top: var(--s2);
+    color: var(--danger-ink);
+    font: var(--type-caption);
+  }
+  .card .notice {
+    margin-top: var(--s1);
+  }
+  .decision.denying {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s2);
+  }
+  .card > .actions,
+  .card .decision {
+    margin-top: var(--s1);
+  }
+  /* A question: its options as rows to pick, a circle for one, a square
+     for several, then an answer of the person's own. */
+  .question + .question {
+    margin-top: var(--s4);
+  }
+  .question legend {
+    margin-bottom: var(--s2);
+    font: var(--type-secondary);
+  }
+  .question .tag {
+    margin-right: var(--s2);
+  }
+  .question .option {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--s3);
+    width: 100%;
+    min-height: var(--control);
+    padding: 10px var(--s3);
+    border-top: 1px solid var(--rule);
+    text-align: left;
+  }
+  .question .option:active {
+    background: var(--press);
+  }
+  .question .option.on {
+    background: var(--wash);
+    box-shadow: inset 4px 0 0 var(--accent-mark);
+  }
+  .question .option .mark {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    border: 1.5px solid var(--text-2);
+    border-radius: 50%;
+  }
+  .question .option.many .mark {
+    border-radius: 0;
+  }
+  .question .option.on .mark {
+    border-color: var(--accent);
+    background: radial-gradient(circle, var(--accent) 0 45%, transparent 50%);
+  }
+  .question .option.many.on .mark {
+    background: var(--accent);
+  }
+  .option-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .option-text strong {
+    font: var(--type-body);
+  }
+  .option-text small {
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  .question .other {
+    margin-top: var(--s2);
+  }
+  .card .actions {
+    margin-top: var(--s3);
+  }
+  /* Folded over a screen or a patch: one line with its pink edge, a row
+     that ends in a chevron. */
+  .fold-bar {
+    margin-bottom: var(--s2);
+  }
+  .fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    width: 100%;
+    min-height: 48px;
+    padding: var(--s1) var(--s4);
+  }
+  .fold .ask {
+    font: var(--type-label);
+  }
+  p.card.muted {
+    padding: var(--s3) 0;
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+}

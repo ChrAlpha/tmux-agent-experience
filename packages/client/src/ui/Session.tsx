@@ -1,32 +1,39 @@
+import './Session.css'
 import { useEffect, useState } from 'preact/hooks'
+import { quitOf } from '../agents'
 import type { Computer } from '../computer'
 import type { Session as S } from '../contract'
-import { hash } from '../route'
+import { hash, type View } from '../route'
 import { computers, go, nextAfter, now, sections, title, whereIs } from '../store'
-import { agentName, ago, find, helpers, paneOf, shared, status, ties } from '../view'
-import { Navigation, Surface } from './axiom'
+import { agentName, ago, asOf, find, helpers, paneOf, shared, ties } from '../view'
+import { Navigation } from './axiom'
 import { Changes } from './Changes'
 import { Composer } from './Composer'
-import { cls } from './explain'
-import { useFrame } from './frame'
-import { Header, Round } from './Header'
-import { Branch, Next, Plus } from './icons'
+import { Next } from './icons'
 import { KeyBar } from './KeyBar'
+import { cls } from './kit/cls'
+import { Menu, type MenuItem } from './kit/Menu'
+import { Header, Screen } from './kit/Screen'
+import { say } from './kit/Snackbar'
+import { State } from './kit/State'
+import { Place, place } from './kit/Tag'
 import { Requests } from './Requests'
-import { Screen } from './Screen'
+import { join, word } from './Row'
+import { ScreenView } from './ScreenView'
 import { Scroller } from './Scroller'
 import { Turns } from './Turns'
-import { useToast } from './toast'
+import { wide } from './wide'
 
-type Mode = 'turns' | 'screen' | 'changes'
+type Mode = 'turns' | View
 const named: Record<Mode, string> = { turns: 'Turns', screen: 'Screen', changes: 'Changes' }
 
 // Session is one session of a computer: where it runs and what it does, its
 // turns, the screen of the pane that shows it and what its directory
 // changed, where its computer serves each, what it asks, and the box to
 // prompt it. From there the person goes on to the next session that waits
-// on them, or starts another agent where it runs.
-export function Session({ c, id, request }: { c: Computer; id: string; request?: string }) {
+// on them, starts another agent where it runs, or ends this one. Which of
+// turns, screen and changes shows is in the address.
+export function Session({ c, id, request, view }: { c: Computer; id: string; request?: string; view?: View }) {
   const v = c.view.value
   const ambiguous = shared(v, id)
   const s = ambiguous ? undefined : find(v, id)
@@ -36,16 +43,16 @@ export function Session({ c, id, request }: { c: Computer; id: string; request?:
     ...(pane ? ['screen' as const] : []),
     ...(s && c.can('changes') ? ['changes' as const] : []),
   ]
-  const [chosen, setMode] = useState<Mode>('turns')
   // A request a link names shows with the turns, where its card is open.
-  useEffect(() => {
-    if (request) setMode('turns')
-  }, [request])
-  const mode = modes.includes(chosen) ? chosen : 'turns'
+  const asked: Mode = request ? 'turns' : (view ?? 'turns')
+  const mode = modes.includes(asked) ? asked : 'turns'
   const showScreen = mode === 'screen'
   const gone = c.loaded.value && !s
-  const [toast, say] = useToast()
-  const frame = useFrame()
+  // While the person reads up the turns, what the session asks folds to its
+  // line, and unfolds as they come back to the end.
+  const [reading, setReading] = useState(false)
+  const pick = (m: Mode) =>
+    go({ name: 'session', at: c.name, id, ...(m === 'turns' ? {} : { view: m }) }, { replace: true })
 
   // What the session shows is read again whenever the watch reports it: the
   // view makes a new object of each session an event or a snapshot reports.
@@ -56,12 +63,15 @@ export function Session({ c, id, request }: { c: Computer; id: string; request?:
     else if (c.can('read')) c.loadTurns(id)
   }, [c, id, s, mode])
   // A screen also changes with nothing to report, as an agent writes: it is
-  // read again every two seconds while it shows.
+  // read again every two seconds while it shows, and while the turns show a
+  // turn that runs, under which its last rows show.
+  const watching = showScreen || (mode === 'turns' && s?.state === 'working' && !!pane)
   useEffect(() => {
-    if (!showScreen) return
+    if (!watching) return
+    if (!showScreen) c.loadScreen(id)
     const again = setInterval(() => document.hidden || c.loadScreen(id), 2000)
     return () => clearInterval(again)
-  }, [c, id, showScreen])
+  }, [c, id, watching, showScreen])
   // The person sees the turn it ended, and one that ends while they look,
   // while the page shows: a turn that ends while it is hidden is seen once
   // it shows again.
@@ -75,98 +85,131 @@ export function Session({ c, id, request }: { c: Computer; id: string; request?:
   }, [c, id, s, seen])
 
   const w = s && whereIs({ c, s })
-  const place = w && [w.branch, w.sub].filter(Boolean).join(' · ')
+  const live = c.live.value
   return (
-    <div class="screen session" ref={frame}>
-      <Header
-        title={
+    <Screen
+      class={cls('session', mode === 'screen' && 'window')}
+      header={
+        <Header
+          up={!wide.value}
+          title={w?.name ?? (s ? s.id.slice(0, 8) : 'Session')}
+          // What it does first, a session that only rests too, so that the
+          // line never starts with a bare time; then where in its project it
+          // runs, since when, which agent, and where.
+          meta={
+            s
+              ? join([
+                  word(s) || 'idle',
+                  place(w) && <Place w={w} />,
+                  live ? ago(s.since, now.value) : asOf(c.heard.value),
+                  agentName(s.agent),
+                  helpers(s),
+                  computers.value.length > 1 && title(c),
+                ])
+              : gone
+                ? 'not running'
+                : ''
+          }
+          actions={
+            <>
+              <Onward c={c} id={id} />
+              {s && <SessionMenu c={c} s={s} screen={() => pick('screen')} />}
+            </>
+          }
+          below={
+            modes.length > 1 &&
+            !gone &&
+            !ambiguous && (
+              <nav class="tabs" aria-label="Show">
+                <Navigation at={modes.indexOf(mode)}>
+                  {modes.map((m) => (
+                    <ax-navigation-item key={m} default={m === mode}>
+                      <button class="tab" type="button" aria-pressed={m === mode} onClick={() => pick(m)}>
+                        {named[m]}
+                      </button>
+                    </ax-navigation-item>
+                  ))}
+                </Navigation>
+              </nav>
+            )
+          }
+        >
+          {s && <Ties c={c} s={s} />}
+        </Header>
+      }
+      dock={
+        !gone && !ambiguous ? (
           <>
-            {w?.name ?? (s ? s.id.slice(0, 8) : 'Session')}
-            {place && (
-              <span class={cls('chip', w?.worktree && 'tree')}>
-                {w?.branch && <Branch />}
-                {place}
-              </span>
+            {s && (
+              <Requests c={c} s={s} focus={request} folded={mode !== 'turns' || reading} open={() => pick('screen')} />
             )}
-          </>
-        }
-        meta={
-          s
-            ? [
-                status(s),
-                ago(s.since, now.value),
-                agentName(s.agent),
-                helpers(s),
-                computers.value.length > 1 && title(c),
-              ]
-                .filter(Boolean)
-                .join(' · ')
-            : gone
-              ? 'not running'
-              : ''
-        }
-        actions={
-          <>
-            <Onward c={c} id={id} />
-            {s?.cwd && c.can('start') && (
-              <Round href={hash({ name: 'start', at: c.name, dir: s.cwd })} label="New agent here">
-                <Plus />
-              </Round>
-            )}
-          </>
-        }
-        below={
-          modes.length > 1 &&
-          !gone &&
-          !ambiguous && (
-            <nav class="tabs" aria-label="Show">
-              <Navigation at={modes.indexOf(mode)}>
-                {modes.map((m) => (
-                  <ax-navigation-item key={m} default={m === mode}>
-                    <button class="tab" type="button" aria-pressed={m === mode} onClick={() => setMode(m)}>
-                      {named[m]}
-                    </button>
-                  </ax-navigation-item>
-                ))}
-              </Navigation>
-            </nav>
-          )
-        }
-      >
-        {s && <Ties c={c} s={s} />}
-      </Header>
-      <Scroller key={mode}>
-        {ambiguous ? (
-          <p class="empty">More than one agent runs a session by this id, and tmag names none of them by it.</p>
-        ) : gone ? (
-          <p class="empty">This session is not running.</p>
-        ) : mode === 'screen' ? (
-          <Screen c={c} target={id} />
-        ) : mode === 'changes' ? (
-          <Changes c={c} id={id} s={s} put={() => setMode('turns')} />
-        ) : !c.can('read') ? (
-          <p class="empty">tmag on this computer does not read a session's turns.</p>
-        ) : (
-          <Turns c={c} id={id} s={s} say={say} />
-        )}
-      </Scroller>
-      <Surface class="dock" layers="elevation acrylic">
-        <div class="dock-in">
-          {s && <Requests c={c} s={s} focus={request} say={say} folded={mode !== 'turns'} />}
-          <p class={cls('toast', toast.error && 'error')} role="status">
-            {toast.text}
-          </p>
-          {!gone &&
-            !ambiguous &&
-            (showScreen && c.can('keys') && c.screenOf(id).value.value?.screen ? (
+            {showScreen && c.can('keys') && c.screenOf(id).value.value?.screen ? (
               <KeyBar c={c} target={id} say={say} />
             ) : (
               <Composer c={c} id={id} s={s} screen={showScreen} say={say} />
-            ))}
-        </div>
-      </Surface>
-    </div>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      <Scroller key={mode} onReading={setReading}>
+        {ambiguous ? (
+          <State kind="error">
+            <p class="empty">More than one agent runs a session by this id, and tmag names none of them by it.</p>
+          </State>
+        ) : gone ? (
+          <State title="This session is not running">
+            <p class="empty">It ended, or tmag no longer knows it.</p>
+          </State>
+        ) : mode === 'screen' ? (
+          <ScreenView c={c} target={id} />
+        ) : mode === 'changes' ? (
+          <Changes c={c} id={id} s={s} put={() => pick('turns')} />
+        ) : !c.can('read') ? (
+          <State>
+            <p class="empty">tmag on this computer does not read a session's turns.</p>
+          </State>
+        ) : (
+          <Turns c={c} id={id} s={s} say={say} watch={() => pick('screen')} />
+        )}
+      </Scroller>
+    </Screen>
   )
+}
+
+// SessionMenu holds what the person does to a session less often than
+// prompting it: start another agent where it runs, or end it. Ending opens
+// its screen with the agent's own quit command in the line over its keys,
+// which the person sends with Enter once they see what the agent's prompt
+// holds, as they would at the computer: the page types nothing for them.
+// The command quits only at an idle prompt, so End waits while the session
+// works or asks something, and while its computer does not answer, when
+// what the page shows of it may be out of date.
+function SessionMenu({ c, s, screen }: { c: Computer; s: S; screen: () => void }) {
+  const items: MenuItem[] = []
+  if (s.cwd && c.can('start'))
+    items.push({ label: 'New agent here', href: hash({ name: 'start', at: c.name, dir: s.cwd }) })
+  const pane = paneOf(c.view.value, s)
+  const quit = quitOf(s.agent)
+  if (quit && pane && c.can('keys') && c.can('read')) {
+    const line = c.lineOf(s.id).text
+    const unless = !c.live.value
+      ? 'The computer does not answer'
+      : s.state === 'working'
+        ? 'Stop its turn first'
+        : s.state === 'blocked'
+          ? 'Answer what it asks first'
+          : line.value && line.value !== quit
+            ? 'Send or clear the line on its screen first'
+            : undefined
+    const onSelect = () => {
+      line.value = quit
+      screen()
+    }
+    items.push({ label: `End ${agentName(s.agent)}`, onSelect, ...(unless ? { unless } : {}) })
+  }
+  if (!items.length) return null
+  return <Menu label="More" items={items} />
 }
 
 // Onward goes to the next session that waits on the person, in place of
@@ -175,17 +218,19 @@ function Onward({ c, id }: { c: Computer; id: string }) {
   const next = nextAfter(c, id)
   if (!next) return null
   const more = sections.value.waits.filter((e) => e.c !== c || e.s.id !== id).length
+  const asks = sections.value.waits.some((e) => (e.c !== c || e.s.id !== id) && e.s.state === 'blocked')
   return (
     <a
       class="onward"
       href={hash({ name: 'session', at: next.c.name, id: next.s.id })}
       aria-label={`Next that waits on you, of ${more}`}
+      title={`Next that waits on you, of ${more}`}
       onClick={(e) => {
         e.preventDefault()
         go({ name: 'session', at: next.c.name, id: next.s.id }, { replace: true })
       }}
     >
-      {more} waiting
+      <span class={asks ? 'badge' : 'badge ended'}>{more}</span>
       <Next />
     </a>
   )

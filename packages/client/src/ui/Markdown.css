@@ -1,0 +1,92 @@
+@layer screens {
+  /* Markdown, as agents write it, set for reading on the plane. */
+  .md {
+    font: var(--type-reading);
+    overflow-wrap: anywhere;
+  }
+  .md > :first-child {
+    margin-top: 0;
+  }
+  .md > :last-child {
+    margin-bottom: 0;
+  }
+  .md p,
+  .md ul,
+  .md ol,
+  .md blockquote,
+  .md figure,
+  .md .table {
+    margin: 0 0 var(--s3);
+  }
+  .md h1,
+  .md h2,
+  .md h3,
+  .md h4,
+  .md h5,
+  .md h6 {
+    margin: var(--s6) 0 var(--s2);
+    font: var(--type-label);
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .md h1,
+  .md h2 {
+    font: var(--type-subtitle);
+  }
+  .md ul,
+  .md ol {
+    padding-left: 22px;
+  }
+  .md li + li {
+    margin-top: var(--s1);
+  }
+  .md li > ul,
+  .md li > ol,
+  .md li > figure {
+    margin: var(--s1) 0;
+  }
+  .md:not(.copies) [data-copy] {
+    display: none;
+  }
+  .md blockquote {
+    padding-left: var(--s3);
+    border-left: 3px solid var(--rule);
+    color: var(--text-2);
+  }
+  .md hr {
+    margin: var(--s4) 0;
+    border: 0;
+    border-top: 1px solid var(--rule);
+  }
+  /* A table fills the width, its columns as wide as what they hold asks,
+     and wraps its cells where they must: nothing scrolls sideways. A cell
+     may break a word anywhere, so a column needs as little as a letter:
+     where the room is short, a long note would take it from the columns
+     of short values and break their words. A column asks at most 12em,
+     which the engines read from a cell's max-width: past that, a note
+     wraps and a short value keeps its words. */
+  .md table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+    font: var(--type-secondary);
+  }
+  .md th,
+  .md td {
+    max-width: 12em;
+    padding: var(--s1) var(--s3) var(--s1) 0;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .md th {
+    font-weight: 600;
+  }
+  .md .align-right {
+    text-align: right;
+  }
+  .md .align-center {
+    text-align: center;
+  }
+}

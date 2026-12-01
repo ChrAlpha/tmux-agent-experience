@@ -24,6 +24,7 @@ function session(s: Partial<Session> & Pick<Session, 'id' | 'agent' | 'state'>):
     agent: s.agent,
     state: s.state,
     kind: s.kind,
+    reason: s.reason,
     turn: s.turn,
     since: s.since,
     cwd: s.cwd,
@@ -144,6 +145,17 @@ export function unwritten(s: Session | undefined, turns: readonly Turn[]): boole
   return !!s?.turn && s.state === 'idle' && last?.id === s.turn && !last.reply
 }
 
+// cut says whether tmag cut a turn's reply at its bound, 16 KiB: where it
+// does not say, as an older tmag, a reply it cut ends in an ellipsis within
+// the three bytes it backed up to a character's start.
+export function cut(t: Turn): boolean {
+  return t.cut ?? (t.reply.endsWith('…') && new TextEncoder().encode(t.reply).length >= 16 * 1024 - 3)
+}
+
+// failure is why a session's last turn failed, in words, when tmag says.
+export const failure = (s: Session) =>
+  s.state === 'idle' && s.kind === 'error' && s.reason ? s.reason.replaceAll('_', ' ') : ''
+
 // helpers says how many subagents a session runs, if it runs any.
 export function helpers(s: Session): string {
   const n = s.subagents.length
@@ -155,16 +167,26 @@ export function place(s: Session): string {
   return s.cwd?.split('/').filter(Boolean).pop() ?? s.id.slice(0, 8)
 }
 
-// ago is how long ago an instant was, in its largest unit.
+// ago is how long ago an instant was, in its largest unit; under a minute,
+// which the lists' clock ticks too slowly to count in seconds, now.
 export function ago(iso: string | undefined, now: number): string {
   const s = Math.max(0, Math.round((now - Date.parse(iso ?? '')) / 1000))
   if (!Number.isFinite(s)) return ''
-  if (s < 10) return 'now'
-  if (s < 60) return `${s}s`
+  if (s < 60) return 'now'
   if (s < 3600) return `${Math.floor(s / 60)}m`
   if (s < 86400) return `${Math.floor(s / 3600)}h`
   return `${Math.floor(s / 86400)}d`
 }
+
+// clock is the time of day an instant was, as the person's clock shows it.
+export function clock(at: number): string {
+  const d = new Date(at)
+  return `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`
+}
+
+// asOf is when what the page shows of a computer that stopped answering was
+// last heard, which is what it shows as of; none, when it never answered.
+export const asOf = (at: number): string => (at ? `as of ${clock(at)}` : 'not answering')
 
 // status says what a session is doing, in a few words.
 export function status(s: Session): string {
@@ -176,9 +198,9 @@ export function status(s: Session): string {
           ? 'asks to approve a plan'
           : 'asks permission'
     case 'working':
-      return s.kind === 'background' ? 'background tasks' : 'working'
+      return s.kind === 'background' ? 'background tasks' : s.kind === 'compacting' ? 'compacting' : 'working'
     case 'idle':
-      return s.kind === 'error' ? 'idle after an error' : 'idle'
+      return s.kind === 'error' ? 'stopped by an error' : 'idle'
     default:
       return s.state
   }
@@ -248,7 +270,4 @@ export function ties(view: View, s: Session): { text: string; s: Session }[] {
   ]
 }
 
-const agentNames: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', pi: 'Pi', omp: 'oh-my-pi' }
-
-// agentName names an agent as its makers do.
-export const agentName = (agent: string) => agentNames[agent] ?? agent
+export { agentName } from './agents'

@@ -98,7 +98,7 @@ describe('paths', () => {
     ])
   })
 
-  it('shows the few paths a computer names alike apart in the two dozen columns a tile shows', () => {
+  it('shows the few paths a computer names alike apart in the two dozen columns a row shows', () => {
     const pieces = [
       'a',
       'b',
@@ -152,5 +152,19 @@ describe('snippet', () => {
     )
     expect(snippet('Run:\n```sh\nrm -rf /\n```\nthen > quote')).toBe('Run: rm -rf / then > quote')
     expect(snippet('a'.repeat(300), 10)).toBe(`${'a'.repeat(9)}…`)
+  })
+  it('cuts on a word, without the punctuation it stopped after', () => {
+    const text = 'Sketch the search endpoint: a term in, matching titles out.'
+    expect(snippet(text, 39)).toBe('Sketch the search endpoint: a term in…')
+    expect(snippet(text, 38)).toBe('Sketch the search endpoint: a term in…')
+    expect(snippet(text, 43)).toBe('Sketch the search endpoint: a term in…')
+    expect(snippet(text, 28)).toBe('Sketch the search endpoint…')
+    expect(snippet('Run it (then check', 9)).toBe('Run it…')
+    expect(snippet('Run it — then check', 9)).toBe('Run it…')
+    expect(snippet('一二三，四五六', 5)).toBe('一二三…')
+    expect(snippet(text, text.length)).toBe(text)
+  })
+  it('cuts inside a word that is all there is', () => {
+    expect(snippet('https://example.com/a/very/long/path', 13)).toBe('https://exam…')
   })
 })

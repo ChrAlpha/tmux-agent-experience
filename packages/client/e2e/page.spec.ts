@@ -1,24 +1,32 @@
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { expect, type Page, type Route, test } from '@playwright/test'
-import type { Credential } from '../src/contract'
+import { appendFileSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
+import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
+import type { Credential, Startable } from '../src/contract'
 import {
   type Agent,
   type At,
   addTurn,
+  admitted,
   agents,
+  compares,
   credential,
+  credentialBy,
+  fakes,
+  origin,
   pairingCode,
   paneOf,
   person,
+  port,
   said,
   serves,
   session,
   startable,
   startServe,
   stopServe,
+  titles,
   tmux,
+  tmuxOn,
 } from './world'
 
 const { api, web, docs, ops } = agents
@@ -63,12 +71,141 @@ const startIn = (page: Page, a: Agent, at = '') =>
 /** The directory the start sheet chose, which the person may change. */
 const picked = (page: Page) => page.getByRole('button', { name: /^Directory .*, change it$/ })
 
+/** Chooses one of a few on the start sheet by its cell, whose radio is read and not seen. */
+const choose = (page: Page, name: string) =>
+  page.locator('label.choice', { has: page.getByRole('radio', { name, exact: true }) }).click()
+
+// placesAs answers a read of where agents may start with what the computer
+// says, as change rewrites it, as a later or an older tmag would say it,
+// once until, if given, is done.
+async function placesAs(
+  page: Page,
+  change: (places: Record<string, unknown>) => Record<string, unknown>,
+  until?: Promise<void>,
+) {
+  await page.route(
+    (url) => url.pathname === '/v2/dirs' && !url.searchParams.has('dir'),
+    async (route) => {
+      await until
+      const res = await route.fetch()
+      const doc = await res.json()
+      await route.fulfill({ response: res, json: { ...doc, places: change(doc.places) } })
+    },
+  )
+}
+
+/** A promise a test holds an answer on, and the function that lets it go. */
+function hold(): { held: Promise<void>; go: () => void } {
+  let go = () => {}
+  const held = new Promise<void>((r) => {
+    go = r
+  })
+  return { held, go }
+}
+
 /** The computers this device works with, on their own page. */
 async function computers(page: Page) {
   await page.getByRole('link', { name: 'Computers' }).click()
   await expect(page.getByRole('heading', { name: 'Computers' })).toBeVisible()
   return page.locator('.computer')
 }
+
+/** A device's row among those a computer admits, by the id tmag auth names it by. */
+const device = (list: Locator, id: string) => list.locator(`.device[data-id="${id}"]`)
+
+/** What the computers say of this device: its row among the devices a computer admits, or its credential. */
+const thisDevice = (list: Locator) =>
+  serves('credentials')
+    ? list.locator('.device', { has: list.page().locator('.tag', { hasText: 'this device' }) }).locator('.label')
+    : list.locator('.this-device')
+
+// copies keeps what the page copies in the page, in place of the clipboard,
+// which not every browser lets a test read.
+const copies = (page: Page) =>
+  page.addInitScript(() => {
+    const copied: string[] = []
+    Object.assign(window, { copied })
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => void copied.push(text) },
+    })
+  })
+
+/** What the page copied, as copies keeps it. */
+const copied = (page: Page) => page.evaluate(() => (window as unknown as { copied: string[] }).copied)
+
+// quiet makes every computer's watch say it runs no session and shows only
+// the panes given, and stay open, while every other request goes on.
+const quiet = (page: Page, panes: unknown[] = []) =>
+  page.addInitScript((panes) => {
+    const real = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      if (!String(input).includes('/v2/watch')) return real(input, init)
+      const none = `id: 1\nevent: doc\ndata: ${JSON.stringify({ type: 'snapshot', seq: 1, sessions: [], panes })}\n\n`
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(none))
+          init?.signal?.addEventListener('abort', () => c.error(init.signal?.reason))
+        },
+      })
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+    }
+  }, panes)
+
+// watchable lets a test end every computer's watch, and keep it from
+// starting again until it lets it, while every other request goes on.
+async function watchable(page: Page) {
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window)
+    let down = false
+    let cut = new AbortController()
+    addEventListener('watch-down', () => {
+      down = true
+      cut.abort()
+    })
+    addEventListener('watch-up', () => {
+      down = false
+      cut = new AbortController()
+    })
+    window.fetch = (input, init) => {
+      if (!String(input).includes('/v2/watch')) return real(input, init)
+      if (down) return Promise.reject(new TypeError('the watch is down'))
+      // A signal of its own that either aborts, which their listeners keep
+      // alive: WebKit lets a signal AbortSignal.any made be collected, and
+      // the watch then never ends.
+      const both = new AbortController()
+      for (const s of [cut.signal, init?.signal]) s?.addEventListener('abort', () => both.abort(s.reason))
+      return real(input, { ...init, signal: both.signal })
+    }
+  })
+  return {
+    down: () => page.evaluate(() => dispatchEvent(new Event('watch-down'))),
+    up: () => page.evaluate(() => dispatchEvent(new Event('watch-up'))),
+  }
+}
+
+// chevron says where the chevron of a control that shows more sits: how
+// far after its words, and how far short of the right edge of the room the
+// control gives what it holds.
+const chevron = (control: Locator) =>
+  control.evaluate((e) => {
+    const icon = e.querySelector('svg.icon')?.getBoundingClientRect()
+    const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    let words = 0
+    for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+      if (!t.textContent?.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(t)
+      words = Math.max(words, range.getBoundingClientRect().right)
+    }
+    const box = e.getBoundingClientRect()
+    const room = box.right - Number.parseFloat(getComputedStyle(e).paddingRight)
+    return { after: (icon?.left ?? 0) - words, short: room - (icon?.right ?? 0) }
+  })
+
+/** Whether a control's chevron is turned, as it is while what it folds shows. */
+const turned = (control: Locator) =>
+  control.locator('svg.icon').evaluate((e) => getComputedStyle(e).transform !== 'none')
 
 async function idle(a: Agent) {
   await expect.poll(() => session(a)?.state, { timeout: 15_000 }).toBe('idle')
@@ -102,14 +239,16 @@ test('pairs with a code and opens the session it was sent to', async ({ page }) 
   await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Code' }).fill('WRONGCODE')
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page.getByRole('alert')).toHaveText('That code is wrong, used or expired: run tmag auth pair again.')
+  await expect(page.getByRole('alert')).toHaveText(
+    'That code is wrong, used or expired: get another. If another computer made it, name that computer.',
+  )
 
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode().toLowerCase())
   await page.getByRole('button', { name: 'Pair' }).click()
   await expect(page.locator('header .name')).toHaveText('api')
   await back(page)
   for (const name of ['api', 'web', 'docs']) await expect(page.locator('.row .name', { hasText: name })).toBeVisible()
-  await expect(await computers(page)).toContainText('This device: e2e')
+  await expect(thisDevice(await computers(page))).toContainText('e2e')
   // Its icons are its own.
   for (const icon of ['/favicon.svg', '/apple-touch-icon.png']) expect((await page.request.get(icon)).ok()).toBe(true)
 })
@@ -131,10 +270,12 @@ test('says why a first pairing failed after the address changed meanwhile, and p
   await page.getByRole('button', { name: 'Pair' }).click()
   await page.goto('/#/')
   go()
-  await expect(page.getByRole('alert')).toHaveText('That code is wrong, used or expired: run tmag auth pair again.')
+  await expect(page.getByRole('alert')).toHaveText(
+    'That code is wrong, used or expired: get another. If another computer made it, name that computer.',
+  )
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(await computers(page)).toContainText('This device: e2e')
+  await expect(thisDevice(await computers(page))).toContainText('e2e')
 })
 
 test('goes back where the person came from, as the browser would', async ({ page }) => {
@@ -158,7 +299,8 @@ test('goes back where the person came from, as the browser would', async ({ page
   await expect(page.locator('header .name')).toHaveText('api')
   if (!serves('start')) return
   // What a session opens goes back to it, and it to the projects, across a reload.
-  await page.getByRole('link', { name: 'New agent here' }).click()
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('menuitem', { name: 'New agent here' }).click()
   await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
   await page.reload()
   await back(page)
@@ -199,7 +341,7 @@ test("shows a session's turns, and what agents write as Markdown that stays text
       '2. Check https://example.com/docs?a=1&b=2.',
       '',
       '| Package | Result |',
-      '| --- | --- |',
+      '| --- | ---: |',
       '| `internal/serve` | ok |',
       '',
       'Tom &amp; Jerry <img src=x onerror=alert(1)> <script>alert(2)</script> [x](javascript:alert(3))',
@@ -212,9 +354,12 @@ test("shows a session's turns, and what agents write as Markdown that stays text
   })
   await open(page, api)
   const reply = page.locator('.reply').last()
-  await expect(reply.locator('ol > li > pre')).toHaveText('go build ./...\n')
+  await expect(reply.locator('ol > li figure pre')).toHaveText('go build ./...\n')
+  await expect(reply.locator('ol > li figcaption .code-lang')).toHaveText('sh')
   await expect(reply.locator('ol > li')).toHaveCount(2)
   await expect(reply.locator('table td code')).toHaveText('internal/serve')
+  // An aligned column keeps its alignment, which no style attribute carries.
+  await expect(reply.locator('table td.align-right')).toHaveText('ok')
   await expect(reply.locator('a')).toHaveAttribute('href', 'https://example.com/docs?a=1&b=2')
   await expect(reply).toContainText(
     'Tom & Jerry <img src=x onerror=alert(1)> <script>alert(2)</script> [x](javascript:alert(3))',
@@ -225,8 +370,48 @@ test("shows a session's turns, and what agents write as Markdown that stays text
   const peer = page.locator('.prompt.from').last()
   await expect(peer.locator('.who')).toHaveText('from an agent')
   await expect(peer).toHaveClass(/folded/)
-  await peer.getByRole('button', { name: 'Show all' }).click()
+  // Its words carry a chevron right after them, which turns as all shows.
+  const all = peer.getByRole('button', { name: 'Show all' })
+  const after = (await chevron(all)).after
+  expect(after).toBeGreaterThanOrEqual(2)
+  expect(after).toBeLessThanOrEqual(8)
+  await all.click()
   await expect(peer).not.toHaveClass(/folded/)
+  await expect.poll(() => turned(peer.getByRole('button', { name: 'Show less' }))).toBe(true)
+})
+
+test('says at the top of the turns that they are its last 20, where a read gave as many', async ({ page }) => {
+  await paired(page)
+  // The turns a read gives, as many as a test says.
+  let many = 20
+  await page.route(
+    (url) => url.pathname === '/v2/read' && url.searchParams.get('turns') === '20',
+    async (route) => {
+      const res = await route.fetch()
+      const turns = Array.from({ length: many }, (_, i) => ({
+        id: `p-${i}`,
+        prompts: [{ text: `step ${i}` }],
+        reply: `done ${i}`,
+      }))
+      await route.fulfill({ response: res, json: { turns } })
+    },
+  )
+  await open(page, api)
+  await expect(page.locator('.turn')).toHaveCount(20)
+  const older = page.locator('.timeline > .older')
+  await expect(older).toHaveText('Its last 20 turns')
+  await older.scrollIntoViewIfNeeded()
+  const box = await older.boundingBox()
+  const first = await page.locator('.turn').first().boundingBox()
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(first?.y ?? 0)
+  const look = await older.evaluate((e) => [getComputedStyle(e).fontSize, getComputedStyle(e).color])
+  const quiet = await page.locator('header .meta').evaluate((e) => getComputedStyle(e).color)
+  expect(look).toEqual(['13px', quiet])
+  // Fewer are all there are.
+  many = 19
+  await page.reload()
+  await expect(page.locator('.turn')).toHaveCount(19)
+  await expect(older).toHaveCount(0)
 })
 
 test('shows a prompt it sent until its turns show it, and then only there', async ({ page }) => {
@@ -286,7 +471,7 @@ test('reads the turn that ended again until its reply is written', async ({ page
 })
 
 test('forgets the device without reading on after it', async ({ page }, info) => {
-  await paired(page)
+  const [c] = await paired(page)
   await open(page, docs)
   await expect(page.locator('.timeline')).toBeVisible()
   // The turn ends with its reply unwritten, so the page means to read it again.
@@ -303,14 +488,437 @@ test('forgets the device without reading on after it', async ({ page }, info) =>
   )
   await prompt(page, text)
   await expect(page.locator('.turn').last().locator('.muted')).toHaveText('No reply', { timeout: 15_000 })
+  // A device this one paired goes with it, where the computer manages its
+  // credentials over HTTP; another leaves them to the terminal.
+  const tablet = serves('credentials') && c ? await credentialBy(c, 'tablet') : undefined
   await back(page)
   await computers(page)
   await page.getByRole('button', { name: 'Forget this computer' }).click()
-  await expect(page.locator('.confirm')).toContainText(`tmag auth revoke`)
+  await expect(page.locator('.confirm')).toContainText(
+    tablet ? 'which stops admitting this device, and the devices it paired: tablet.' : 'tmag auth revoke',
+  )
   await page.getByRole('button', { name: 'Forget', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
+  if (tablet) {
+    expect(admitted()).not.toContain(c?.id)
+    expect(admitted()).not.toContain(tablet.id)
+  }
   await page.waitForTimeout(3500)
   await expect(page.locator('.notice')).toHaveCount(0)
+})
+
+test('pairs another device from the page, and revokes it with the devices it paired', async ({ page, browser }) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  const [c] = await paired(page)
+  await page.goto('/')
+  const it = (await computers(page)).first()
+  await expect(it.locator('.device').first()).toContainText('this device')
+  // The ids tmag auth names the devices by are under them, once the person
+  // asks for them, and in no row.
+  await expect(it.locator('.device').first()).not.toContainText(c?.id ?? '-')
+  const ids = it.locator('.ids')
+  await expect(ids.locator('dl')).toBeHidden()
+  await ids.locator('summary').click()
+  const mine = ids.locator('.id-row').first()
+  await expect(mine.locator('dt')).toHaveText('e2e · this device')
+  await expect(mine.locator('dd')).toHaveText(c?.id ?? '')
+  await ids.locator('summary').click()
+  await expect(ids.locator('dl')).toBeHidden()
+  // A device of the same name paired through this one elsewhere, which the
+  // list does not show yet, is not the one a code made now is for.
+  const earlier = c && (await credentialBy(c, 'tablet'))
+  await it.getByRole('button', { name: 'Pair another device' }).click()
+  const named = it.getByRole('textbox', { name: 'New device' })
+  await expect(named).toHaveAccessibleDescription(
+    'A new code cancels any unused one, also one made with tmag auth pair.',
+  )
+  await named.fill('tablet')
+  await it.getByRole('button', { name: 'Make a code' }).click()
+  await expect(it.locator('.invite')).toContainText(`Open ${origin} on it and enter the code.`)
+  // It lasts ten minutes, and the bar under it runs down from all of them
+  // as they pass.
+  await expect(it.locator('.invite')).toContainText(/Works once, until \d{1,2}:\d\d/)
+  const share = () =>
+    it.locator('.validity-left').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)
+  const first = await share()
+  expect(first).toBeGreaterThan(0.9)
+  expect(first).toBeLessThanOrEqual(1)
+  await expect(device(it, earlier?.id ?? '-')).toHaveCount(1)
+  await page.waitForTimeout(2500)
+  await expect(it.locator('.invite .code')).toBeVisible()
+  expect(await share()).toBeLessThan(first)
+
+  // The other device enters the code on its own page, and this one sees it paired.
+  const code = ((await it.locator('.invite .code').textContent()) ?? '').trim()
+  const other = await browser.newContext()
+  const there = await other.newPage()
+  await there.goto(`${origin}/`)
+  await there.getByRole('textbox', { name: 'Code' }).fill(code)
+  await there.getByRole('button', { name: 'Pair' }).click()
+  await expect(there.locator('.row .name', { hasText: 'api' })).toBeVisible()
+  await expect(it.locator('.invite [role="status"]')).toHaveText('tablet is paired.')
+  const [saved] = await there.evaluate(() => JSON.parse(localStorage.getItem('tmag.computers') ?? '[]'))
+  const tablet: Credential = saved.credential
+  await expect(device(it, tablet.id)).toContainText('Paired just now by e2e')
+  await it.getByRole('button', { name: 'Done' }).click()
+
+  // The tablet pairs a laptop of its own, which goes with it: until the
+  // devices are read again, the confirmation warns of any it paired.
+  const laptop = await credentialBy(tablet, 'laptop')
+  let reread: () => void = () => {}
+  const held = new Promise<void>((go) => {
+    reread = go
+  })
+  await page.route(
+    (url) => url.pathname === '/v2/credentials',
+    async (route) => {
+      await held
+      await route.continue()
+    },
+  )
+  await device(it, tablet.id).getByRole('button', { name: 'Revoke tablet' }).click()
+  await expect(it.locator('.confirm p')).toHaveText('tablet stops working at once, and so do any devices it paired.')
+  reread()
+  await expect(it.locator('.confirm p')).toHaveText(
+    'tablet stops working at once, and so do the devices it paired: laptop.',
+  )
+  await it.locator('.confirm').getByRole('button', { name: 'Revoke' }).click()
+  await expect(page.locator('.snack-text')).toHaveText('Revoked tablet, and 1 device it paired.')
+  // The focus the confirmation held goes on to the device before it, which stays.
+  await expect(device(it, earlier?.id ?? '-').getByRole('button', { name: 'Revoke tablet' })).toBeFocused()
+  await expect(device(it, tablet.id)).toHaveCount(0)
+  await expect(device(it, laptop.id)).toHaveCount(0)
+  const left = admitted()
+  expect(left).toContain(c?.id)
+  expect(left).not.toContain(tablet.id)
+  expect(left).not.toContain(laptop.id)
+  // The tablet's page hears it no longer may.
+  await expect(there.locator('.notice')).toHaveText(
+    'The computer no longer accepts this device: its credential was revoked or expired. Pair it again.',
+  )
+  await other.close()
+})
+
+test('forgets the computer once the device that paired this one is revoked from it', async ({ page }) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  const desk = await credential()
+  const mine = await credentialBy(desk, 'phone')
+  await page.addInitScript(
+    (s) => {
+      if (!localStorage.getItem('tmag.computers')) localStorage.setItem('tmag.computers', JSON.stringify(s))
+    },
+    [{ name: '', credential: mine }],
+  )
+  await page.goto('/')
+  const it = (await computers(page)).first()
+  await expect(it.locator('.device').first().locator('.label')).toHaveText('phone')
+  await expect(it.locator('.device').first().locator('.tag')).toHaveText('this device')
+  const pairer = device(it, desk.id)
+  // Keep holds the focus as the confirmation opens; Escape keeps the device,
+  // and gives the focus back to the way to revoke it.
+  await pairer.getByRole('button', { name: /^Revoke/ }).click()
+  await expect(pairer.locator('.confirm').getByRole('button', { name: 'Keep' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(pairer.locator('.confirm')).toHaveCount(0)
+  await expect(pairer.getByRole('button', { name: /^Revoke/ })).toBeFocused()
+  await pairer.getByRole('button', { name: /^Revoke/ }).click()
+  await expect(pairer.locator('.confirm p')).toHaveText(
+    `${desk.label} stops working at once, and so do the devices it paired: phone. This device was paired through it, so it goes too, and the page forgets localhost.`,
+  )
+  await pairer.locator('.confirm').getByRole('button', { name: 'Revoke' }).click()
+  await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
+  await expect(page.locator('.notice')).toHaveCount(0)
+  expect(admitted()).not.toContain(desk.id)
+  expect(admitted()).not.toContain(mine.id)
+})
+
+test('leaves the credentials to the terminal on a computer that does not manage them over HTTP', async ({ page }) => {
+  const [c] = await paired(page)
+  const asked: string[] = []
+  page.on('request', (r) => new URL(r.url()).pathname.startsWith('/v2/credentials') && asked.push(r.url()))
+  await page.route(
+    (url) => url.pathname === '/v2/info',
+    async (route) => {
+      const res = await route.fetch()
+      const doc = await res.json()
+      await route.fulfill({
+        response: res,
+        json: { ...doc, operations: (doc.operations ?? []).filter((o: string) => o !== 'credentials') },
+      })
+    },
+  )
+  await page.goto('/')
+  const it = (await computers(page)).first()
+  await expect(it).toContainText(`This device: ${c?.label} · ${c?.id}`)
+  await expect(it.locator('.devices')).toHaveCount(0)
+  await expect(it.getByRole('button', { name: 'Pair another device' })).toHaveCount(0)
+  await it.getByRole('button', { name: 'Forget this computer' }).click()
+  await expect(it.locator('.confirm')).toContainText(`tmag auth revoke ${c?.id}`)
+  expect(asked).toEqual([])
+})
+
+test('says whether a computer sends alerts, and gives the lines that send them through ntfy to one topic', async ({
+  page,
+}) => {
+  await paired(page, '', 'two')
+  await copies(page)
+  // The first computer says whether it sends alerts; the second says
+  // nothing of them, as an older tmag.
+  let notify: boolean | undefined = false
+  await page.route(
+    (url) => url.pathname === '/v2/info',
+    (route) => infoAs(route, { notify }),
+  )
+  await page.route(
+    (url) => url.pathname === '/two/v2/info',
+    (route) => infoAs(route, { notify: undefined }),
+  )
+  await page.goto('/')
+  const all = await computers(page)
+  const first = all.first()
+  const second = all.filter({ hasText: '/two/' })
+  await first.getByText('Alerts off').click()
+  const lines = (await first.locator('.alerts pre').textContent()) ?? ''
+  const topic = /https:\/\/ntfy\.sh\/(\w+)'$/.exec(lines)?.[1] ?? ''
+  expect(topic).toMatch(/^[0-9a-f]{32}$/)
+  // Off may be either option missing: the lines set both, @tmag-alert to
+  // what it names unless told otherwise.
+  expect(lines).toBe(
+    `set -g @tmag-alert blocked,finished\nset -g @tmag-notify 'curl -fsS -m 10 -H "Title: $TMAG_TITLE" -H "Click: ${origin}/#/s/$TMAG_SESSION\${TMAG_REQUEST:+/r/$TMAG_REQUEST}" -d "$TMAG_MESSAGE" https://ntfy.sh/${topic}'`,
+  )
+  await expect(first.locator('.alerts')).toContainText(
+    `Subscribe to ${topic} in the ntfy app, reload tmux's configuration, then run tmag notify to test.`,
+  )
+  await first.getByRole('button', { name: 'Copy the lines' }).click()
+  await expect(page.locator('.snack-text')).toHaveText('Copied')
+  expect(await copied(page)).toEqual([lines])
+  // What the lines hold wraps: nothing on the screen scrolls sideways.
+  for (const el of [page.locator('main.scroll'), first.locator('.alerts pre')])
+    expect(await el.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
+
+  // Of the other computer, neither on nor off, its sessions in the link,
+  // and the same topic: one subscription gets the alerts of both.
+  await expect(second.locator('.alerts summary')).toContainText('Alerts')
+  await expect(second).not.toContainText('Alerts on')
+  await expect(second).not.toContainText('Alerts off')
+  await second.locator('.alerts summary').click()
+  await expect(second.locator('.alerts pre')).toContainText(
+    `"Click: ${origin}/#/two/s/$TMAG_SESSION\${TMAG_REQUEST:+/r/$TMAG_REQUEST}"`,
+  )
+  await expect(second.locator('.alerts pre')).toContainText(`https://ntfy.sh/${topic}'`)
+
+  // One that sends them says so, claiming no more of which than it says;
+  // the page opened again keeps the topic, which the browser keeps.
+  notify = true
+  await page.reload()
+  await expect(first.locator('.alerts-title')).toHaveText('Alerts on')
+  await expect(first.locator('.alerts-what')).toHaveText('They go out while you are away from the terminal.')
+  await expect(first.locator('.alerts pre')).toHaveCount(0)
+  await second.locator('.alerts summary').click()
+  await expect(second.locator('.alerts pre')).toContainText(`https://ntfy.sh/${topic}'`)
+  expect(await page.evaluate(() => localStorage.getItem('tmag.topic'))).toBe(topic)
+})
+
+test('pairs a first time with the computer that serves it, or with the one a link names', async ({ page }) => {
+  await copies(page)
+  await page.goto('/')
+  const title = page.getByRole('heading', { name: 'Pair this device' })
+  await expect(title).toBeVisible()
+  // Nothing asks which computer: the one that serves the page is the one.
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveCount(0)
+  // The title starts on the keyline of what follows it.
+  const at = async (l: Locator) => (await l.boundingBox())?.x ?? Number.NaN
+  expect(Math.abs((await at(title)) - (await at(page.locator('.lead'))))).toBeLessThan(1)
+  // tmag's name stands over it, on the bar's row, as over the inbox.
+  const name = page.locator('header .app-name')
+  await expect(name).toHaveText('tmag')
+  expect(await name.evaluate((e) => getComputedStyle(e).textTransform)).toBe('uppercase')
+  const [over, under] = await Promise.all([name.boundingBox(), title.boundingBox()])
+  expect((over?.y ?? 0) + (over?.height ?? 0)).toBeLessThanOrEqual(under?.y ?? 0)
+  expect(Math.abs((over?.x ?? 0) - (under?.x ?? 0))).toBeLessThan(1)
+  await page.getByRole('button', { name: 'Copy the command' }).click()
+  expect(await copied(page)).toEqual(['tmag auth pair phone'])
+
+  // A link to another computer names it, and opens what it names once paired.
+  await page.goto(`/#/two/s/${ops.session}`)
+  await expect(page.getByRole('checkbox')).toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('two')
+  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
+  await page.getByRole('button', { name: 'Pair' }).click()
+  await expect(page.locator('header .name')).toHaveText('ops')
+  await back(page)
+  await expect(row(page, ops)).toBeVisible()
+  await expect(row(page, api)).toHaveCount(0)
+})
+
+test("pairs a first time with another computer at the page's own address, once the person says the code is from one", async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
+  await page.getByRole('button', { name: 'Pair' }).click()
+  // The computer that serves the page refuses another's code, and says what it may be.
+  await expect(page.getByRole('alert')).toHaveText(
+    'That code is wrong, used or expired: get another. If another computer made it, name that computer.',
+  )
+  const elsewhere = page.getByRole('button', { name: 'A code from another computer?' })
+  await elsewhere.click()
+  await expect(elsewhere).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.getByRole('checkbox')).toBeChecked()
+  const name = page.getByRole('textbox', { name: 'Name' })
+  await expect(name).toBeFocused()
+  // The name's description is the path it makes, or what keeps it from being one.
+  await name.fill('Mini Box')
+  await expect(name).toHaveAccessibleDescription('A name is letters a to z, digits and -, at most 32.')
+  await page.getByRole('button', { name: 'Pair' }).click()
+  await expect(name).toBeFocused()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await name.fill('start')
+  await expect(name).toHaveAccessibleDescription("The page's own links use start: choose another name.")
+  await name.fill('Two')
+  await expect(name).toHaveAccessibleDescription('The path this page reaches it at: /two/')
+  await page.getByRole('button', { name: 'Pair' }).click()
+  await expect(row(page, ops)).toBeVisible()
+  await expect(row(page, api)).toHaveCount(0)
+})
+
+test('shows the devices of a computer that stopped answering as last read, with nothing to do on them', async ({
+  page,
+}) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  const [c] = await paired(page)
+  const tablet = c && (await credentialBy(c, 'tablet'))
+  await page.goto('/')
+  const it = (await computers(page)).first()
+  const revoke = device(it, tablet?.id ?? '-').getByRole('button', { name: 'Revoke tablet' })
+  await expect(revoke).toBeEnabled()
+  await it.getByRole('button', { name: 'Pair another device' }).click()
+  await it.getByRole('textbox', { name: 'New device' }).fill('laptop')
+  await revoke.click()
+  const last = it.locator('.confirm').getByRole('button', { name: 'Revoke' })
+  await expect(last).toBeEnabled()
+  stopServe()
+  await expect(it.locator('.devices')).toHaveClass(/stale/, { timeout: 20_000 })
+  await expect(it.locator('.computer-state')).toContainText('Trying again…')
+  await expect(last).toBeDisabled()
+  await expect(it.getByRole('button', { name: 'Make a code' })).toBeDisabled()
+  await it.locator('.confirm').getByRole('button', { name: 'Keep' }).click()
+  await expect(revoke).toBeDisabled()
+  await it.getByRole('button', { name: 'Cancel' }).click()
+  await expect(it.getByRole('button', { name: 'Pair another device' })).toBeDisabled()
+  startServe()
+  await expect(it.locator('.devices')).not.toHaveClass(/stale/, { timeout: 20_000 })
+  await expect(revoke).toBeEnabled()
+  await expect(it.getByRole('button', { name: 'Pair another device' })).toBeEnabled()
+})
+
+test('says when a code to pair another device expired, and makes another', async ({ page }) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  await paired(page)
+  // The first code the computer makes here lasts three seconds.
+  let soon = true
+  await page.route(
+    (url) => url.pathname === '/v2/credentials/pair',
+    async (route) => {
+      const res = await route.fetch()
+      const doc = await res.json()
+      if (soon) doc.pairing.expires = new Date(Date.now() + 3000).toISOString()
+      soon = false
+      await route.fulfill({ response: res, json: doc })
+    },
+  )
+  await page.goto('/')
+  const it = (await computers(page)).first()
+  await it.getByRole('button', { name: 'Pair another device' }).click()
+  await it.getByRole('textbox', { name: 'New device' }).fill('tablet')
+  await it.getByRole('button', { name: 'Make a code' }).click()
+  await expect(it.locator('.invite .code')).toBeFocused()
+  // As it expires, the focus the code held goes to the way to make
+  // another, the one thing to do there.
+  await expect(it.locator('.invite [role="status"]')).toHaveText('The code for tablet expired.', { timeout: 10_000 })
+  const another = it.getByRole('button', { name: 'Make another' })
+  await expect(another).toBeFocused()
+  await expect(another).toHaveClass(/\bfilled\b/)
+  await another.click()
+  const label = it.getByRole('textbox', { name: 'New device' })
+  await expect(label).toBeFocused()
+  await expect(label).toHaveValue('tablet')
+  await it.getByRole('button', { name: 'Make a code' }).click()
+  await expect(it.locator('.invite .code')).toBeFocused()
+  await page.waitForTimeout(1500)
+  await expect(it.locator('.invite')).not.toContainText('expired')
+  await it.getByRole('button', { name: 'Hide the code' }).click()
+  await expect(it.getByRole('button', { name: 'Pair another device' })).toBeFocused()
+})
+
+test('says why it could not revoke this device as it forgets a computer, and forgets it anyway', async ({ page }) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  const [, second] = await paired(page, '', 'two')
+  await page.route(
+    (url) => url.pathname === '/two/v2/credentials/revoke',
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { schema: 'tmag/http/v2', error: { code: 'authorization_unavailable', message: 'not now' } },
+      }),
+  )
+  await page.goto('/')
+  const all = await computers(page)
+  const two = all.filter({ hasText: '/two/' })
+  await two.getByRole('button', { name: 'Forget this computer' }).click()
+  const confirm = two.locator('.confirm')
+  await expect(confirm.getByRole('button', { name: 'Keep' })).toBeFocused()
+  // The last step keeps the focus while it runs, and why it failed is said.
+  await page.keyboard.press('Tab')
+  await expect(confirm.getByRole('button', { name: 'Forget', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(confirm.getByRole('alert')).toHaveText('It did not revoke this device: not now.')
+  const anyway = confirm.getByRole('button', { name: 'Forget anyway' })
+  await expect(anyway).toBeFocused()
+  await expect(confirm).toContainText(`tmag auth revoke ${second?.id}`)
+  // Forgotten, the computer beside it takes the focus.
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.computer')).toHaveCount(1)
+  await expect(all.first().locator('.computer-name')).toBeFocused()
+  // Its credential is the person's to revoke there.
+  expect(admitted('two')).toContain(second?.id)
+  person(`tmag auth revoke ${second?.id}`, 'two')
+})
+
+test('pairs another device with another computer at the address that adds one', async ({ page, browser }) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  await paired(page, 'two')
+  await page.goto('/')
+  // A device paired with it tells the other one where to go, and what to name it.
+  const two = (await computers(page)).first()
+  await two.getByRole('button', { name: 'Pair another device' }).click()
+  await two.getByRole('textbox', { name: 'New device' }).fill('laptop')
+  await two.getByRole('button', { name: 'Make a code' }).click()
+  await expect(two.locator('.invite')).toContainText(
+    `Open ${origin}/#/add on it, name the computer two, and enter the code.`,
+  )
+  const code = ((await two.locator('.invite .code').textContent()) ?? '').trim()
+  // There, the address that adds a computer means another one.
+  const other = await browser.newContext()
+  const there = await other.newPage()
+  await there.goto(`${origin}/#/add`)
+  await expect(there.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
+  await expect(there.getByRole('checkbox')).toBeChecked()
+  await there.getByRole('textbox', { name: 'Name' }).fill('two')
+  await there.getByRole('textbox', { name: 'Code' }).fill(code)
+  await there.getByRole('button', { name: 'Pair' }).click()
+  await expect(row(there, ops)).toBeVisible()
+  await other.close()
+  await expect(two.locator('.invite [role="status"]')).toHaveText('laptop is paired.')
+  await two.getByRole('button', { name: 'Done' }).click()
+  await expect(two.getByRole('button', { name: 'Pair another device' })).toBeFocused()
+  // Beside another computer, adding one pairs the computer that serves the
+  // page unless the person says it is another.
+  await page.getByRole('link', { name: 'Add a computer' }).click()
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveCount(0)
 })
 
 test('allows a permission, and the title counts what waits', async ({ page }) => {
@@ -323,6 +931,8 @@ test('allows a permission, and the title counts what waits', async ({ page }) =>
   await expect(page).toHaveTitle('(1) tmag')
   await card.getByRole('button', { name: 'Allow' }).click()
   await expect(card).toHaveCount(0)
+  // What it did, in the words a row says it with, but the name the screen shows.
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Allowed')
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
   await expect(page).toHaveTitle('tmag')
 })
@@ -331,8 +941,10 @@ test('keeps what is typed in a card while the watch reports other sessions, and 
   const [c] = await paired(page)
   await open(page, api)
   await prompt(page, 'block')
+  // Deny opens a field for a reason, which takes the keyboard.
+  await page.getByRole('button', { name: 'Deny…' }).click()
   const reason = page.getByRole('textbox', { name: 'Reason' })
-  await reason.click()
+  await expect(reason).toBeFocused()
   await page.keyboard.type('half a rea')
   // Another session starts and ends a turn while the person types.
   await page.evaluate(
@@ -352,6 +964,7 @@ test('keeps what is typed in a card while the watch reports other sessions, and 
   await expect(reason).toHaveValue('half a reason')
   await page.getByRole('button', { name: 'Deny' }).click()
   await expect(page.locator('.card')).toHaveCount(0)
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Denied')
   await expect.poll(() => said(api).at(-1)).toBe('hook:deny:half a reason')
 })
 
@@ -367,21 +980,124 @@ test('answers a question', async ({ page }) => {
   await expect(card.getByRole('button', { name: 'blue' })).toHaveAttribute('aria-pressed', 'true')
   await card.getByRole('button', { name: 'Answer' }).click()
   await expect(card).toHaveCount(0)
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Answered: blue')
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow Pick a color=blue')
+})
+
+test('ends a row that shows more in a chevron at its right edge, and a word in one right after it', async ({
+  page,
+}) => {
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'block')
+  // What a permission's full input is folds under a row.
+  const full = page.locator('.card summary')
+  await expect(full).toHaveText('Full input')
+  const row = await chevron(full)
+  expect(row.short).toBeLessThanOrEqual(1)
+  expect(row.after).toBeGreaterThan(16)
+  expect(await turned(full)).toBe(false)
+  await full.click()
+  await expect.poll(() => turned(full)).toBe(true)
+  // Over its screen, the cards fold into a row too.
+  await page.getByRole('button', { name: 'Screen' }).click()
+  const fold = page.locator('.fold')
+  await expect(fold).toHaveText('Allow Bash?')
+  const folded = await chevron(fold)
+  expect(folded.short).toBeLessThanOrEqual(1)
+  expect(folded.after).toBeGreaterThan(16)
+  await fold.click()
+  await expect(fold).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(() => turned(fold)).toBe(true)
+  await page.getByRole('button', { name: 'Turns' }).click()
+  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  // A word that shows more carries its chevron right after it.
+  await page.goto('/#/settings')
+  const ids = page.locator('.ids summary').first()
+  if (serves('credentials')) {
+    const word = (await chevron(ids)).after
+    expect(word).toBeGreaterThanOrEqual(2)
+    expect(word).toBeLessThanOrEqual(8)
+  }
 })
 
 test('stops a turn, and shows the screen of its pane', async ({ page }) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'a long task')
-  await expect(page.locator('.running')).toHaveText('working…')
+  await expect(page.locator('.running .word')).toHaveText('working')
+  await expect(page.locator('.running .running-time')).toHaveText(/ · \d+s$/)
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('interrupted')
+  await expect(page.locator('.turn').last().locator('.no-reply')).toHaveText('Stopped')
 
   await page.getByRole('button', { name: 'Screen' }).click()
   await expect(page.locator('pre.terminal')).toContainText('ready')
   await page.getByRole('button', { name: 'Turns' }).click()
   await expect(page.locator('.timeline')).toBeVisible()
+})
+
+test('moves only in the running line while an agent works, not in the list of what works beside it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'sleep while the list beside it holds still')
+  await expect(page.locator('.running .word')).toHaveText('working')
+  await expect(page.locator('.section[aria-label="Working"] .section-head')).toHaveText('Working 1')
+  await expect(page.locator('.running .dots')).toBeVisible()
+  await expect(page.locator('.dots')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(page.locator('.running')).toHaveCount(0)
+})
+
+test('says what a working agent works on, as its title says, with the last rows of its screen', async ({ page }) => {
+  test.skip(!titles(), 'tmag reads the title with the screen after 0.8.0')
+  await paired(page, '', 'two')
+  await page.goto(`/#/two/s/${ops.session}`)
+  await prompt(page, 'sleep while the parser is rewritten')
+  // The agent titles its pane after the prompt, which no event reports:
+  // the page reads it with the screen, past its glyph.
+  const pane = paneOf(ops)
+  const titled = () => tmuxOn('two', 'display-message', '-p', '-t', pane.id, '#{pane_title}').trim()
+  await expect.poll(titled).toMatch(/^✳ (?!Claude Code$)/)
+  await expect(page.locator('.running .word')).toHaveText(titled().replace(/^✳ /, ''))
+  await expect(page.locator('.running .tail .terminal')).toBeVisible()
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(page.locator('.running')).toHaveCount(0)
+})
+
+test("shows the last rows of a working agent's screen in small mono type, each line cut at the right", async ({
+  page,
+}, info) => {
+  test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'sleep while its screen is glanced at')
+  const tail = page.locator('.running .tail .terminal')
+  await expect(tail).toBeVisible()
+  // The agent writes a line far wider than the phone to its terminal, which
+  // the world's other tests write to as well.
+  const tty = tmux('display-message', '-p', '-t', `main:${api.name}`, '#{pane_tty}').trim()
+  appendFileSync(tty, `\r\n${'wide '.repeat(60)}glanced on ${info.project.name}\r\n`)
+  const wide = tail.locator('.line', { hasText: `glanced on ${info.project.name}` })
+  await expect(wide).toHaveCount(1)
+  const look = await tail.evaluate((pre) => {
+    const s = getComputedStyle(pre)
+    return [s.fontSize, s.lineHeight, pre.getBoundingClientRect().height]
+  })
+  expect(look).toEqual(['12px', '18px', 6 * 18 + 2 * 8])
+  // Cut at the window's right with an ellipsis, on a row of its own.
+  const line = await wide.evaluate((e) => ({
+    cut: e.scrollWidth > e.clientWidth,
+    ellipsis: getComputedStyle(e).textOverflow,
+    height: e.getBoundingClientRect().height,
+  }))
+  expect(line).toEqual({ cut: true, ellipsis: 'ellipsis', height: 18 })
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(page.locator('.running')).toHaveCount(0)
 })
 
 test('keeps the screen current while it shows', async ({ page }, info) => {
@@ -395,17 +1111,101 @@ test('keeps the screen current while it shows', async ({ page }, info) => {
   await expect(page.locator('pre.terminal')).toContainText(`still thinking on ${info.project.name}`)
 })
 
+test('shows a short screen at the top of its window, and follows the end of a long one, over the keys', async ({
+  page,
+}) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '1b000000-0000-7000-8000-00000000001b'
+  const short = await another('short', session)
+  try {
+    // A pane far taller than the room a phone has for it.
+    tmux('resize-window', '-t', 'main:short', '-x', '60', '-y', '80')
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    const terminal = page.locator('pre.terminal')
+    await expect(terminal).toContainText('ready')
+    await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeVisible()
+    // Where a line of the screen is, against the bar over it and the keys under it.
+    const line = (which: 'first' | 'last') =>
+      page.evaluate((which) => {
+        const range = document.createRange()
+        range.selectNodeContents(document.querySelector('pre.terminal .rows') as Element)
+        const lines = [...range.getClientRects()].filter((r) => r.width > 0)
+        const at = (which === 'first' ? lines[0] : lines.at(-1)) as DOMRect
+        const bar = (document.querySelector('.screen > .bar-top') as Element).getBoundingClientRect()
+        const dock = (document.querySelector('.screen > .dock') as Element).getBoundingClientRect()
+        return at.top >= bar.bottom && at.bottom <= dock.top
+      }, which)
+    // Its screen holds a few rows.
+    await expect.poll(() => line('first')).toBe(true)
+    const tty = tmux('display-message', '-p', '-t', 'main:short', '#{pane_tty}').trim()
+    appendFileSync(tty, `\r\n${Array.from({ length: 80 }, (_, i) => `row ${i}`).join('\r\n')}\r\nthe last row\r\n`)
+    await expect(terminal).toContainText('the last row')
+    await expect.poll(() => line('last')).toBe(true)
+  } finally {
+    short.stop()
+  }
+})
+
+test("fits a pane's columns to the room inside its window's margins", async ({ page }) => {
+  test.skip(!titles(), 'tmag says how wide a pane is after 0.8.0')
+  const session = '1a000000-0000-7000-8000-00000000001a'
+  const fitted = await another('fitted', session)
+  try {
+    // Columns a phone fits at a size between the smallest and the largest.
+    tmux('resize-window', '-t', 'main:fitted', '-x', '60', '-y', '20')
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    await expect(page.locator('pre.terminal')).toContainText('ready')
+    await expect(page.locator('.terminal-note')).toHaveCount(0)
+    // How far the pane's columns run past the room inside the window's padding.
+    const past = () =>
+      page.evaluate(() => {
+        const pre = document.querySelector('pre.terminal') as HTMLElement
+        const rows = (pre.querySelector('.rows') as HTMLElement).getBoundingClientRect()
+        return rows.right - (pre.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(pre).paddingRight))
+      })
+    await expect.poll(past).toBeLessThanOrEqual(0.5)
+  } finally {
+    fitted.stop()
+  }
+})
+
+test('lays both rows of keys on one grid, each key over the one under it', async ({ page }) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  await paired(page)
+  await page.goto(`/#/s/${api.session}/screen`)
+  await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeVisible()
+  const rows = await page.locator('.keybar .key-row').evaluateAll((all) =>
+    all.map((row) =>
+      [...row.querySelectorAll('.key')].map((k) => {
+        const r = k.getBoundingClientRect()
+        return { name: k.getAttribute('aria-label'), left: r.left, right: r.right }
+      }),
+    ),
+  )
+  const [first = [], second = []] = rows
+  expect(first.map((k) => k.name)).toEqual(['Escape', 'Tab', 'Left', 'Up', 'Down', 'Right', 'Backspace', 'Enter'])
+  expect(second.map((k) => k.name)).toEqual(['y', 'n', '1', '2', '3', 'Space', 'Shift-Tab', 'Control-C'])
+  for (const [i, k] of first.entries()) {
+    expect(Math.abs(k.left - (second[i]?.left ?? Number.NaN))).toBeLessThan(0.5)
+    expect(Math.abs(k.right - (second[i]?.right ?? Number.NaN))).toBeLessThan(0.5)
+  }
+})
+
 test('says in its own words why tmag refused a prompt, and keeps the prompt', async ({ page }) => {
   await paired(page)
   await open(page, web)
-  await prompt(page, 'a long task')
+  // A turn that runs until it is ended, whatever the time a step takes.
+  await prompt(page, 'sleep on a long task')
   await expect.poll(() => session(web)?.state).toBe('working')
   // Codex in a terminal takes a prompt only while it is idle.
   await prompt(page, 'meanwhile')
-  await expect(page.locator('.toast')).toHaveText(
-    'Not sent: it cannot take a prompt while it works, or has not taken the last one yet. Send it again once it is idle.',
+  await expect(page.locator('.snackbar .snack-text')).toHaveText(
+    'Not sent: Codex in a terminal takes no prompt while it works. Send it once it is idle.',
   )
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('meanwhile')
+  tmux('send-keys', '-t', paneOf(web).id, '/end', 'Enter')
 })
 
 test('says when tmag serve is gone, and picks up where it was when it is back', async ({ page }) => {
@@ -413,9 +1213,9 @@ test('says when tmag serve is gone, and picks up where it was when it is back', 
   await open(page, api)
   await expect(page.locator('.turn').first()).toBeVisible()
   stopServe()
-  await expect(page.getByRole('status').first()).toContainText('Trying again…')
+  await expect(page.locator('.bar-top .strip')).toContainText('Trying again…')
   startServe()
-  await expect(page.locator('.bar')).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.locator('.strip')).toHaveCount(0, { timeout: 20_000 })
   await prompt(page, 'after the restart')
   await expect(page.locator('.reply').last()).toHaveText('answered: after the restart', { timeout: 15_000 })
 })
@@ -428,7 +1228,7 @@ test('says when tmag on the computer is older than the page needs', async ({ pag
   )
   await page.goto('/')
   await expect(page.locator('.row').first()).toBeVisible()
-  await expect(page.locator('.bar')).toHaveText(
+  await expect(page.locator('.bar-top .strip')).toHaveText(
     'tmag 0.6.0 on the computer is older than this page needs. Update it to 0.7.0 or later.',
   )
 })
@@ -444,11 +1244,11 @@ test('asks to pair again once the credential is revoked', async ({ page }) => {
 })
 
 test('tells how to let tmag serve accept an address it refuses', async ({ page }) => {
-  await page.goto('http://127.0.0.1:4173/')
+  await page.goto(`http://127.0.0.1:${port}/`)
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
   await expect(page.getByRole('alert')).toHaveText(
-    "tmag serve does not accept this page's address. On the computer, set -g @tmag-serve '--host 127.0.0.1:4173 --origin http://127.0.0.1:4173' and restart serve.",
+    `tmag serve does not accept this page's address. On the computer, set -g @tmag-serve '--host 127.0.0.1:${port} --origin http://127.0.0.1:${port}' and restart serve.`,
   )
 })
 
@@ -460,8 +1260,14 @@ test('works with several computers as one inbox, each by a credential of its own
 
   await computers(page)
   await page.getByRole('link', { name: 'Add a computer' }).click()
-  await page.getByRole('checkbox').check()
-  await page.getByRole('textbox', { name: 'Name' }).fill('two')
+  // Beside the computer that serves the page, it can only be another,
+  // named by the path the page reaches it at.
+  await expect(page.getByRole('heading', { name: 'Add a computer' })).toBeVisible()
+  await expect(page.getByRole('checkbox')).toHaveCount(0)
+  const name = page.getByRole('textbox', { name: 'Name' })
+  await expect(name).toHaveAccessibleDescription('The path this page reaches it at: /name/')
+  await name.fill('Two')
+  await expect(name).toHaveAccessibleDescription('The path this page reaches it at: /two/')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
   await page.getByRole('button', { name: 'Pair' }).click()
   // Paired, it goes back to the computers, and they to the inbox.
@@ -477,14 +1283,20 @@ test('works with several computers as one inbox, each by a credential of its own
   expect(said(ops)).toContain('from the other computer')
 
   // The first computer at a second address is the same computer.
+  const before = serves('credentials') ? admitted() : []
   await page.goto('/#/add')
-  await page.getByRole('checkbox').check()
   await page.getByRole('textbox', { name: 'Name' }).fill('again')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page.getByRole('alert')).toContainText(
-    'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
-  )
+  if (serves('credentials')) {
+    // The page revokes the credential it just made there.
+    await expect(page.getByRole('alert')).toHaveText('That is localhost, which the page already works with.')
+    await expect.poll(() => admitted()).toEqual(before)
+  } else {
+    await expect(page.getByRole('alert')).toContainText(
+      'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
+    )
+  }
 
   await page.goto('/')
   const two = (await computers(page)).filter({ hasText: '/two/' })
@@ -610,7 +1422,7 @@ test('says why it forgot a computer while it works with another', async ({ page 
   await expect(row(page, ops)).toBeVisible()
   person(`tmag auth revoke ${two?.id}`, 'two')
   await expect(page.getByRole('alert')).toContainText(
-    'The computer two no longer accepts this device: its credential was revoked or expired. Pair it again.',
+    'The computer two no longer accepts this device: its credential was revoked or expired.',
     { timeout: 15_000 },
   )
   await expect(row(page, ops)).toHaveCount(0)
@@ -631,7 +1443,6 @@ test('keeps a credential the computer issued when it does not say at once which 
     },
   )
   await page.goto('/#/add')
-  await page.getByRole('checkbox').check()
   await page.getByRole('textbox', { name: 'Name' }).fill('two')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
   await page.getByRole('button', { name: 'Pair' }).click()
@@ -682,15 +1493,27 @@ test('works with a computer once, though it said which it is only after another 
     (url) => url.pathname === '/v2/info',
     (route) => (refused++ < 1 ? route.fulfill({ status: 503, json: {} }) : route.continue()),
   )
+  const before = serves('credentials') ? admitted() : []
   await page.goto('/#/add')
-  await page.getByRole('checkbox').check()
   await page.getByRole('textbox', { name: 'Name' }).fill('again')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page.getByRole('alert')).toContainText(
-    'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
-    { timeout: 20_000 },
-  )
+  // The notice in the bar says it; the list may say meanwhile that no
+  // computer answers yet, as localhost tries again after its refusal.
+  const notice = page.locator('.strip[role="alert"]')
+  if (serves('credentials')) {
+    // Found out late, the credential just made is revoked as well.
+    await expect(notice).toContainText('That is localhost, which the page already works with.', {
+      timeout: 20_000,
+    })
+    await expect(notice).not.toContainText('tmag auth revoke')
+    await expect.poll(() => admitted()).toEqual(before)
+  } else {
+    await expect(notice).toContainText(
+      'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
+      { timeout: 20_000 },
+    )
+  }
   await page.goto('/')
   await expect(row(page, api)).toHaveCount(1)
   await expect(await computers(page)).toHaveCount(1)
@@ -709,7 +1532,6 @@ test('keeps a credential just issued while the computer has not said which it is
     },
   )
   await page.goto('/#/add')
-  await page.getByRole('checkbox').check()
   await page.getByRole('textbox', { name: 'Name' }).fill('two')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
   await page.getByRole('button', { name: 'Pair' }).click()
@@ -720,6 +1542,77 @@ test('keeps a credential just issued while the computer has not said which it is
   await expect(row(page, ops)).toHaveCount(0)
   hold = false
   await expect(row(page, ops)).toBeVisible({ timeout: 20_000 })
+})
+
+test('keeps no credential it made at another address of a computer, and names the one it could not revoke', async ({
+  page,
+}) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  await paired(page)
+  const before = admitted()
+  // The page's revocation of it never arrives.
+  await page.route(
+    (url) => url.pathname === '/again/v2/credentials/revoke',
+    (route) => route.abort(),
+  )
+  await page.goto('/#/add')
+  await page.getByRole('textbox', { name: 'Name' }).fill('again')
+  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
+  await page.getByRole('button', { name: 'Pair' }).click()
+  await expect(page.getByRole('alert')).toContainText('still list the credential just made, ')
+  const made = admitted().filter((id) => !before.includes(id))
+  expect(made).toHaveLength(1)
+  await expect(page.getByRole('alert')).toHaveText(
+    `That is localhost, which the page already works with. If its devices under Computers still list the credential just made, ${made[0]}, revoke it there.`,
+  )
+  // No one holds it: the page kept no token of it.
+  const kept = await page.evaluate(() => localStorage.getItem('tmag.computers') ?? '')
+  expect(kept).not.toContain(made[0])
+  // The person revokes it among the devices of the computer the page kept.
+  await page.goto('/')
+  const it = (await computers(page)).first()
+  await device(it, made[0] ?? '-')
+    .getByRole('button', { name: /^Revoke/ })
+    .click()
+  await it.locator('.confirm').getByRole('button', { name: 'Revoke' }).click()
+  await expect(page.locator('.snack-text')).toContainText('Revoked')
+  expect(admitted()).toEqual(before)
+})
+
+test('tells what became of the credential made at another address of a computer, though the person left', async ({
+  page,
+}) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  await paired(page)
+  let answer: () => void = () => {}
+  const held = new Promise<void>((go) => {
+    answer = go
+  })
+  await page.route(
+    (url) => url.pathname === '/again/v2/credentials/revoke',
+    async (route) => {
+      await held
+      await route.fulfill({
+        status: 503,
+        json: { schema: 'tmag/http/v2', error: { code: 'authorization_unavailable', message: 'not now' } },
+      })
+    },
+  )
+  await page.goto('/')
+  await computers(page)
+  await page.getByRole('link', { name: 'Add a computer' }).click()
+  await page.getByRole('textbox', { name: 'Name' }).fill('again')
+  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
+  const revoking = page.waitForRequest((r) => new URL(r.url()).pathname === '/again/v2/credentials/revoke')
+  await page.getByRole('button', { name: 'Pair' }).click()
+  await revoking
+  // The person leaves while the revocation is on its way.
+  await back(page)
+  await expect(page.getByRole('heading', { name: 'Computers' })).toBeVisible()
+  answer()
+  await expect(page.getByRole('alert')).toContainText(
+    'That is localhost, which the page already works with. If its devices under Computers still list the credential just made, ',
+  )
 })
 
 test('works once with a computer it kept twice', async ({ page }) => {
@@ -735,10 +1628,24 @@ test('works once with a computer it kept twice', async ({ page }) => {
       { name: 'again', credential: b, instance },
     ],
   )
+  // The address kept says which computer it is first; the other has said nothing yet.
+  await page.route(
+    (url) => url.pathname === '/again/v2/info',
+    async (route) => {
+      await new Promise((r) => setTimeout(r, 1500))
+      await route.continue().catch(() => {})
+    },
+  )
   await page.goto('/')
   await expect(page.getByRole('alert')).toContainText('That is localhost, which the page already works with.')
   await expect(row(page, api)).toHaveCount(1)
   await expect(await computers(page)).toHaveCount(1)
+  if (serves('credentials')) {
+    // The credential of the address it forgot is revoked, by what the kept one said.
+    await expect(page.getByRole('alert')).not.toContainText('tmag auth revoke')
+    await expect.poll(() => admitted()).not.toContain(b?.id)
+    expect(admitted()).toContain(a?.id)
+  }
 })
 
 test('reads nothing of a session its computer does not serve', async ({ page }) => {
@@ -765,7 +1672,6 @@ test('forgets where a link went once the person leaves adding its computer', asy
   await back(page)
   await computers(page)
   await page.getByRole('link', { name: 'Add a computer' }).click()
-  await page.getByRole('checkbox').check()
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('')
 })
 
@@ -843,10 +1749,12 @@ test('starts an agent from the page, and opens it', async ({ page }) => {
     await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
     await picked(page).click()
     await page.getByRole('textbox', { name: 'Directory' }).fill(session(api)?.cwd ?? '')
-    await page.getByRole('textbox', { name: 'Prompt' }).fill('from the start sheet')
+    const first = page.getByRole('textbox', { name: 'Prompt' })
+    await expect(first).toHaveAttribute('placeholder', 'Optional. Without one, it waits for your first prompt.')
+    await first.fill('from the start sheet')
     await page.getByRole('button', { name: 'Start', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`#/s/${sid}$`), { timeout: 30_000 })
-    await expect(page.locator('.reply').last()).toHaveText('answered: from the start sheet', { timeout: 15_000 })
+    await expect(page.locator('.reply .md').last()).toHaveText('answered: from the start sheet', { timeout: 15_000 })
   } finally {
     started.stop()
   }
@@ -855,10 +1763,7 @@ test('starts an agent from the page, and opens it', async ({ page }) => {
 // stalled answers a start with the 504 of an agent whose pane shows no
 // session in time, as tmag gives it, once go is called.
 function stalled(page: Page, pane: { server: string; id: string }) {
-  let go = () => {}
-  const held = new Promise<void>((r) => {
-    go = r
-  })
+  const { held, go } = hold()
   void page.route(
     (url) => url.pathname === '/v2/act',
     async (route) => {
@@ -894,10 +1799,12 @@ test('opens the pane of an agent that shows no session yet, with keys to answer 
   await page.getByRole('textbox', { name: 'Directory' }).fill(session(docs)?.cwd ?? '')
   await page.getByRole('textbox', { name: 'Prompt' }).fill('held for its session')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
-  await expect(page.getByRole('heading', { name: `Pane ${pane.id}` })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'docs' })).toBeVisible()
+  await expect(page.locator('header .meta')).toHaveText('Pi · started')
   await expect(page.locator('.terminal')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Escape' })).toBeVisible()
   // Its pane shows a session, as the agent's would once its dialog is answered.
+  await expect(page.locator('.dock .notice')).toContainText('Pi started. Your prompt waits in its message box.')
   await page.getByRole('link', { name: 'Open its session' }).click()
   await expect(page.locator('header .name')).toHaveText('docs')
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('held for its session')
@@ -914,7 +1821,7 @@ test('leaves the person where they went while a start they left ends', async ({ 
   await tap(page, api)
   go()
   await page.getByRole('link', { name: 'Open its pane' }).click()
-  await expect(page.getByRole('heading', { name: `Pane ${pane.id}` })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'docs' })).toBeVisible()
   await page.goBack()
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
 })
@@ -961,7 +1868,7 @@ test('says when a started agent did not get its prompt, and keeps the prompt for
   await page.getByRole('textbox', { name: 'Prompt' }).fill('never given')
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText(
-    'It started, but tmag did not give it the prompt, which waits in its message: it cannot take a prompt while it works',
+    'It started, but tmag did not give it your prompt, which waits in its message box: it cannot take a prompt while it works',
   )
   await page.getByRole('link', { name: 'Open it' }).click()
   await expect(page.locator('header .name')).toHaveText('api')
@@ -985,24 +1892,34 @@ test('says when it is unknown whether a started agent got its prompt, and keeps 
   await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveValue('maybe given')
 })
 
-test('shows no screen of a pane tmag no longer finds', async ({ page }) => {
+test('shows no screen of a pane tmag no longer finds, and reads and types there no more', async ({ page }) => {
   await paired(page)
   let gone = false
+  let reads = 0
   await page.route(
     (url) => url.pathname === '/v2/read' && url.searchParams.has('lines'),
-    (route) =>
-      gone
+    (route) => {
+      reads++
+      return gone
         ? route.fulfill({
             status: 404,
             json: { schema: 'tmag/v2', error: { code: 'not_found', message: 'not found in pane %1' } },
           })
-        : route.continue(),
+        : route.continue()
+    },
   )
   await page.goto(`/#/p/${encodeURIComponent(paneOf(api).id)}`)
   await expect(page.locator('.terminal')).toContainText('ready')
   gone = true
-  await expect(page.locator('.terminal')).toHaveText('not found in pane %1')
-  if (serves('keys')) await expect(page.getByRole('button', { name: 'Escape' })).toBeDisabled()
+  // Its session ended with it, as an agent's does: nothing failed.
+  await expect(page.locator('.state-title')).toHaveText('Its window closed')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(page.locator('.terminal')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Escape' })).toHaveCount(0)
+  await expect(page.locator('.state').getByRole('link', { name: 'Open its session' })).toBeVisible()
+  const read = reads
+  await page.waitForTimeout(2500)
+  expect(reads).toBe(read)
 })
 
 test('reads no pane on a computer that serves no reads', async ({ page }) => {
@@ -1014,9 +1931,120 @@ test('reads no pane on a computer that serves no reads', async ({ page }) => {
     (route) => infoAs(route, { version: '0.7.0', operations: ['list', 'watch', 'keys'] }),
   )
   await page.goto(`/#/p/${encodeURIComponent(paneOf(api).id)}`)
-  await expect(page.locator('.empty')).toHaveText('tmag on this computer does not read a pane.')
+  await expect(page.locator('.state-body')).toHaveText('tmag on this computer does not read a pane.')
   await expect(page.getByRole('button', { name: 'Escape' })).toHaveCount(0)
   expect(reads).toEqual([])
+})
+
+// silent starts Claude Code with no hooks in a directory of its own, as an
+// agent that shows a dialog before its first hook: tmag finds its pane, and
+// no session in it. stop closes its window, once.
+async function silent(name: string) {
+  const d = process.env.TMAG_E2E_DIR ?? ''
+  mkdirSync(join(d, 'work', name), { recursive: true })
+  const dir = realpathSync(join(d, 'work', name))
+  tmux('new-window', '-d', '-n', name, '-c', dir, join(d, 'bin', 'claude'))
+  const listed = () => JSON.parse(person('tmag list --json')).panes.find((p: { cwd?: string }) => p.cwd === dir)
+  await expect.poll(() => listed()?.id ?? '').not.toBe('')
+  const { server, id } = listed()
+  let open = true
+  return {
+    dir,
+    pane: { server, id } as { server: string; id: string },
+    // It goes with its directory, which no other test lists.
+    stop() {
+      if (open) tmux('kill-window', '-t', `main:${name}`)
+      open = false
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+
+test('names a pane by its project and agent until it shows a session, and says when its window closed first', async ({
+  page,
+}) => {
+  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
+  const quiet = await silent('notes')
+  try {
+    await paired(page)
+    stalled(page, quiet.pane)()
+    await startIn(page, api)
+    await page.getByRole('textbox', { name: 'Prompt' }).fill('held for later')
+    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'notes' })).toBeVisible()
+    await expect(page.locator('header .meta')).toHaveText('Claude Code · no session yet')
+    await expect(page.locator('.dock .notice')).toHaveText(
+      'Your prompt is kept: it goes into the message box once Claude Code shows its session.',
+    )
+    await expect(page.locator('.terminal')).toContainText('ready')
+    await expect(page.getByRole('button', { name: 'Escape' })).toBeVisible()
+    // It quits before its first hook, as an agent does when its dialog is
+    // declined: nothing is typed there any more, and the prompt it held goes
+    // along to another agent started there.
+    quiet.stop()
+    await expect(page.locator('.state-title')).toHaveText('Not started')
+    await expect(page.locator('.state-body')).toHaveText(
+      'Its window closed before it showed a session, so it did not get your prompt.',
+    )
+    await expect(page.locator('header .meta')).toHaveText('Claude Code · no session')
+    await expect(page.locator('.dock')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'notes' })).toBeVisible()
+    await page.getByRole('link', { name: 'New agent here' }).click()
+    await expect(page).toHaveURL(new RegExp(`#/start/${encodeURIComponent(quiet.dir)}$`))
+    await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveValue('held for later')
+  } finally {
+    quiet.stop()
+  }
+})
+
+test('lists the pane of an agent that shows no session yet, and says no agent runs only where none does', async ({
+  page,
+}) => {
+  const notes = await silent('notes')
+  try {
+    await paired(page)
+    await page.goto('/')
+    // It is a row as a session's is, after what works and before what rests.
+    const none = page.getByRole('region', { name: 'No session yet' })
+    const it = none.locator('li.row')
+    await expect(it).toHaveCount(1)
+    await expect(it.locator('.name')).toHaveText('notes')
+    await expect(it.locator('.meta')).toHaveText('Claude Code · no session yet')
+    const font = (l: Locator) => l.evaluate((e) => getComputedStyle(e).font)
+    expect(await font(it.locator('.name'))).toBe(await font(row(page, api).locator('.name')))
+    expect(await font(it.locator('.meta'))).toBe(await font(row(page, api).locator('.meta')))
+    expect((await it.locator('.row-link').boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    const idle = await page.getByRole('region', { name: 'Idle' }).boundingBox()
+    const box = await none.boundingBox()
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(idle?.y ?? 0)
+    // In its project, it is named by its agent, as the sessions there are,
+    // and opens its pane's screen.
+    await page.getByRole('link', { name: 'Projects' }).click()
+    const project = page.getByRole('region', { name: 'notes' })
+    await expect(project.locator('li.row .name')).toHaveText('Claude Code')
+    await expect(project.locator('li.row .meta')).toHaveText('no session yet')
+    await project.locator('.row-link').click()
+    await expect
+      .poll(() => new URL(page.url()).hash)
+      .toBe(`#/p/${encodeURIComponent(`${notes.pane.server}:${notes.pane.id}`)}`)
+    await expect(page.getByRole('heading', { name: 'notes' })).toBeVisible()
+    await expect(page.locator('header .meta')).toHaveText('Claude Code · no session yet')
+    await expect(page.locator('.terminal')).toContainText('ready')
+    // Where no session runs and that pane's agent does, no agent is said
+    // not to run.
+    const listed = JSON.parse(person('tmag list --json')).panes.find((p: { cwd?: string }) => p.cwd === notes.dir)
+    await quiet(page, [listed])
+    await page.goto('/')
+    await page.reload()
+    await expect(it).toHaveCount(1)
+    await expect(page.getByText('Nothing waits on you.')).toBeVisible()
+    await expect(page.locator('.state')).toHaveCount(0)
+    await page.getByRole('link', { name: 'Projects' }).click()
+    await expect(project.locator('li.row')).toHaveCount(1)
+    await expect(page.locator('.state')).toHaveCount(0)
+  } finally {
+    notes.stop()
+  }
 })
 
 test('types into what a session shows, on the screen the person reads', async ({ page }) => {
@@ -1090,24 +2118,29 @@ test('types nothing on a screen that changed since it was read', async ({ page }
   expect(said(api).length).toBe(before)
 })
 
-// repository makes the directory an agent runs in a git repository in which
-// parse.go gained a function, for as long as run runs.
-async function repository(a: Agent, run: (dir: string) => Promise<void>) {
+// repository makes an agent's directory a repository whose one commit, on
+// branch, parse.go changes in the work tree, for as long as run runs; then
+// it leaves the directory as it found it.
+async function repository(
+  a: Agent,
+  run: (dir: string, git: (...args: string[]) => void) => Promise<void>,
+  branch = 'main',
+) {
   const dir = session(a)?.cwd ?? ''
-  const git = (...args: string[]) =>
+  const found = new Set(readdirSync(dir))
+  const git = (...args: string[]) => {
     execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args])
+  }
   try {
-    git('init', '-q')
+    git('init', '-q', '-b', branch)
     writeFileSync(join(dir, '.gitignore'), 'out\n*.jsonl\n')
     writeFileSync(join(dir, 'parse.go'), 'package parse\n')
     git('add', '.')
     git('commit', '-q', '-m', 'init')
     writeFileSync(join(dir, 'parse.go'), 'package parse\n\nfunc Parse() {}\n')
-    await run(dir)
+    await run(dir, git)
   } finally {
-    rmSync(join(dir, '.git'), { recursive: true, force: true })
-    rmSync(join(dir, '.gitignore'), { force: true })
-    rmSync(join(dir, 'parse.go'), { force: true })
+    for (const name of readdirSync(dir)) if (!found.has(name)) rmSync(join(dir, name), { recursive: true, force: true })
   }
 }
 
@@ -1121,7 +2154,10 @@ test("shows what an agent's directory changed, and puts what the person says of 
     await page.getByRole('button', { name: 'Changes' }).click()
     const file = page.getByRole('button', { name: /parse\.go/ })
     await expect(file).toContainText('+2 −0')
+    // A file is a row that ends in a chevron, which turns as its patch shows.
+    expect((await chevron(file)).short).toBeLessThanOrEqual(1)
     await file.click()
+    await expect.poll(() => turned(file)).toBe(true)
     await page.locator('.patch .line.added', { hasText: 'func Parse() {}' }).click()
     await page.getByRole('textbox', { name: 'Comment' }).fill('name it Read')
     // The agent changes the file while the comment is written: the comment
@@ -1141,7 +2177,27 @@ test("shows what an agent's directory changed, and puts what the person says of 
     await page.getByRole('button', { name: 'Send' }).click()
     await expect.poll(() => said(api).join('\n')).toContain('parse.go:4: name it Read\n> func Parse() {}')
     // Its turn ends, so that the next test finds the agent idle.
-    await expect(page.locator('.reply').last()).toHaveText('answered: > func Parse() {}')
+    await expect(page.locator('.reply .md').last()).toHaveText('answered: > func Parse() {}')
+  })
+})
+
+test("keeps the hairlines of a directory's files on the keylines where the list has room, as every list's", async ({
+  page,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async () => {
+    await paired(page)
+    await page.setViewportSize({ width: 700, height: 900 })
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    const file = page.getByRole('button', { name: /parse\.go/ })
+    await expect(file).toBeVisible()
+    const [files, keylines, row] = await Promise.all(
+      [page.locator('.files'), page.locator('.changes'), file].map((l) => l.boundingBox()),
+    )
+    expect(files?.x).toBe(keylines?.x)
+    expect(files?.width).toBe(keylines?.width)
+    expect(row?.x).toBe(keylines?.x)
   })
 })
 
@@ -1161,7 +2217,9 @@ test('keeps the comment being written across a reload, and while its file goes b
     await expect(page.getByRole('textbox', { name: 'Comment' })).toHaveValue('kept while it goes')
     writeFileSync(join(dir, 'parse.go'), 'package parse\n')
     person(`tmag send ${api.session} 'look again'`)
-    await expect(page.locator('.changes .empty')).toHaveText('Nothing changed against HEAD.')
+    await expect(page.locator('.changes .state-title')).toHaveText(
+      compares() ? 'Nothing changed since main' : 'Nothing changed against HEAD',
+    )
     await expect(page.locator('.changes > .moved')).toContainText('Writing on parse.go:3')
     await expect(page.getByRole('textbox', { name: 'Comment' })).toHaveValue('kept while it goes')
     await page.getByRole('button', { name: 'Add' }).click()
@@ -1199,6 +2257,539 @@ test('says when what a directory changed could not be read again, and takes no c
   })
 })
 
+test('shows what a branch changed since main and its commits, and comments on lines it committed', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(api, async (dir, git) => {
+    writeFileSync(join(dir, 'old.go'), 'package parse\n\nfunc Old() {}\n')
+    git('add', 'old.go')
+    git('commit', '-q', '-m', 'add Old')
+    git('checkout', '-q', '-b', 'feat/lex')
+    writeFileSync(join(dir, 'lex.go'), 'package parse\n\nfunc Lex() {}\n')
+    writeFileSync(join(dir, 'old.go'), 'package parse\n')
+    git('add', 'lex.go', 'old.go')
+    git('commit', '-q', '-m', 'feat: lex, without Old')
+    await paired(page)
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await expect(page.locator('.since-head .against')).toHaveText('Since main')
+    // The count carries its chevron right after it.
+    const made = (await chevron(page.getByRole('button', { name: '1 commit' }))).after
+    expect(made).toBeGreaterThanOrEqual(2)
+    expect(made).toBeLessThanOrEqual(8)
+    await page.getByRole('button', { name: '1 commit' }).click()
+    await expect(page.getByRole('button', { name: '1 commit' })).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.locator('.commit .subject')).toHaveText(['feat: lex, without Old'])
+    await expect(page.locator('.commit .sha')).toHaveText([/^[0-9a-f]{7}$/])
+    await expect(page.locator('.commit .when')).toHaveText([/^(now|\d+s)$/])
+    // What HEAD committed, and what it has not; how each changed, in words too.
+    await expect(page.locator('.file .path')).toHaveText(['lex.go', 'old.go', 'parse.go'])
+    const lex = page.getByRole('button', { name: /lex\.go/ })
+    await expect(lex.locator('.status')).toHaveText('A')
+    await expect(lex).toHaveAccessibleName('new lex.go +3 −0')
+    await expect(lex.locator('.tag')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /parse\.go/ }).locator('.tag')).toHaveText('uncommitted')
+
+    // A patch is read since the very commit the list compared with.
+    const read = page.waitForRequest((r) => new URL(r.url()).searchParams.get('file') === 'lex.go')
+    await lex.click()
+    expect(new URL((await read).url()).searchParams.get('base')).toMatch(/^[0-9a-f]{40}$/)
+    await page.locator('.patch .line.added', { hasText: 'func Lex() {}' }).click()
+    await page.getByRole('textbox', { name: 'Comment' }).fill('export it?')
+    await page.getByRole('button', { name: 'Add' }).click()
+    await page.getByRole('button', { name: /old\.go/ }).click()
+    await page.locator('.patch .line.removed', { hasText: 'func Old() {}' }).click()
+    await page.getByRole('textbox', { name: 'Comment' }).fill('why drop it?')
+    await page.getByRole('button', { name: 'Add' }).click()
+
+    // Only what is not committed: what was said of the files it no longer
+    // lists stays in sight, and a removed line names the base it counts from.
+    await page.getByRole('button', { name: 'Compare with…' }).click()
+    await page.getByRole('button', { name: 'Uncommitted only' }).click()
+    await expect(page.locator('.since-head .against')).toHaveText('Uncommitted')
+    await expect(page.locator('.file .path')).toHaveText(['parse.go'])
+    await expect(page.locator('.changes > .moved .comment')).toHaveText([
+      'lex.go:3 func Lex() {} export it?',
+      'old.go:3 func Old() {} why drop it?',
+    ])
+    await page.getByRole('button', { name: 'Put in the message' }).click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
+      'lex.go:3: export it?\n> func Lex() {}\nold.go:3 (removed since main): why drop it?\n> func Old() {}',
+    )
+    await page.getByRole('textbox', { name: 'Message' }).fill('')
+
+    // A base that names no commit changes nothing of what shows; the form
+    // opens again on it, selected, to be named again.
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await page.getByRole('button', { name: 'Compare with…' }).click()
+    const base = page.getByRole('textbox', { name: 'Base' })
+    await base.fill('nope')
+    await page.getByRole('button', { name: 'Compare', exact: true }).click()
+    await expect(page.locator('.since [role="alert"]')).toContainText('Not compared with nope: "nope" names no commit')
+    await expect(page.locator('.since [role="alert"]')).not.toContainText('no base:')
+    await expect(base).toBeFocused()
+    expect(await base.evaluate((e: HTMLInputElement) => [e.selectionStart, e.selectionEnd])).toEqual([0, 4])
+    await expect(page.locator('.since-head .against')).toHaveText('Uncommitted')
+    await expect(page.locator('.file .path')).toHaveText(['parse.go'])
+    await base.fill('main')
+    await page.getByRole('button', { name: 'Compare', exact: true }).click()
+    await expect(page.locator('.file .path')).toHaveText(['lex.go', 'old.go', 'parse.go'])
+    // The keyboard is back where the base was asked for.
+    await expect(page.getByRole('button', { name: 'Compare with…' })).toBeFocused()
+  })
+})
+
+test('shows a patch with the list of its base, though HEAD moved since the list was read', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(api, async (dir, git) => {
+    writeFileSync(join(dir, 'old.go'), 'package parse\n\nfunc Old() {}\n')
+    git('add', 'old.go')
+    git('commit', '-q', '-m', 'add Old')
+    git('checkout', '-q', '-b', 'feat/lex')
+    writeFileSync(join(dir, 'old.go'), 'package parse\n')
+    git('commit', '-q', '-a', '-m', 'feat: without Old')
+    await paired(page)
+    let failing = false
+    await page.route(
+      (url) => url.pathname === '/v2/changes' && !url.searchParams.has('file'),
+      (route) =>
+        failing
+          ? route.fulfill({ status: 503, json: { schema: 'tmag/v2', error: { code: 'backend', message: 'not now' } } })
+          : route.continue(),
+    )
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await expect(page.getByRole('button', { name: '1 commit' })).toBeVisible()
+    // HEAD goes back past main's last commit, and no agent reports it: the
+    // patch compares with another commit than the list, and shows no line
+    // while the list cannot be read again.
+    git('reset', '-q', '--soft', 'HEAD~2')
+    failing = true
+    const old = page.getByRole('button', { name: /old\.go/ })
+    await old.click()
+    await expect(page.locator('.files .muted')).toHaveText(
+      'Its base moved since the list was read: reading what changed again…',
+    )
+    await expect(page.locator('.changes > .stale')).toContainText('Not read again: not now')
+    await expect(page.locator('.patch')).toHaveCount(0)
+    failing = false
+    await page.locator('.changes > .stale').getByRole('button', { name: 'Read again' }).click()
+    await expect(old.locator('.status')).toHaveText('A')
+    await expect(page.getByRole('button', { name: /commit/ })).toHaveCount(0)
+    await expect(page.locator('.patch .line.added', { hasText: 'package parse' })).toBeVisible()
+    await expect(page.locator('.patch .line.removed')).toHaveCount(0)
+  })
+})
+
+test('shows no line of a patch whose tmag does not say what it compares with', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(api, async () => {
+    await paired(page)
+    await page.route(
+      (url) => url.pathname === '/v2/changes' && url.searchParams.has('file'),
+      async (route) => {
+        const res = await route.fetch()
+        const doc = await res.json()
+        delete doc.base
+        await route.fulfill({ response: res, json: doc })
+      },
+    )
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await page.getByRole('button', { name: /parse\.go/ }).click()
+    await expect(page.locator('.files .muted')).toHaveText(
+      'tmag on this computer does not say what this patch compares with: update it to see its lines.',
+    )
+    await expect(page.locator('.patch')).toHaveCount(0)
+  })
+})
+
+test('compares with master in a repository that has no main', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(
+    api,
+    async () => {
+      await paired(page)
+      await open(page, api)
+      await page.getByRole('button', { name: 'Changes' }).click()
+      await expect(page.locator('.since-head .against')).toHaveText('Since master')
+      await expect(page.getByRole('button', { name: /parse\.go/ }).locator('.status')).toHaveText('M')
+    },
+    'master',
+  )
+})
+
+test('shows what a directory changed against HEAD where tmag compares with no base', async ({ page }) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async () => {
+    await paired(page)
+    // As a tmag that compares only with HEAD answers: without a base.
+    await page.route(
+      (url) => url.pathname === '/v2/changes' && !url.searchParams.has('file'),
+      async (route) => {
+        const res = await route.fetch()
+        const doc = await res.json()
+        if (doc.changes) {
+          delete doc.changes.base
+          for (const f of doc.changes.files) delete f.since
+        }
+        await route.fulfill({ response: res, json: doc })
+      },
+    )
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await expect(page.getByRole('button', { name: /parse\.go/ }).locator('.status')).toHaveText('M')
+    await expect(page.locator('.since')).toHaveCount(0)
+  })
+})
+
+test('says when what a directory changed could not be read at all, and reads it again', async ({ page }) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async () => {
+    await paired(page)
+    let failing = true
+    await page.route(
+      (url) => url.pathname === '/v2/changes',
+      (route) =>
+        failing
+          ? route.fulfill({ status: 503, json: { schema: 'tmag/v2', error: { code: 'backend', message: 'not now' } } })
+          : route.continue(),
+    )
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await expect(page.locator('.changes .state-title')).toHaveText('Not read')
+    await expect(page.locator('.changes .state-body')).toHaveText('Not now.')
+    failing = false
+    await page.getByRole('button', { name: 'Read again' }).click()
+    await expect(page.getByRole('button', { name: /parse\.go/ })).toBeVisible()
+  })
+})
+
+test("shows a patch as its hunks, numbered in one gutter, without git's header, and its files' paths from ~", async ({
+  page,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    mkdirSync(join(dir, 'cmd', 'parse'), { recursive: true })
+    writeFileSync(join(dir, 'cmd', 'parse', 'main.go'), 'package main\n\nfunc main() {}\n')
+    writeFileSync(join(dir, 'parse.go'), 'package parse\n\n// Parse reads a term.\nfunc Parse() {}\n')
+    await paired(page)
+    // The computer's home holds the agents' directories, as a person's does.
+    const home = dirname(dirname(realpathSync(dir)))
+    await page.route(
+      (url) => url.pathname === '/v2/dirs' && !url.searchParams.has('dir'),
+      async (route) => {
+        const res = await route.fetch()
+        const doc = await res.json()
+        await route.fulfill({ response: res, json: { ...doc, places: { ...doc.places, home } } })
+      },
+    )
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    // The home a path is written from comes with the directories, which
+    // tmag lists after 0.8.0; without it, the path is whole.
+    await expect(page.locator('.changes .top')).toHaveText(serves('dirs') ? '~/work/api' : realpathSync(dir))
+    const main = page.getByRole('button', { name: /main\.go/ })
+    await expect(main.locator('.dir')).toHaveText('cmd/parse/')
+    await expect(main.locator('.name')).toHaveText('main.go')
+    const parse = page.getByRole('button', { name: /parse\.go/ })
+    await parse.click()
+    await expect(parse).toHaveAttribute('aria-expanded', 'true')
+    const patch = page.locator('.patch')
+    await expect(patch.locator('.hunk')).toHaveText(['@@ -1 +1,4 @@'])
+    await expect(patch).not.toContainText('diff --git')
+    await expect(patch).not.toContainText('+++')
+    await expect(patch.locator('.line .no')).toHaveText(['1', '2', '3', '4'])
+    await expect(patch.locator('.line.added')).toHaveCount(3)
+    await parse.click()
+    await expect(patch).toHaveCount(0)
+  })
+})
+
+test('offers another base where nothing changed since its base, under what offers it', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(api, async (_dir, git) => {
+    git('commit', '-q', '-a', '-m', 'feat: parse')
+    await paired(page)
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await expect(page.locator('.changes .state-title')).toHaveText('Nothing changed since main')
+    await expect(page.locator('.since-head')).toHaveCount(0)
+    const other = page.getByRole('button', { name: 'Compare with…' })
+    await other.click()
+    await expect(other).toHaveAttribute('aria-expanded', 'true')
+    const base = page.locator('.changes .state').getByRole('textbox', { name: 'Base' })
+    await expect(base).toBeFocused()
+    await base.fill('HEAD~1')
+    await page.getByRole('button', { name: 'Compare', exact: true }).click()
+    await expect(page.locator('.since-head .against')).toHaveText('Since HEAD~1')
+    await expect(page.getByRole('button', { name: '1 commit' })).toBeVisible()
+    await expect(page.locator('.file .path')).toHaveText(['parse.go'])
+    // The keyboard is on the way to compare with another, which the list now shows.
+    await expect(other).toBeFocused()
+  })
+})
+
+test('keeps the comment being written in sight under its file and over the dock, at the code, and discards what waits once asked', async ({
+  page,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    const wide = `\tvar sink = []string{${Array.from({ length: 24 }, (_, i) => `"term${i}"`).join(', ')}}`
+    const body = Array.from({ length: 60 }, (_, i) => `func F${i}() {}`).join('\n')
+    writeFileSync(join(dir, 'parse.go'), `package parse\n\nfunc Parse() {\n${wide}\n}\n\n${body}\n`)
+    await paired(page)
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await page.getByRole('button', { name: /parse\.go/ }).click()
+    // A line wider than the phone wraps, and nothing scrolls sideways.
+    const long = page.locator('.patch .line', { hasText: 'term23' })
+    await expect(long).toBeVisible()
+    expect((await long.boundingBox())?.height ?? 0).toBeGreaterThan(40)
+    const sideways = await page.evaluate(() =>
+      [...document.querySelectorAll('.scroll, .patch')].some((e) => e.scrollWidth > e.clientWidth + 1),
+    )
+    expect(sideways).toBe(false)
+    // The box a comment is written in comes into sight whole, above the
+    // dock, its edge at the code's.
+    const line = page.locator('.patch .line.added', { hasText: 'func F59() {}' })
+    await line.click()
+    const add = page.getByRole('button', { name: 'Add' })
+    const field = page.getByRole('textbox', { name: 'Comment' })
+    await expect(field).toBeFocused()
+    const dock = await page.locator('.dock').boundingBox()
+    const box = await add.boundingBox()
+    expect(box && dock && box.y + box.height <= dock.y).toBe(true)
+    const code = (await line.locator('.code').boundingBox())?.x ?? -1
+    expect(Math.abs(((await page.locator('.say').boundingBox())?.x ?? 0) - code)).toBeLessThan(1)
+    await expect(add).toBeDisabled()
+    // Added from the keyboard, it is a note at the code, and the keyboard is
+    // back on its line.
+    await field.fill('one is enough')
+    await field.press('Control+Enter')
+    await expect(page.locator('.put')).toContainText('1 comment')
+    const note = page.locator('.patch .comment')
+    await expect(note).toHaveText('one is enough')
+    expect(Math.abs(((await note.boundingBox())?.x ?? 0) - code)).toBeLessThan(1)
+    await expect(line).toBeFocused()
+    // A keyboard on the screen takes half of it while another is written:
+    // the comment that waits steps aside, and the box shows whole between
+    // its file's row and the dock.
+    const size = page.viewportSize() ?? { width: 390, height: 844 }
+    await page.setViewportSize({ width: size.width, height: 460 })
+    const next = page.locator('.patch .line.added', { hasText: 'func F57() {}' })
+    await next.click()
+    await expect(field).toBeFocused()
+    const fits = async () => {
+      const row = await page.locator('.files > .open > .file').boundingBox()
+      const at = await field.boundingBox()
+      const last = await add.boundingBox()
+      const foot = await page.locator('.dock').boundingBox()
+      return (
+        !!row && !!at && !!last && !!foot && at.y >= row.y + row.height - 0.5 && last.y + last.height <= foot.y + 0.5
+      )
+    }
+    await expect.poll(fits).toBe(true)
+    expect(await page.locator('.put').evaluate((e) => getComputedStyle(e).position)).toBe('relative')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(next).toBeFocused()
+    await page.setViewportSize(size)
+    // Discarding what waits asks first, the keyboard on Keep.
+    await page.getByRole('button', { name: 'Discard' }).click()
+    await expect(page.locator('.put')).toContainText('The comment goes for good.')
+    await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused()
+    await page.getByRole('button', { name: 'Keep' }).click()
+    await expect(page.locator('.put')).toContainText('1 comment')
+    await expect(page.getByRole('button', { name: 'Discard' })).toBeFocused()
+    await page.getByRole('button', { name: 'Discard' }).click()
+    await page.getByRole('button', { name: 'Discard' }).click()
+    await expect(page.locator('.put')).toHaveCount(0)
+    await expect(note).toHaveCount(0)
+  })
+})
+
+test('lines up code indented by tabs with code indented by spaces, and hangs what wraps two columns in', async ({
+  page,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    const long = 'then code that runs on long enough to wrap at the width of a phone screen'
+    const text = ['\tone tab', '    four spaces', '\t\ttwo tabs', '        eight spaces']
+    writeFileSync(join(dir, 'indent.go'), [...text, `\tx := 1 // ${long}`, `    y := 2 // ${long}`, ''].join('\n'))
+    await paired(page)
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await page.getByRole('button', { name: /indent\.go/ }).click()
+    const codes = page.locator('.patch .line .code')
+    await expect(codes).toHaveCount(6)
+    // Where each line begins and where its code begins, and each of the
+    // lines it takes on the screen. A column is measured from where spaces
+    // put the code, as the eye reads one: one glyph's own box is not one in
+    // every engine.
+    const shown = await codes.evaluateAll((all) =>
+      all.map((code) => {
+        const text = code.firstChild as Text
+        const at = text.data.search(/\S/)
+        const range = document.createRange()
+        const leftOf = (i: number) => {
+          range.setStart(text, i)
+          range.setEnd(text, i + 1)
+          return range.getBoundingClientRect().left
+        }
+        range.setStart(text, at)
+        range.setEnd(text, text.data.length)
+        const starts = new Map<number, number>()
+        for (const r of range.getClientRects()) {
+          if (!r.width) continue
+          const y = Math.round(r.top)
+          starts.set(y, Math.min(starts.get(y) ?? r.left, r.left))
+        }
+        return {
+          edge: leftOf(0),
+          left: leftOf(at),
+          lines: [...starts.keys()].sort((a, b) => a - b).map((y) => starts.get(y) ?? 0),
+        }
+      }),
+    )
+    const [tab, four, tabs, eight, x, y] = shown
+    if (!tab || !four || !tabs || !eight || !x || !y) throw new Error('lines missing')
+    const column = (eight.left - eight.edge) / 8
+    expect(column).toBeGreaterThan(0)
+    expect(Math.abs(tab.left - four.left)).toBeLessThan(0.5)
+    expect(Math.abs(tabs.left - eight.left)).toBeLessThan(0.5)
+    // What wraps hangs two columns in, not one or three: the hang is set in
+    // the font's ch, which an engine may round apart from the spaces' advance
+    // by a little, never by a column's quarter.
+    for (const wrapped of [x, y]) {
+      expect(wrapped.lines.length).toBeGreaterThan(1)
+      expect(Math.abs((wrapped.lines[1] ?? 0) - wrapped.left - 2 * column)).toBeLessThan(column / 4)
+    }
+    expect(Math.abs(x.left - y.left)).toBeLessThan(0.5)
+  })
+})
+
+test('says why a patch shows no line, and of a new file only what its row does not say', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(api, async (dir, git) => {
+    // parse.go as main has it again, after a commit of the branch changed it.
+    git('checkout', '-q', '-b', 'feat/parse')
+    git('commit', '-q', '-a', '-m', 'feat: parse')
+    writeFileSync(join(dir, 'parse.go'), 'package parse\n')
+    writeFileSync(join(dir, 'empty.go'), '')
+    writeFileSync(join(dir, 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]))
+    writeFileSync(join(dir, 'run.sh'), '#!/bin/sh\necho\n', { mode: 0o755 })
+    await paired(page)
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    const why = async (file: RegExp, said: string) => {
+      const row = page.getByRole('button', { name: file })
+      await row.click()
+      await expect(page.locator('.patch .nothing')).toHaveText(said)
+      await row.click()
+    }
+    await expect(page.getByRole('button', { name: /parse\.go/ }).locator('.status')).toHaveText('=')
+    await why(/parse\.go/, 'Nothing of it differs from main now.')
+    await why(/empty\.go/, 'It is empty.')
+    await why(/logo\.png/, 'tmag shows no lines of a binary file.')
+    const run = page.getByRole('button', { name: /run\.sh/ })
+    await run.click()
+    await expect(page.locator('.patch .line.meta')).toHaveText(['new file mode 100755'])
+    await expect(page.locator('.patch .line.added')).toHaveCount(2)
+  })
+})
+
+test('names a file a merge left unresolved', async ({ page }) => {
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
+  await repository(api, async (dir, git) => {
+    git('commit', '-q', '-a', '-m', 'feat: parse')
+    git('checkout', '-q', '-b', 'side', 'HEAD~1')
+    writeFileSync(join(dir, 'parse.go'), 'package parse\n\nfunc Side() {}\n')
+    git('commit', '-q', '-a', '-m', 'feat: side')
+    git('checkout', '-q', 'main')
+    expect(() => git('merge', '-q', 'side')).toThrow()
+    await paired(page)
+    // As a tmag that compares only with HEAD answers, while asked to.
+    let head = false
+    await page.route(
+      (url) => url.pathname === '/v2/changes' && !url.searchParams.has('file'),
+      async (route) => {
+        const res = await route.fetch()
+        const doc = await res.json()
+        if (head && doc.changes) {
+          delete doc.changes.base
+          for (const f of doc.changes.files) delete f.since
+        }
+        await route.fulfill({ response: res, json: doc })
+      },
+    )
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    const parse = page.getByRole('button', { name: /parse\.go/ })
+    await expect(parse.locator('.tag')).toHaveText('unmerged')
+    head = true
+    await page.reload()
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await expect(parse.locator('.status')).toHaveText('U')
+    await expect(parse).toHaveAccessibleName(/^unmerged parse\.go/)
+  })
+})
+
+test('reads again only what reading again may get past, and says in its words why tmag shows nothing', async ({
+  page,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    await paired(page)
+    let list: 'repository' | '' = 'repository'
+    let patch: 'large' | 'busy' | '' = 'large'
+    const fail = (status: number, code: string, message: string) => ({
+      status,
+      json: { schema: 'tmag/v2', error: { code, message } },
+    })
+    await page.route(
+      (url) => url.pathname === '/v2/changes',
+      (route) => {
+        const how = new URL(route.request().url()).searchParams.has('file') ? patch : list
+        if (how === 'repository') return route.fulfill(fail(422, 'no_repository', `no git repository: ${dir}`))
+        if (how === 'large')
+          return route.fulfill(fail(422, 'no_patch', 'no patch: parse.go is larger than the 8388608 bytes tmag reads'))
+        if (how === 'busy') return route.fulfill(fail(503, 'backend', 'not now'))
+        return route.continue()
+      },
+    )
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    // A directory in no repository: nothing failed, and nothing to read again.
+    await expect(page.locator('.changes .state-title')).toHaveText('No changes to show')
+    await expect(page.locator('.changes .state-body')).toHaveText('Its directory is in no git repository.')
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Read again' })).toHaveCount(0)
+    list = ''
+    person(`tmag send ${api.session} 'look again'`)
+    // A file larger than tmag reads.
+    const parse = page.getByRole('button', { name: /parse\.go/ })
+    await parse.click()
+    await expect(page.locator('.files .muted')).toHaveText('No patch: parse.go is larger than the 8 MiB tmag reads.')
+    await expect(page.getByRole('button', { name: 'Read again' })).toHaveCount(0)
+    await parse.click()
+    // A patch the computer did not give in time, read again.
+    patch = 'busy'
+    await parse.click()
+    await expect(page.locator('.files .unread .notice-text')).toHaveText('Its patch was not read: not now.')
+    patch = ''
+    await page.locator('.files .unread').getByRole('button', { name: 'Read again' }).click()
+    await expect(page.locator('.patch .line.added')).toHaveCount(2)
+    // What was read stays when tmag refuses to read it again.
+    await idle(api)
+    list = 'repository'
+    person(`tmag send ${api.session} 'look again'`)
+    await expect(page.locator('.changes > .stale')).toHaveText(
+      'Not read again: Its directory is in no git repository. It shows what was read before.',
+    )
+    await expect(page.locator('.changes > .stale').getByRole('button')).toHaveCount(0)
+    await expect(parse).toBeVisible()
+  })
+})
+
 test('goes on to what waits on the person, and answers a permission from the inbox', async ({ page }) => {
   await paired(page)
   await page.goto('/')
@@ -1221,11 +2812,79 @@ test('goes on to what waits on the person, and answers a permission from the inb
   const asks = row(page, api)
   await expect(asks.locator('.ask')).toHaveText('Allow Bash?')
   await expect(asks.locator('.asks code')).toHaveText('date')
+  // What it asks reads as a line of text, not a third bold line under the
+  // name and its state.
+  const ask = await asks.locator('.ask').evaluate((e) => {
+    const s = getComputedStyle(e)
+    return [s.fontSize, s.lineHeight, s.fontWeight, s.color]
+  })
+  const ink = await asks.locator('.name').evaluate((e) => getComputedStyle(e).color)
+  expect(ask).toEqual(['15px', '21px', '400', ink])
   await expect(page).toHaveTitle('(1) tmag')
   await asks.getByRole('button', { name: 'Allow' }).click()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Allowed api')
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
   await expect(asks.locator('.asks')).toHaveCount(0)
   await expect(page).toHaveTitle(/^(\(1\) )?tmag$/)
+})
+
+test('lists what asks the longest waiting first, and goes on to it in that order, then to what ended unseen', async ({
+  page,
+}) => {
+  await paired(page, '', 'two')
+  await page.goto('/')
+  await expect(page.getByText('Nothing waits on you.')).toBeVisible()
+  person(`tmag send ${web.session} 'ended unseen'`)
+  await expect(row(page, web)).toHaveClass(/done/, { timeout: 15_000 })
+  // The second computer's agent asks first, and the first's a second
+  // later: tmag says since when to the second.
+  person(`tmag send ${ops.session} block`, 'two')
+  await expect(row(page, ops)).toHaveClass(/blocked/, { timeout: 15_000 })
+  await expect.poll(() => Date.now() - Date.parse(session(ops)?.since ?? '')).toBeGreaterThan(1_000)
+  person(`tmag send ${api.session} block`)
+  await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
+  const waits = page.getByRole('region', { name: 'Needs you' }).locator('li.row .line1 .name')
+  await expect(waits).toHaveText(['ops', 'api', 'web'])
+  // Next follows the list: from what asked first to what asked after it.
+  await tap(page, ops)
+  await page.getByRole('link', { name: /^Next that waits on you/ }).click()
+  await expect(page.locator('header .name')).toHaveText('api')
+  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  await open(page, ops)
+  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(ops).at(-1)).toBe('hook:allow')
+})
+
+test('gives a prompt, and paper, their fill from the first frame they show in', async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.timeline')).toBeVisible()
+  // The fill of each prompt and each paper as it comes into the page,
+  // before Axiom paints its own.
+  await page.evaluate(() => {
+    const fills: string[] = []
+    Object.assign(window, { fills })
+    new MutationObserver((records) => {
+      for (const r of records)
+        for (const n of r.addedNodes)
+          if (n instanceof HTMLElement)
+            for (const e of [n, ...n.querySelectorAll('.prompt, .paper')])
+              if (e.matches('.prompt:not(.sent, .from), .paper'))
+                fills.push(
+                  `${e.classList.contains('paper') ? 'paper' : 'prompt'} ${getComputedStyle(e).backgroundColor}`,
+                )
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  const fills = () => page.evaluate(() => (window as unknown as { fills: string[] }).fills)
+  await prompt(page, 'block')
+  await expect(page.locator('.card')).toBeVisible()
+  await expect.poll(fills).toContain('prompt rgb(63, 81, 181)')
+  expect(await fills()).toContain('paper rgb(255, 255, 255)')
+  expect(await fills()).not.toContain('prompt rgba(0, 0, 0, 0)')
+  expect(await fills()).not.toContain('paper rgba(0, 0, 0, 0)')
+  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
 
 test('shows sessions by project, and starts another agent in one', async ({ page }) => {
@@ -1244,7 +2903,119 @@ test('shows sessions by project, and starts another agent in one', async ({ page
   await expect(page.getByRole('heading', { name: 'Projects' })).toBeVisible()
 })
 
-test('starts an agent again from the tile of a place where none runs now', async ({ page }) => {
+test('keeps projects in their places, by name on each computer, whatever their agents do', async ({ page }) => {
+  await paired(page, '', 'two')
+  await page.goto('/#/projects')
+  await expect(page.getByRole('region', { name: 'ops' })).toBeVisible()
+  const names = () =>
+    page.locator('section.project').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label') ?? ''))
+  // Each computer's, in the order the page works with them, by name.
+  const before = await names()
+  const here = before.slice(0, before.indexOf('ops'))
+  expect(here).toEqual([...here].sort((a, b) => a.localeCompare(b)))
+  expect(here).toEqual(expect.arrayContaining(['api', 'docs', 'web']))
+  expect(before.slice(before.indexOf('ops'))).toEqual(['ops'])
+  // One whose agent works keeps its place, as one that asks does.
+  person(`tmag send ${web.session} 'sleep on a long task'`)
+  await expect(row(page, web)).toHaveClass(/working/, { timeout: 15_000 })
+  person(`tmag send ${api.session} block`)
+  await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
+  expect(await names()).toEqual(before)
+  await row(page, api).getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  tmux('send-keys', '-t', paneOf(web).id, '/end', 'Enter')
+})
+
+test('counts what waits in a project in the colour of asks only while something there asks', async ({ page }) => {
+  await paired(page)
+  await page.goto('/#/projects')
+  const project = page.getByRole('region', { name: 'api' })
+  const badge = project.locator('.project-head .badge')
+  const fill = () => badge.evaluate((e) => getComputedStyle(e).backgroundColor)
+  await expect(project.locator('li.row')).toHaveCount(1)
+  await expect(badge).toHaveCount(0)
+  // A turn that ended unseen counts in the accent, as the pivot counts it.
+  person(`tmag send ${api.session} 'done while away'`)
+  await expect(badge).toHaveText('1', { timeout: 15_000 })
+  await expect.poll(fill).toBe('rgb(63, 81, 181)')
+  // One that asks counts in pink.
+  person(`tmag send ${api.session} block`)
+  await expect(project.locator('li.row')).toHaveClass(/blocked/, { timeout: 15_000 })
+  await expect(badge).toHaveText('1')
+  await expect.poll(fill).toBe('rgb(216, 27, 96)')
+  await project.getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
+test("marks what waits and what works in their fills on a light page and in their inks on a dark one, as the pivot's indicator", async ({
+  page,
+}) => {
+  await paired(page)
+  await page.goto('/')
+  person(`tmag send ${web.session} 'ended unseen'`)
+  await expect(row(page, web)).toHaveClass(/done/, { timeout: 15_000 })
+  person(`tmag send ${api.session} block`)
+  await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
+  person(`tmag send ${docs.session} 'sleep while its edge is read'`)
+  await expect(row(page, docs)).toHaveClass(/working/, { timeout: 15_000 })
+  const edges = () =>
+    Promise.all(
+      [web, api, docs].map((a) => row(page, a).evaluate((e) => getComputedStyle(e, '::before').backgroundColor)),
+    )
+  const indicator = () =>
+    page.locator('.navigation').evaluate((e) => getComputedStyle(e).getPropertyValue('--navigation-indicator-color'))
+  expect(await edges()).toEqual(['rgb(63, 81, 181)', 'rgb(216, 27, 96)', 'rgb(0, 131, 143)'])
+  await page.emulateMedia({ colorScheme: 'dark' })
+  expect(await edges()).toEqual(['rgb(159, 168, 218)', 'rgb(244, 143, 177)', 'rgb(77, 208, 225)'])
+  expect(await indicator()).toBe('rgb(159, 168, 218)')
+  // What asks on paper carries its edge in the same ink.
+  await tap(page, api)
+  const card = page.locator('.card')
+  await expect(card).toBeVisible()
+  expect(await card.evaluate((e) => getComputedStyle(e).getPropertyValue('--ax-border-color'))).toBe(
+    'rgb(244, 143, 177)',
+  )
+  await card.getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  tmux('send-keys', '-t', paneOf(docs).id, '/end', 'Enter')
+  await expect.poll(() => session(docs)?.state).toBe('idle')
+})
+
+test('offers a new agent and the places agents ran in where none runs, as a button and rows', async ({ page }) => {
+  test.skip(!serves('dirs') || !serves('start'), 'tmag lists directories after 0.8.0')
+  await quiet(page)
+  await paired(page)
+  await page.goto('/')
+  const empty = page.locator('.state.first')
+  await expect(empty.locator('.state-title')).toHaveText('No agent is running')
+  // The one thing to do there, the size of a finger, under what the screen says.
+  const start = empty.getByRole('link', { name: 'New agent' })
+  const button = await start.boundingBox()
+  const words = await empty.locator('.state-body').boundingBox()
+  expect(button?.height).toBeGreaterThanOrEqual(44)
+  expect(button?.width).toBeGreaterThanOrEqual(44)
+  expect(button?.y ?? 0).toBeGreaterThanOrEqual((words?.y ?? 0) + (words?.height ?? 0))
+  await expect(start).toHaveAttribute('href', '#/start')
+  // The places are rows between hairlines, in no fill of colour, nothing
+  // in them under 12 px.
+  const places = page.getByRole('region', { name: 'Recent' }).getByRole('link')
+  await expect(places.first()).toBeVisible()
+  for (const place of await places.all()) {
+    expect((await place.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+    const look = await place.evaluate((el) => ({
+      fill: getComputedStyle(el).backgroundColor,
+      smallest: Math.min(
+        ...[el, ...el.querySelectorAll('*')].map((e) => Number.parseFloat(getComputedStyle(e).fontSize)),
+      ),
+    }))
+    expect(look.fill).toBe('rgba(0, 0, 0, 0)')
+    expect(look.smallest).toBeGreaterThanOrEqual(12)
+  }
+  await page.getByRole('link', { name: 'Projects' }).click()
+  await expect(page.getByRole('region', { name: 'Recent' }).getByRole('link').first()).toBeVisible()
+})
+
+test('starts an agent again from the row of a place where none runs now', async ({ page }) => {
   test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   // A place outside the agents' directories, which other tests list.
   const lab = join(process.env.TMAG_E2E_DIR ?? '', 'lab')
@@ -1260,9 +3031,9 @@ test('starts an agent again from the tile of a place where none runs now', async
     started.stop()
   }
   await page.goto('/#/projects')
-  const tile = page.getByRole('region', { name: 'Recent' }).getByRole('link', { name: /^lab: new agent in .*\/lab$/ })
-  await expect(tile).toHaveText('lab', { timeout: 15_000 })
-  await tile.click()
+  const place = page.getByRole('region', { name: 'Recent' }).getByRole('link', { name: /^lab: new agent in .*\/lab$/ })
+  await expect(place.locator('.folder-name')).toHaveText('lab', { timeout: 15_000 })
+  await place.click()
   await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
   await expect(picked(page)).toContainText(lab)
 })
@@ -1272,23 +3043,71 @@ test('chooses where to start from where agents ran and the directories a path co
   await paired(page)
   const cwd = session(api)?.cwd ?? ''
   const work = cwd.slice(0, cwd.lastIndexOf('/'))
-  await page.goto('/#/start')
-  await picked(page).click()
+  // What is typed is read as a directory after a pause, held here to see
+  // the picker meanwhile.
+  const check = hold()
+  await page.route(
+    (url) => url.pathname === '/v2/dirs' && url.searchParams.get('dir') === `${work}/d`,
+    async (route) => {
+      await check.held
+      await route.continue()
+    },
+  )
+  await startIn(page, api)
+  // Opened from the keyboard, the picker takes what is typed next.
+  await picked(page).focus()
+  await page.keyboard.press('Enter')
+  const box = page.getByRole('textbox', { name: 'Directory' })
+  await expect(box).toBeFocused()
   // What it offers first is where agents ran lately.
   await expect(page.locator('.recent')).toContainText(cwd)
-  const box = page.getByRole('textbox', { name: 'Directory' })
-  await box.fill(`${work}/d`)
-  const listed = page.locator('.browse .dir')
-  await expect(listed).toHaveText(['docs'])
-  await box.fill(`${work}/`)
+  const use = page.getByRole('button', { name: 'Use this directory' })
+  await expect(use).toBeEnabled()
+  // Up goes above the directory chosen, to the ones beside it.
+  await page.getByRole('button', { name: 'Up one level' }).click()
+  await expect(box).toHaveValue(`${work}/`)
+  const listed = page.locator('.browse .folder')
   await expect(listed).toHaveText(['api', 'docs', 'ops', 'web'])
+  // The start of a name is no directory, and says nothing of it while it
+  // completes; what it completes stays where it is while the computer says
+  // what the path is.
+  await box.fill(`${work}/d`)
+  await expect(listed).toHaveText(['docs'])
+  await expect(use).toBeDisabled()
+  const aimed = await listed.first().boundingBox()
+  const said = page.waitForResponse((r) => new URL(r.url()).searchParams.get('dir') === `${work}/d`)
+  check.go()
+  await said
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  expect(await listed.first().boundingBox()).toEqual(aimed)
+  await expect(use).toBeDisabled()
+  await expect(page.locator('.picker')).not.toContainText('No directory has this path.')
+  await box.fill(`${work}/`)
   await page.locator('.browse').getByRole('button', { name: 'api', exact: true }).click()
   await expect(box).toHaveValue(`${cwd}/`)
   await page.getByRole('button', { name: 'Up one level' }).click()
   await expect(box).toHaveValue(`${work}/`)
+  // Enter uses the directory typed and starts nothing; the person is back on its row.
   await box.fill(cwd)
-  await page.getByRole('button', { name: 'Use this directory' }).click()
+  await box.press('Enter')
   await expect(picked(page)).toContainText('api')
+  await expect(picked(page)).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
+  // On a path the computer has yet to say is a directory, Enter uses it once it says so.
+  const web = hold()
+  await page.route(
+    (url) => url.pathname === '/v2/dirs' && url.searchParams.get('dir') === `${work}/web`,
+    async (route) => {
+      await web.held
+      await route.continue()
+    },
+  )
+  await picked(page).click()
+  await box.fill(`${work}/web`)
+  await box.press('Enter')
+  await expect(use).toBeDisabled()
+  web.go()
+  await expect(picked(page)).toHaveAttribute('aria-label', `Directory ${work}/web, change it`)
   // A directory tmag lists only part of may hold what it does not list.
   await page.route(
     (url) => url.pathname === '/v2/dirs' && url.searchParams.get('dir') === '/big',
@@ -1298,14 +3117,378 @@ test('chooses where to start from where agents ran and the directories a path co
   await picked(page).click()
   await box.fill('/big/x')
   await expect(page.locator('.browse .none')).toContainText('it lists only part of a directory this large')
-  // A path that names no directory starts nothing.
+  // One tmag cannot read says why, and is not used.
+  await page.route(
+    (url) => url.pathname === '/v2/dirs' && url.searchParams.get('dir') === '/locked',
+    (route) =>
+      route.fulfill({
+        status: 422,
+        json: { schema: 'tmag/v2', error: { code: 'error', message: 'open /locked: permission denied' } },
+      }),
+  )
+  await box.fill('/locked/')
+  await expect(page.locator('.browse .notice.danger')).toHaveText('open /locked: permission denied')
+  await expect(use).toBeDisabled()
+  // A path that names no directory starts nothing, and says so once.
   await box.fill(`${work}/nowhere`)
-  await expect(page.locator('.browse .none')).toHaveText('No directory here starts so.')
   await expect(page.locator('.picker')).toContainText('No directory has this path.')
-  await expect(page.getByRole('button', { name: 'Use this directory' })).toHaveCount(0)
+  await expect(listed).toHaveCount(0)
+  await expect(page.locator('.browse .none')).toHaveCount(0)
+  await expect(use).toBeDisabled()
   await page.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText(`${work}/nowhere`)
   await expect(page.getByRole('alert')).toContainText('is no')
+  // It takes the person to the path, and leaves once they mend it.
+  await expect(box).toBeFocused()
+  await box.press('Backspace')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+})
+
+test('names the places agents ran by project and branch, and tells alike ones apart by their paths', async ({
+  page,
+}) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  await paired(page)
+  const repo = { top: '/home/me/src/api', main: '/home/me/src/api', branch: 'main' }
+  const tree = `${repo.top}/.worktrees/search`
+  const long = '/home/me/src/a-directory-whose-name-runs-on-longer-than-a-phone-is-wide/notes'
+  await placesAs(page, (places) => ({
+    ...places,
+    home: '/home/me',
+    recent: [
+      { dir: repo.top, at: '2026-11-30T03:00:00Z', repo },
+      { dir: tree, at: '2026-11-30T02:00:00Z', repo: { ...repo, top: tree, branch: 'feat/search' } },
+      { dir: '/home/me/archive/api', at: '2026-11-30T01:00:00Z' },
+      { dir: long, at: '2026-11-30T00:00:00Z' },
+    ],
+  }))
+  await page.goto('/#/start')
+  await picked(page).click()
+  const rows = page.locator('.recent .folder')
+  await expect(rows.locator('.folder-name')).toHaveText(['api', 'api', 'api', 'notes'])
+  // A worktree is named by its branch, as its project's other places are.
+  await expect(rows.nth(0).locator('.place')).toHaveText('main')
+  await expect(rows.nth(1).locator('.place')).toHaveText('feat/search')
+  // Of places that name alike, each shows what tells it from the others; a
+  // long path, whole, keeps its end in sight and runs past no edge.
+  await expect(rows.locator('.folder-path')).toHaveText([
+    '…/src/api',
+    '…/search',
+    '…/archive/api',
+    long.replace('/home/me', '~'),
+  ])
+  const sideways = () =>
+    page.evaluate(() => {
+      const scroll = document.querySelector('main.scroll') as HTMLElement
+      const root = document.documentElement
+      return scroll.scrollWidth > scroll.clientWidth || root.scrollWidth > root.clientWidth
+    })
+  expect(await sideways()).toBe(false)
+  // A place picked is the one used.
+  await rows.nth(1).click()
+  await expect(picked(page)).toHaveAttribute('aria-label', `Directory ${tree}, change it`)
+  await expect(picked(page).locator('.place')).toHaveText('feat/search')
+  expect(await sideways()).toBe(false)
+})
+
+test('offers the agents the computer has and its templates, and starts none it lacks', async ({ page }) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  await paired(page)
+  const places = hold()
+  await placesAs(
+    page,
+    (places) => ({
+      ...places,
+      agents: [
+        { name: 'claude', resume: false },
+        { name: 'pi', resume: false },
+      ],
+      templates: [
+        { name: 'review', agent: 'claude' },
+        { name: 'gone', agent: 'omp', missing: true },
+      ],
+    }),
+    places.held,
+  )
+  await startIn(page, docs)
+  // Until the computer says which agents it has, it names none, and starts none.
+  const start = page.getByRole('button', { name: 'Start', exact: true })
+  await expect(page.locator('.choice.bones')).toHaveCount(2)
+  await expect(page.getByRole('radio')).toHaveCount(0)
+  await expect(start).toBeDisabled()
+  places.go()
+  await expect(page.getByRole('radio', { name: 'Pi', exact: true })).toBeChecked()
+  await expect(start).toBeEnabled()
+  await expect(page.getByRole('radio', { name: 'Claude Code', exact: true })).not.toBeChecked()
+  await expect(page.getByRole('radio', { name: 'Codex', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: 'oh-my-pi', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: 'review · Claude Code' })).toBeEnabled()
+  // A template whose program the computer lacks shows, says which, and cannot be chosen.
+  const gone = page.getByRole('radio', { name: 'gone · oh-my-pi' })
+  await expect(gone).toBeDisabled()
+  await expect(gone).toHaveAccessibleDescription('needs oh-my-pi')
+  await expect(page.getByRole('checkbox', { name: 'Pick a conversation to resume' })).toHaveCount(0)
+  // On a phone, Start is as wide as the sheet.
+  const box = await start.boundingBox()
+  const form = await page.locator('form.start-form').boundingBox()
+  expect(Math.abs((box?.width ?? 0) - (form?.width ?? -1))).toBeLessThan(1)
+  // A computer that has none of them says so, and starts only a template.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await placesAs(page, (places) => ({ ...places, agents: [], templates: [{ name: 'review', agent: 'claude' }] }))
+  await page.reload()
+  await expect(page.locator('.notice')).toHaveText(
+    'None of Claude Code, Codex, Pi or oh-my-pi is on the PATH tmag runs with on localhost.',
+  )
+  await expect(page.getByRole('radio')).toHaveCount(1)
+  await expect(start).toBeDisabled()
+  await choose(page, 'review · Claude Code')
+  await expect(start).toBeEnabled()
+  // An older tmag says not which agents it has: every one is offered, and none resumes.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await placesAs(page, ({ agents: _, ...older }) => older)
+  await page.reload()
+  for (const name of ['Claude Code', 'Codex', 'Pi', 'oh-my-pi'])
+    await expect(page.getByRole('radio', { name, exact: true })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: 'Pick a conversation to resume' })).toHaveCount(0)
+})
+
+test('offers to resume through a template that resumes, though the computer lacks its agent by name', async ({
+  page,
+}) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  await paired(page)
+  await placesAs(page, (places) => ({
+    ...places,
+    agents: [],
+    templates: [
+      { name: 'special', agent: 'pi', resume: true },
+      { name: 'plain', agent: 'claude', resume: false },
+    ],
+  }))
+  await startIn(page, docs)
+  const resume = page.getByRole('checkbox', { name: 'Pick a conversation to resume' })
+  await choose(page, 'special · Pi')
+  await expect(resume).toBeVisible()
+  await choose(page, 'plain · Claude Code')
+  await expect(resume).toHaveCount(0)
+})
+
+test("says in tmag's words why a start left no agent running", async ({ page }) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  await paired(page)
+  // The computer had oh-my-pi when the sheet asked, and lacks it as it starts.
+  await placesAs(page, (places) => ({
+    ...places,
+    agents: [
+      { name: 'pi', resume: false },
+      { name: 'omp', resume: false },
+    ],
+  }))
+  let refused = {
+    status: 400,
+    error: { code: 'usage', message: 'usage: omp is not on the PATH tmag runs with, the one the window it opens gets' },
+  }
+  await page.route(
+    (url) => url.pathname === '/v2/act',
+    (route) => route.fulfill({ status: refused.status, json: { schema: 'tmag/v2', error: refused.error } }),
+  )
+  await startIn(page, docs)
+  await choose(page, 'oh-my-pi')
+  const start = page.getByRole('button', { name: 'Start', exact: true })
+  await start.click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'Not started: omp is not on the PATH tmag runs with, the one the window it opens gets',
+  )
+  // An agent that exits at once takes its window with it: nothing runs.
+  refused = {
+    status: 422,
+    error: { code: 'error', message: 'omp started in %9, and its window closed before it showed a session' },
+  }
+  await start.click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'omp started in %9, and its window closed before it showed a session',
+  )
+  // An older tmag found no session in a window that closed at once.
+  refused = { status: 422, error: { code: 'not_found', message: 'no such agent: pane %11 is gone' } }
+  await start.click()
+  await expect(page.getByRole('alert')).toHaveText('no such agent: pane %11 is gone')
+})
+
+test('resumes a conversation of an agent on its own screen, where the person picks it', async ({ page }) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  await paired(page)
+  const cwd = session(docs)?.cwd ?? ''
+  const pane = paneOf(docs)
+  await placesAs(page, (places) => ({
+    ...places,
+    agents: ['claude', 'codex', 'pi'].map((name) => ({ name, resume: true })),
+    templates: [{ name: 'review', agent: 'claude' }],
+  }))
+  // Its directory is a repository's, where a worktree is offered.
+  await page.route(
+    (url) => url.pathname === '/v2/dirs' && url.searchParams.get('dir') === cwd,
+    (route) =>
+      route.fulfill({
+        json: { schema: 'tmag/v2', dir: { path: cwd, repo: { top: cwd, main: cwd, branch: 'main' }, dirs: [] } },
+      }),
+  )
+  // The first resume is refused, as of a program the computer lacks; the next opens the picker.
+  const asked: unknown[] = []
+  await page.route(
+    (url) => url.pathname === '/v2/act',
+    (route) => {
+      asked.push(route.request().postDataJSON())
+      return asked.length === 1
+        ? route.fulfill({
+            status: 400,
+            json: {
+              schema: 'tmag/v2',
+              error: { code: 'usage', message: 'usage: claude is not on the PATH tmag runs with' },
+            },
+          })
+        : route.fulfill({ json: { schema: 'tmag/v2', seq: 1, pane, dir: cwd, resume: true } })
+    },
+  )
+  await startIn(page, docs)
+  await page.getByRole('textbox', { name: 'Prompt' }).fill('for a new conversation')
+  // What the person must mend takes them to it, and leaves once they do.
+  const worktree = page.getByRole('checkbox', { name: 'In a worktree of its own' })
+  const branch = page.getByRole('textbox', { name: 'Branch' })
+  await worktree.check()
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText('Name the branch its worktree is for.')
+  await expect(branch).toBeFocused()
+  await branch.fill('feat/resume')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  // A template resumes as its agent does.
+  const resume = page.getByRole('checkbox', { name: 'Pick a conversation to resume' })
+  await expect(resume).toBeVisible()
+  await choose(page, 'review · Claude Code')
+  await expect(resume).toBeVisible()
+  // Asked for, it takes no prompt and no worktree, says why, and stays under the finger.
+  const under = await resume.boundingBox()
+  await resume.check()
+  expect(await resume.boundingBox()).toEqual(under)
+  await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0)
+  await expect(worktree).toBeDisabled()
+  await expect(branch).toBeDisabled()
+  await expect(page.locator('.start-hint').last()).toHaveText(
+    'Claude Code lists its conversations on its screen, which opens next: pick one there. A resume takes no first prompt or worktree.',
+  )
+  await page.getByRole('button', { name: 'Resume', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText('Not started: claude is not on the PATH tmag runs with')
+  expect(asked[0]).toEqual({ verb: 'start', template: 'review', dir: cwd, resume: true })
+  await choose(page, 'Pi')
+  await page.getByRole('button', { name: 'Resume', exact: true }).click()
+  // Its pane's screen opens, with keys to pick one there.
+  await expect.poll(() => decodeURIComponent(new URL(page.url()).hash)).toBe(`#/p/${pane.server}:${pane.id}`)
+  await expect(page.getByRole('heading', { name: basename(cwd) })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Escape' })).toBeVisible()
+  expect(asked[1]).toEqual({ verb: 'start', agent: 'pi', dir: cwd, resume: true })
+  // The prompt stays for the next agent the person starts.
+  await startIn(page, docs)
+  await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveValue('for a new conversation')
+})
+
+test('says where to pick the conversation of a resume the person left', async ({ page }) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  await paired(page)
+  const cwd = session(docs)?.cwd ?? ''
+  const pane = paneOf(docs)
+  await placesAs(page, (places) => ({ ...places, agents: [{ name: 'pi', resume: true }] }))
+  const opened = hold()
+  await page.route(
+    (url) => url.pathname === '/v2/act',
+    async (route) => {
+      await opened.held
+      await route.fulfill({ json: { schema: 'tmag/v2', seq: 1, pane, dir: cwd, resume: true } })
+    },
+  )
+  await startIn(page, docs)
+  await page.getByRole('checkbox', { name: 'Pick a conversation to resume' }).check()
+  await page.getByRole('button', { name: 'Resume', exact: true }).click()
+  await back(page)
+  await tap(page, api)
+  opened.go()
+  await expect(page.getByText('its conversations show on its screen, for you to pick one.')).toBeVisible()
+  await page.getByRole('link', { name: 'Open its pane' }).click()
+  await expect(page.getByRole('heading', { name: basename(cwd) })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+})
+
+test("opens an agent's own picker of conversations, where the person picks one with keys", async ({ page }) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  const { places } = JSON.parse(person('tmag dirs --json'))
+  test.skip(
+    !places.agents?.some((a: Startable) => a.name === 'pi' && a.resume),
+    "tmag opens an agent's own picker of conversations after 0.8.0",
+  )
+  const sid = '0f100000-0000-7000-8000-0000000000f1'
+  const started = startable({ FAKE_SESSION: sid, FAKE_HOOKS: '1', FAKE_KEYS: '1' })
+  let picker = ''
+  try {
+    await paired(page)
+    await startIn(page, docs)
+    await choose(page, 'Pi')
+    await page.getByRole('checkbox', { name: 'Pick a conversation to resume' }).check()
+    await page.getByRole('button', { name: 'Resume', exact: true }).click()
+    // Its pane's screen opens on the agent's picker, which takes the person's keys.
+    await expect(page).toHaveURL(/#\/p\//)
+    picker = decodeURIComponent(new URL(page.url()).hash).split(':').pop() ?? ''
+    await expect(page.getByText('Resume a session')).toBeVisible()
+    await page.getByRole('button', { name: 'Enter', exact: true }).click()
+    // The conversation picked shows as its session.
+    await page.getByRole('link', { name: 'Open its session' }).click()
+    await expect(page).toHaveURL(new RegExp(`#/s/${sid}$`))
+  } finally {
+    started.stop()
+    // A picker never answered shows no session for stop to find.
+    if (tmux('list-panes', '-a', '-F', '#{pane_id}').split('\n').includes(picker)) tmux('kill-pane', '-t', picker)
+  }
+})
+
+test('opens the start sheet beside the sessions where there is room, Start at the right of it', async ({ page }) => {
+  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
+  await paired(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  await page.getByRole('link', { name: 'New agent', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
+  // The sessions stay beside it, the way back to them.
+  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0)
+  // Once the sheet has come in, Start ends where it does.
+  await page.locator('.start main.scroll').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  const start = await page.getByRole('button', { name: 'Start', exact: true }).boundingBox()
+  const form = await page.locator('form.start-form').boundingBox()
+  expect(Math.round(start?.width ?? 0)).toBe(200)
+  expect(Math.abs((start?.x ?? 0) + (start?.width ?? 0) - ((form?.x ?? 0) + (form?.width ?? 0)))).toBeLessThan(1)
+})
+
+test('answers a question from the list with its options, words from the keyline right under it', async ({ page }) => {
+  await paired(page)
+  await page.goto('/')
+  person(`tmag send ${api.session} ask`)
+  const asks = row(page, api)
+  const question = asks.locator('.asks .ask')
+  await expect(question).toHaveText('Pick a color')
+  const red = asks.getByRole('button', { name: 'red' })
+  const look = await red.evaluate((e) => {
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    return { words: range.getBoundingClientRect().left, top: e.getBoundingClientRect().top }
+  })
+  const name = await asks.locator('.name').boundingBox()
+  const asked = await question.boundingBox()
+  const blue = await asks.getByRole('button', { name: 'blue' }).boundingBox()
+  expect(Math.abs(look.words - (name?.x ?? 0))).toBeLessThanOrEqual(1)
+  expect(look.top - ((asked?.y ?? 0) + (asked?.height ?? 0))).toBeCloseTo(4, 0)
+  expect(blue?.x ?? 0).toBeGreaterThan(look.words)
+  expect(blue?.y).toBeCloseTo(look.top, 0)
+  await asks.getByRole('button', { name: 'blue' }).click()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Answered api: blue')
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow Pick a color=blue')
 })
 
 test('answers in the list only a command it shows in full, and opens anything else to answer there', async ({
@@ -1344,7 +3527,7 @@ test('answers in the list only a command it shows in full, and opens anything el
 test('starts nothing on another computer than the one a link names', async ({ page }) => {
   await paired(page)
   await page.goto(`/#/lab/start/${encodeURIComponent(session(api)?.cwd ?? '')}`)
-  await expect(page.locator('main .empty')).toContainText('This page does not work with a computer named lab.')
+  await expect(page.locator('main p.empty')).toContainText('This page does not work with a computer named lab.')
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Add it' })).toBeVisible()
 })
@@ -1476,7 +3659,6 @@ test('shows at the address it keeps what a link showed at another address of the
     },
   )
   await page.goto('/#/add')
-  await page.getByRole('checkbox').check()
   await page.getByRole('textbox', { name: 'Name' }).fill('again')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
@@ -1506,7 +3688,6 @@ test('starts nothing once the computers change under the sheet, until the person
     },
   )
   await page.goto('/#/add')
-  await page.getByRole('checkbox').check()
   await page.getByRole('textbox', { name: 'Name' }).fill('again')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
@@ -1515,7 +3696,7 @@ test('starts nothing once the computers change under the sheet, until the person
   await page.getByRole('textbox', { name: 'Prompt' }).fill('for the computer it showed')
   // The first address says which computer it is: the one at again.
   release()
-  await expect(page.getByText('The computers changed while this sheet was open.')).toBeVisible()
+  await expect(page.getByText('The computers changed while this sheet was open')).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`#/start/${dir}$`))
   await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Start over' }).click()
@@ -1530,7 +3711,17 @@ test('works with no computer that does not say which it is', async ({ page }) =>
     (route) => infoAs(route, { instance: undefined }),
   )
   await page.goto('/')
-  await expect(page.locator('.bar')).toContainText('does not say which computer it is')
+  // A failure that is not the network's is said plainly at once, on the
+  // edge of a failure.
+  const strip = page.locator('.bar-top .strip')
+  await expect(strip).toContainText('does not say which computer it is')
+  const look = await strip.evaluate((e) => ({
+    edge: getComputedStyle(e).borderLeftColor,
+    color: getComputedStyle(e).color,
+    text: getComputedStyle(document.body).color,
+  }))
+  expect(look.edge).toBe('rgb(211, 47, 47)')
+  expect(look.color).toBe(look.text)
   await expect(page.locator('li.row:not(.skeleton)')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'New agent', exact: true })).toHaveCount(0)
   await open(page, api)
@@ -1561,4 +3752,742 @@ test('holds the next prompt while one is on its way, from whichever screen it we
   release()
   await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
   await expect.poll(() => said(docs)).toContain('on its way')
+})
+
+test('takes a prompt whose answer never comes as one that may or may not have gone, and sends again', async ({
+  page,
+}) => {
+  await page.clock.install()
+  await paired(page)
+  // tmag delivers the prompt; what it answers never reaches the page.
+  const answer = hold()
+  await page.route(
+    (url) => url.pathname === '/v2/act',
+    async (route) => {
+      await route.fetch()
+      await answer.held
+      await route.abort().catch(() => {})
+    },
+  )
+  // The world's agents outlive a test: count what this one sends.
+  const lost = () => said(docs).filter((line) => line === 'whose answer is lost').length
+  const before = lost()
+  try {
+    await open(page, docs)
+    await prompt(page, 'whose answer is lost')
+    await expect.poll(() => said(docs).at(-1)).toBe('whose answer is lost')
+    const message = page.getByRole('textbox', { name: 'Message' })
+    await message.fill('the next one')
+    await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled()
+    // Past the time tmag serve takes at most to answer an action.
+    await page.clock.fastForward(150_000)
+    await expect(page.locator('.snackbar .snack-text')).toHaveText(
+      'The computer did not say how it went, so it may or may not have happened: check before trying again.',
+    )
+    // The prompt comes back to its box, before what was written meanwhile,
+    // for the person to send again or not; the page sent it once.
+    await expect(message).toHaveValue('whose answer is lost\n\nthe next one')
+    await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
+    expect(lost()).toBe(before + 1)
+  } finally {
+    answer.go()
+  }
+})
+
+test("shows a session's screen or changes as its address says, and keeps it across a reload", async ({ page }) => {
+  await paired(page)
+  await page.goto(`/#/s/${api.session}/screen`)
+  await expect(page.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('pre.terminal')).toContainText('ready')
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
+  // Switching takes no entry of its own: back leaves the session.
+  const entries = await page.evaluate(() => history.length)
+  await page.getByRole('button', { name: 'Turns' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  expect(await page.evaluate(() => history.length)).toBe(entries)
+  if (serves('changes')) {
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/changes$`))
+  }
+})
+
+test('tells of a session that begins to wait on the person while they look at another', async ({ page }) => {
+  await paired(page)
+  await open(page, docs)
+  await expect(page.locator('header .name')).toHaveText('docs')
+  person(`tmag send ${api.session} block`)
+  const snack = page.locator('.snackbar')
+  await expect(snack.locator('.snack-text')).toHaveText('api asks permission')
+  await snack.getByRole('link', { name: 'Open' }).click()
+  await expect(page.locator('header .name')).toHaveText('api')
+  // What waits where the person looks is no news.
+  await expect(page.locator('.snackbar')).toHaveCount(0)
+  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
+test("lays the snackbar dark on a light page, and light on a dark one and over the computer's window", async ({
+  page,
+}) => {
+  await paired(page)
+  await page.goto(`/#/s/${docs.session}/screen`)
+  await expect(page.locator('pre.terminal')).toContainText('ready')
+  person(`tmag send ${api.session} block`)
+  const snack = page.locator('.snackbar')
+  await expect(snack.locator('.snack-text')).toHaveText('api asks permission')
+  const look = () =>
+    snack.evaluate((e) => [
+      getComputedStyle(e).backgroundColor,
+      getComputedStyle(e).color,
+      getComputedStyle(e.querySelector('.snack-action') as Element).color,
+    ])
+  const inverse = ['rgb(224, 224, 224)', 'rgb(33, 33, 33)', 'rgb(63, 81, 181)']
+  await expect.poll(look).toEqual(inverse)
+  await page.getByRole('button', { name: 'Turns' }).click()
+  await expect.poll(look).toEqual(['rgb(50, 50, 50)', 'rgb(255, 255, 255)', 'rgb(159, 168, 218)'])
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(look).toEqual(inverse)
+  await snack.getByRole('link', { name: 'Open' }).click()
+  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
+test('shows the sessions beside the one opened on a wide screen', async ({ page }) => {
+  await paired(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await open(page, api)
+  await expect(page.locator('header .name')).toHaveText('api')
+  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeAttached()
+  await expect(row(page, docs)).toBeVisible()
+  await expect(row(page, api).locator('.row-link')).toHaveAttribute('aria-current', 'page')
+  // Beside the list, nothing goes back to it.
+  await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0)
+  await row(page, docs).locator('.row-link').click()
+  await expect(page.locator('header .name')).toHaveText('docs')
+  await expect(row(page, docs).locator('.row-link')).toHaveAttribute('aria-current', 'page')
+})
+
+test("gives a session's title a line of its own, and says its branch on one line under it", async ({ page }) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  // A project named as real ones are, on a branch named as real ones are.
+  const top = '/home/me/src/tmux-agent-experience'
+  const repo = { top, main: top, branch: 'feat/client-craft-keeps-its-caption-on-one-line' }
+  await placesAs(page, (places) => ({
+    ...places,
+    recent: [{ dir: session(api)?.cwd, at: '2026-11-30T02:00:00Z', repo }, ...(places.recent as unknown[])],
+  }))
+  await paired(page, '', 'two')
+  await open(page, api)
+  const name = page.locator('header .name')
+  const meta = page.locator('header .meta')
+  await expect(name).toHaveText('tmux-agent-experience')
+  // What it does comes first, rest included, uncoloured; then its branch,
+  // since when, its agent and its computer.
+  await expect(meta).toHaveText(
+    /^idle · feat\/client-craft-keeps-its-caption-on-one-line · (now|\d+[smhd]) · Claude Code · localhost$/,
+  )
+  await expect(meta.locator('.word')).toHaveCount(0)
+  // Nothing shares the title's line but the bar's actions.
+  const title = await name.boundingBox()
+  const line = await meta.boundingBox()
+  expect((title?.y ?? 0) + (title?.height ?? 0)).toBeLessThanOrEqual(line?.y ?? 0)
+  await expect(page.locator('header .place')).toHaveCount(1)
+  await expect(meta.locator('.place')).toHaveCount(1)
+  // The line is one, cut at its end where it runs past the bar.
+  const cut = await meta.evaluate((e) => ({
+    height: e.getBoundingClientRect().height,
+    line: Number.parseFloat(getComputedStyle(e).lineHeight),
+    ellipsis: getComputedStyle(e).textOverflow,
+    over: e.scrollWidth > e.clientWidth,
+  }))
+  expect(cut.height).toBeLessThanOrEqual(cut.line + 1)
+  expect(cut.ellipsis).toBe('ellipsis')
+  expect(cut.over).toBe(true)
+})
+
+test("gives a session's views tabs a control's height, each label at its foot over the indicator", async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  const tabs = page.locator('.tabs .tab')
+  await expect(tabs.first()).toHaveText('Turns')
+  const meta = await page.locator('header .meta').boundingBox()
+  const nav = await page.locator('.tabs .navigation').boundingBox()
+  for (const tab of await tabs.all()) {
+    const box = await tab.evaluate((e) => {
+      const r = e.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(e)
+      const text = range.getBoundingClientRect()
+      return { top: r.top, bottom: r.bottom, height: r.height, above: text.top - r.top, below: r.bottom - text.bottom }
+    })
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(box.top).toBeGreaterThanOrEqual((meta?.y ?? 0) + (meta?.height ?? 0))
+    // The label sits at the foot, the indicator right under the tab.
+    expect(box.below).toBeLessThanOrEqual(12)
+    expect(box.above).toBeGreaterThan(box.below)
+    expect((nav?.y ?? 0) + (nav?.height ?? 0)).toBeGreaterThanOrEqual(box.bottom)
+  }
+})
+
+test('keeps one pane on a phone on its side, which is too short for the sessions beside one', async ({ page }) => {
+  await paired(page)
+  await page.setViewportSize({ width: 844, height: 390 })
+  await open(page, api)
+  await expect(page.locator('header .name')).toHaveText('api')
+  // The session takes the whole window, and goes back to the sessions.
+  await expect(page.getByRole('heading', { name: 'Inbox' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Back' })).toBeVisible()
+  expect((await page.locator('.screen.session').boundingBox())?.width).toBe(844)
+  // As tall as a tablet on its side, the sessions are beside it.
+  await page.setViewportSize({ width: 844, height: 600 })
+  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeAttached()
+  await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0)
+  const list = await page.locator('.pane.list').boundingBox()
+  const detail = await page.locator('.pane.detail').boundingBox()
+  expect(detail?.x).toBe((list?.x ?? 0) + (list?.width ?? 0))
+  expect((detail?.x ?? 0) + (detail?.width ?? 0)).toBe(844)
+})
+
+test('keeps what is typed into a screen, and the focus, as the window loses the room for the sessions beside it', async ({
+  page,
+}) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  await paired(page)
+  await page.setViewportSize({ width: 970, height: 630 })
+  await page.goto(`/#/s/${api.session}/screen`)
+  await expect(page.locator('.pane.list')).toBeAttached()
+  const type = page.getByRole('textbox', { name: 'Type' })
+  await type.fill('typed beside the sessions')
+  await expect(type).toBeFocused()
+  // The field is marked, to tell it from another drawn in its place.
+  await type.evaluate((e) => Object.assign(e, { kept: true }))
+  const kept = () => type.evaluate((e) => (e as HTMLInputElement & { kept?: boolean }).kept === true)
+  // A tablet's keyboard takes a tall enough window under the height for two.
+  await page.setViewportSize({ width: 970, height: 548 })
+  await expect(page.locator('.pane.list')).toHaveCount(0)
+  expect(await kept()).toBe(true)
+  await expect(type).toHaveValue('typed beside the sessions')
+  await expect(type).toBeFocused()
+  await page.setViewportSize({ width: 970, height: 630 })
+  await expect(page.locator('.pane.list')).toBeAttached()
+  expect(await kept()).toBe(true)
+  await expect(type).toBeFocused()
+})
+
+test('scrolls nothing sideways on a phone: code, tables and the screen fit', async ({ page }, info) => {
+  await paired(page)
+  addTurn(api, {
+    id: 'p-wide',
+    prompt: 'Paste the output.',
+    reply: [
+      '```',
+      `ok  \tgithub.com/example/api/internal/client\t0.412s\tcoverage: 87.5% of statements in ./internal/client/... ${'x'.repeat(80)}`,
+      '```',
+      '',
+      '| Case | Before | After | Note |',
+      '| --- | --- | --- | --- |',
+      `| 503 once | fails | 1 retry, 100 ms | ${'a long note '.repeat(12)}|`,
+    ].join('\n'),
+  })
+  await open(page, api)
+  await expect(page.locator('.reply').last()).toContainText('coverage')
+  const sideways = () =>
+    page.evaluate(() => {
+      const wide: string[] = []
+      if (document.documentElement.scrollWidth > document.documentElement.clientWidth) wide.push('page')
+      for (const e of document.querySelectorAll<HTMLElement>('main *')) {
+        const s = getComputedStyle(e)
+        if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 1)
+          wide.push(`${e.tagName.toLowerCase()}.${e.className}`)
+      }
+      return wide
+    })
+  expect(await sideways()).toEqual([])
+  // A pane wider than the phone shows its columns fitted, or cut, never scrolled.
+  await page.getByRole('button', { name: 'Screen' }).click()
+  const tty = tmux('display-message', '-p', '-t', `main:${api.name}`, '#{pane_tty}').trim()
+  appendFileSync(tty, `\r\n${'wide '.repeat(30)}${info.project.name}\r\n`)
+  await expect(page.locator('pre.terminal')).toContainText(info.project.name)
+  expect(await sideways()).toEqual([])
+})
+
+test('gives the columns of a table the room what they hold asks, so a value keeps to its line', async ({ page }) => {
+  await paired(page)
+  addTurn(api, {
+    id: 'p-table',
+    prompt: 'What does the retry change?',
+    reply: [
+      '| Case | Before | After |',
+      '| --- | --- | --- |',
+      '| 503 once | fails | fails after 700 ms |',
+      '',
+      '| File | Change |',
+      '| --- | --- |',
+      `| retry.go | ${'Retries a request the server refused, with a backoff that doubles. '.repeat(4)}|`,
+    ].join('\n'),
+  })
+  await open(page, api)
+  const tables = page.locator('.reply').last().locator('table')
+  const [table, notes] = [tables.first(), tables.last()]
+  await expect(table.locator('td').last()).toHaveText('fails after 700 ms')
+  // How many lines a cell's text takes.
+  const lines = (cell: Locator) =>
+    cell.evaluate((td) => {
+      const range = document.createRange()
+      range.selectNodeContents(td)
+      return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size
+    })
+  // The value after reads on one line, which a column as narrow as the
+  // others would break between its number and its unit.
+  expect(await lines(table.locator('td').last())).toBe(1)
+  const [before, after] = await Promise.all([
+    table.locator('th').nth(1).boundingBox(),
+    table.locator('th').nth(2).boundingBox(),
+  ])
+  expect(before?.width ?? 0).toBeLessThan((after?.width ?? 0) - 24)
+  // A long note beside a short value wraps, and leaves the value its word.
+  expect(await lines(notes.locator('td').first())).toBe(1)
+  expect(await lines(notes.locator('td').last())).toBeGreaterThan(3)
+})
+
+test('approves a plan, which the card shows as the agent wrote it', async ({ page }) => {
+  test.skip(!fakes('plan'), 'the fake agent asks to approve a plan after 0.8.0')
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'plan')
+  const card = page.locator('.card')
+  await expect(card.locator('.overline')).toHaveText('Plan')
+  await expect(card.getByRole('heading', { level: 2 })).toHaveText('Approve the plan?')
+  await expect(card.locator('.plan h1')).toHaveText('Fix the parser')
+  await expect(card.locator('.plan ol > li')).toHaveCount(3)
+  await card.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Approved')
+  await expect(card).toHaveCount(0)
+  await expect.poll(() => said(api).at(-1)).toMatch(/^hook:allow/)
+})
+
+// another starts one more fake Claude Code, with its hooks and keys, or as
+// fake changes its environment, for a test that ends it, in a directory of
+// its own, which goes with it.
+async function another(name: string, session: string, fake: Record<string, string> = {}) {
+  const d = process.env.TMAG_E2E_DIR ?? ''
+  const dir = join(d, 'work', name)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'out'), '')
+  const vars = {
+    TMAG_BIN: join(d, 'bin', 'tmag'),
+    FAKE_SESSION: session,
+    FAKE_HOOKS: '1',
+    FAKE_KEYS: '1',
+    FAKE_OUT: join(dir, 'out'),
+    ...fake,
+  }
+  tmux(
+    'new-window',
+    '-d',
+    '-n',
+    name,
+    '-c',
+    dir,
+    ...Object.entries(vars).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    join(d, 'bin', 'claude'),
+  )
+  const state = () =>
+    JSON.parse(person('tmag list --json')).sessions.find((s: { id: string }) => s.id === session)?.state
+  await expect.poll(state, { timeout: 15_000 }).toBe('idle')
+  return {
+    state,
+    stop() {
+      try {
+        tmux('kill-window', '-t', `main:${name}`)
+      } catch {}
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+
+test("puts the agent's quit command in its screen's line, which ends it once the person sends it", async ({ page }) => {
+  test.skip(!serves('keys') || !fakes('quit'), 'the fake agent quits on /quit after 0.8.0')
+  const session = '0f000000-0000-7000-8000-00000000000f'
+  const ending = await another('ending', session)
+  try {
+    await paired(page)
+    await page.goto(`/#/s/${session}`)
+    // From the keyboard, End leaves the focus on More: the line holds the
+    // command without bringing up a phone's keyboard over the screen.
+    const more = page.getByRole('button', { name: 'More' })
+    await more.click()
+    await page.getByRole('menuitem', { name: 'End Claude Code' }).focus()
+    await page.keyboard.press('Enter')
+    const line = page.getByRole('textbox', { name: 'Type' })
+    await expect(line).toHaveValue('/quit')
+    expect(new URL(page.url()).hash).toBe(`#/s/${session}/screen`)
+    await expect(more).toBeFocused()
+    await expect(page.locator('pre.terminal')).toContainText('ready')
+    // It waits there, read after read of the screen, until the person sends it.
+    const read = (r: { url(): string }) => new URL(r.url()).searchParams.has('lines')
+    await page.waitForResponse(read)
+    await page.waitForResponse(read)
+    expect(await ending.state()).toBe('idle')
+    // The line keeps it while the turns show.
+    await page.getByRole('button', { name: 'Turns' }).click()
+    await expect(line).toHaveCount(0)
+    await page.getByRole('button', { name: 'Screen' }).click()
+    await expect(line).toHaveValue('/quit')
+    await page.getByRole('button', { name: 'Enter', exact: true }).click()
+    await expect.poll(ending.state, { timeout: 15_000 }).toBeUndefined()
+    await expect(page.locator('.state-title')).toHaveText('This session is not running')
+  } finally {
+    ending.stop()
+  }
+})
+
+test("shows what the agent's prompt holds beside the quit command End puts in the line, and types nothing", async ({
+  page,
+}) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '0e000000-0000-7000-8000-00000000000e'
+  // It reads lines, so that what is typed at its prompt shows, as an agent's does.
+  const drafted = await another('drafted', session, { FAKE_KEYS: '' })
+  try {
+    await paired(page)
+    // The person left something at its prompt, at the computer.
+    tmux('send-keys', '-t', 'main:drafted', '-l', 'unsent terminal draft')
+    await page.goto(`/#/s/${session}`)
+    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'End Claude Code' }).click()
+    await expect(page.getByRole('textbox', { name: 'Type' })).toHaveValue('/quit')
+    await expect(page.locator('pre.terminal')).toContainText('unsent terminal draft')
+    const read = (r: { url(): string }) => new URL(r.url()).searchParams.has('lines')
+    await page.waitForResponse(read)
+    await page.waitForResponse(read)
+    // Nothing reached the agent: its prompt holds the draft alone.
+    expect(tmux('capture-pane', '-p', '-t', 'main:drafted')).not.toContain('/quit')
+    expect(said({ ...api, name: 'drafted' })).toEqual([''])
+    expect(await drafted.state()).toBe('idle')
+  } finally {
+    drafted.stop()
+  }
+})
+
+test('keeps keys on their way from going again when their screen shows anew', async ({ page }) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '1e000000-0000-7000-8000-00000000001e'
+  const typed = await another('typed', session, { FAKE_KEYS: '' })
+  try {
+    await paired(page)
+    // The keys reach the agent; their receipt is held on its way back.
+    let release = () => {}
+    const held = new Promise<void>((r) => {
+      release = r
+    })
+    await page.route(
+      (url) => url.pathname === '/v2/act',
+      async (route) => {
+        const response = await route.fetch()
+        await held
+        await route.fulfill({ response })
+      },
+    )
+    await page.goto(`/#/s/${session}/screen`)
+    const type = page.getByRole('textbox', { name: 'Type' })
+    const enter = page.getByRole('button', { name: 'Enter', exact: true })
+    await expect(enter).toBeEnabled()
+    await type.fill('sent once')
+    await enter.click()
+    const sent = () => said({ ...api, name: 'typed' }).filter((l) => l === 'sent once').length
+    await expect.poll(sent, { timeout: 15_000 }).toBe(1)
+    // Shown anew meanwhile, the screen does not offer the line again.
+    await page.getByRole('button', { name: 'Turns' }).click()
+    await page.getByRole('button', { name: 'Screen' }).click()
+    await expect(enter).toBeDisabled()
+    release()
+    await expect(type).toHaveValue('')
+    await expect(enter).toBeEnabled({ timeout: 15_000 })
+    expect(sent()).toBe(1)
+  } finally {
+    typed.stop()
+  }
+})
+
+test('leaves a line the person typed on the phone to them, rather than End putting the quit command over it', async ({
+  page,
+}) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '1f000000-0000-7000-8000-00000000001f'
+  const kept = await another('kept', session)
+  try {
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    const type = page.getByRole('textbox', { name: 'Type' })
+    await type.fill('a line of my own')
+    await page.getByRole('button', { name: 'Turns' }).click()
+    await page.getByRole('button', { name: 'More' }).click()
+    const end = page.getByRole('menuitem', { name: /End Claude Code/ })
+    await expect(end).toHaveAttribute('aria-disabled', 'true')
+    await expect(end).toContainText('Send or clear the line on its screen first')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Screen' }).click()
+    await expect(type).toHaveValue('a line of my own')
+    // Cleared, the line takes the command again.
+    await type.fill('')
+    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('menuitem', { name: 'End Claude Code' }).click()
+    await expect(type).toHaveValue('/quit')
+    expect(await kept.state()).toBe('idle')
+  } finally {
+    kept.stop()
+  }
+})
+
+test('waits to type while the watch does not deliver, keeping what was typed', async ({ page }) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '1d000000-0000-7000-8000-00000000001d'
+  const watched = await another('watched', session)
+  try {
+    const watch = await watchable(page)
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    const enter = page.getByRole('button', { name: 'Enter', exact: true })
+    const type = page.getByRole('textbox', { name: 'Type' })
+    await expect(enter).toBeEnabled()
+    await type.fill('typed before the watch went down')
+    // Reads still answer; the watch does not.
+    await watch.down()
+    await expect(enter).toBeDisabled()
+    await expect(type).toBeDisabled()
+    await expect(page.locator('.bar-top .strip')).toHaveText('The computer does not answer. Trying again…')
+    await expect(type).toHaveValue('typed before the watch went down')
+    await watch.up()
+    await expect(enter).toBeEnabled({ timeout: 20_000 })
+    await expect(type).toHaveValue('typed before the watch went down')
+    expect(await watched.state()).toBe('idle')
+  } finally {
+    watched.stop()
+  }
+})
+
+test('says when a request can no longer be answered from here, and opens the screen where it still asks', async ({
+  page,
+}) => {
+  await paired(page)
+  await page.route(
+    (url) => url.pathname === '/v2/request',
+    (route) =>
+      route.fulfill({
+        status: 409,
+        json: {
+          schema: 'tmag/v2',
+          error: { code: 'refused:unsupported', message: 'refused (unsupported): no answer hook waits on request' },
+        },
+      }),
+  )
+  await open(page, api)
+  await prompt(page, 'block')
+  const card = page.locator('.card')
+  await expect(card).toContainText('tmag can no longer answer this from here.')
+  await expect(card.getByRole('button', { name: 'Allow' })).toHaveCount(0)
+  await card.getByRole('button', { name: 'Open its screen' }).click()
+  await expect(page.getByRole('button', { name: 'Screen', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('pre.terminal')).toBeVisible()
+  // The agent's own dialog still waits; answer it so that the session goes on.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await page.goto(`/#/s/${api.session}`)
+  await page.reload()
+  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
+// silence is what the page says of a computer that does not answer, in
+// any words it has for it.
+const silence = /does not answer|has not answered/
+
+test('says once, in the bar, that a computer stopped answering, and shows its sessions as they were', async ({
+  page,
+}) => {
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'block')
+  await expect(page.locator('.card')).toBeVisible()
+  await back(page)
+  await expect(row(page, api)).toBeVisible()
+  stopServe()
+  try {
+    // The bar says it, under its title row and over the views, in a quiet
+    // line at a caption's size, as the line under a title is.
+    const strip = page.locator('.bar-top .strip')
+    await expect(strip).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
+    const look = await strip.evaluate((e) => {
+      const s = getComputedStyle(e)
+      const text = e.querySelector('.notice-text')?.getBoundingClientRect().height ?? 0
+      return { font: s.fontSize, line: Number.parseFloat(s.lineHeight), text, color: s.color }
+    })
+    expect(look.font).toBe('13px')
+    expect(look.text).toBeLessThanOrEqual(look.line + 1)
+    const title = await page.locator('.bar-top .head-row').boundingBox()
+    const box = await strip.boundingBox()
+    const views = await page.locator('.bar-top nav').boundingBox()
+    expect(box?.y ?? 0).toBeGreaterThanOrEqual((title?.y ?? 0) + (title?.height ?? 0))
+    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(views?.y ?? 0)
+    // The rows say as of when, dimmed, and nothing else says it.
+    await expect(row(page, api)).toHaveClass(/stale/)
+    await expect(row(page, api).locator('.when')).toHaveText(/^as of \d\d:\d\d$/)
+    await expect(page.getByText(silence)).toHaveCount(1)
+    await expect(page.locator('main .notice')).toHaveCount(0)
+    // In its session, the line under its title says as of when, and its
+    // card, its turns read before and its message box say nothing of it.
+    await tap(page, api)
+    await expect(page.locator('header .meta')).toHaveText(/^asks permission · as of \d\d:\d\d · Claude Code$/)
+    await expect(page.locator('.turn').first()).toBeVisible()
+    await expect(page.locator('.card').getByRole('button', { name: 'Allow' })).toBeDisabled()
+    await expect(strip).toHaveText('The computer does not answer. Trying again…')
+    expect(await page.locator('header .meta').evaluate((e) => getComputedStyle(e).color)).toBe(look.color)
+    await expect(page.getByText(silence)).toHaveCount(1)
+  } finally {
+    startServe()
+  }
+  await expect(page.locator('.strip')).toHaveCount(0, { timeout: 20_000 })
+  await expect(page.locator('header .meta')).toHaveText(/^asks permission · (now|\d+m) · Claude Code$/)
+  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  await back(page)
+  await expect(row(page, api)).not.toHaveClass(/stale/)
+})
+
+test('says plainly that a computer has not answered once it has not for 30 s, on whichever screen shows it', async ({
+  page,
+}) => {
+  await page.clock.install()
+  await paired(page)
+  await page.goto('/')
+  await expect(row(page, api)).toBeVisible()
+  stopServe()
+  try {
+    const strip = page.locator('.bar-top .strip')
+    await expect(strip).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
+    await page.clock.fastForward(31_000)
+    const plain = /^localhost has not answered since \d\d:\d\d\. Trying again…$/
+    await expect(strip).toHaveText(plain)
+    await expect(strip).toHaveClass(/danger/)
+    // The session's bar says it as plainly as the inbox's did.
+    await tap(page, api)
+    await expect(page.locator('header .name')).toHaveText('api')
+    await expect(strip).toHaveText(plain, { timeout: 2_000 })
+  } finally {
+    startServe()
+  }
+  await expect(page.locator('.strip')).toHaveCount(0, { timeout: 20_000 })
+})
+
+test('says the turns of a session show once its computer answers, which it has not since the page opened', async ({
+  page,
+}) => {
+  await paired(page)
+  const refused = (url: URL) => url.pathname.startsWith('/v2/')
+  await page.route(refused, (route) => route.abort('failed'))
+  await open(page, api)
+  await expect(page.locator('.bar-top .strip')).toHaveText('The computer does not answer. Trying again…', {
+    timeout: 20_000,
+  })
+  // Nothing is read while the session is not known: the timeline says when
+  // its turns show, quietly, and nothing runs.
+  const waits = page.locator('.timeline .state', { hasText: 'Its turns show' })
+  await expect(waits).toHaveText('Its turns show once localhost answers.')
+  await expect(waits).not.toHaveClass(/state-loading/)
+  await expect(page.locator('main .dots')).toHaveCount(0)
+  await expect(page.getByText('Reading its turns…')).toHaveCount(0)
+  await page.unroute(refused)
+  // Once it answers and shows the session, its turns are read.
+  await expect(page.locator('header .name')).toHaveText('api', { timeout: 20_000 })
+  await expect(page.locator('.turn').first().or(page.getByText('No turns yet.'))).toBeVisible()
+  await expect(waits).toHaveCount(0)
+  await expect(page.locator('.strip')).toHaveCount(0)
+})
+
+test("says on the computers' screen in the computer's own row that it does not answer, and in no strip", async ({
+  page,
+}) => {
+  await paired(page)
+  await page.goto('/')
+  await expect(row(page, api)).toBeVisible()
+  stopServe()
+  try {
+    const strip = page.locator('.bar-top .strip')
+    await expect(strip).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
+    const it = (await computers(page)).first()
+    await expect(it.locator('.computer-state')).toHaveText('The computer does not answer. Trying again…')
+    await expect(strip).toHaveCount(0)
+    await expect(page.getByText(silence)).toHaveCount(1)
+    // Beside the sessions, the list's bar still speaks for the list.
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await expect(page.locator('.pane.list .bar-top .strip')).toHaveText('The computer does not answer. Trying again…')
+    await expect(page.locator('.pane.detail .strip')).toHaveCount(0)
+  } finally {
+    startServe()
+  }
+  await expect(page.locator('.strip')).toHaveCount(0, { timeout: 20_000 })
+})
+
+test('copies a reply, and a block of code in it, as the agent wrote them', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'android', 'the clipboard is read back in Chromium')
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await paired(page)
+  addTurn(api, {
+    id: 'p-copy',
+    prompt: 'Show the command.',
+    reply: 'Run this:\n\n```sh\ngo test ./internal/...\n```\n\nThen push.',
+  })
+  await open(page, api)
+  const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
+  await page.getByRole('button', { name: 'Copy the reply' }).last().click()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
+  await expect.poll(clipboard).toBe('Run this:\n\n```sh\ngo test ./internal/...\n```\n\nThen push.')
+  await page.locator('.reply').last().locator('figure.code-block [data-copy]').click()
+  await expect.poll(clipboard).toBe('go test ./internal/...\n')
+})
+
+test('copies a cut reply whole while its turn is the last, and else what shows, which it says is cut', async ({
+  page,
+}) => {
+  await copies(page)
+  await paired(page)
+  await open(page, api)
+  const copy = () => page.getByRole('button', { name: 'Copy the reply' }).last().click()
+  const last = async () => (await copied(page)).at(-1)
+  const turns = (url: URL) => url.pathname === '/v2/read' && url.searchParams.get('turns') === '20'
+  // A tmag that says it cut a reply is taken at its word.
+  await page.route(turns, async (route) => {
+    const res = await route.fetch()
+    const doc = await res.json()
+    for (const t of doc.turns)
+      if (t.reply === 'answered: say it whole') Object.assign(t, { reply: 'answered: say…', cut: true })
+    await route.fulfill({ response: res, json: doc })
+  })
+  await prompt(page, 'say it whole')
+  await expect(page.locator('.reply').last()).toHaveText('answered: say…')
+  await idle(api)
+  await copy()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
+  await expect.poll(last).toBe('answered: say it whole')
+  await page.unroute(turns)
+  // A reply in three-byte characters, which tmag cuts a byte short of 16 KiB.
+  const han = `zh${'中'.repeat(6000)}`
+  await prompt(page, han)
+  await expect(page.locator('.reply').last()).toContainText('answered: zh中中中', { timeout: 15_000 })
+  await idle(api)
+  await copy()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
+  await expect.poll(last).toBe(`answered: ${han}`)
+  // The turn shown is no longer the last once another ended: what shows of
+  // it is copied, and said to be cut.
+  await prompt(page, `ORIGINAL ${'x'.repeat(17_000)}`)
+  await expect(page.locator('.reply').last()).toContainText('answered: ORIGINAL', { timeout: 15_000 })
+  await page.route(turns, () => {})
+  tmux('send-keys', '-t', paneOf(api).id, 'NEWER', 'Enter')
+  await expect.poll(() => said(api).at(-1)).toBe('NEWER')
+  await idle(api)
+  await copy()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied its first 16 KiB: tmag cut the rest.')
+  await expect.poll(last).toBe(`answered: ORIGINAL ${'x'.repeat(16_381 - 19)}…`)
 })

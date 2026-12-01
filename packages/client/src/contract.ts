@@ -48,6 +48,8 @@ export interface Session {
   agent: string
   state: State
   kind?: string
+  /** Why its last turn failed, with kind error. */
+  reason?: string
   turn?: string
   since?: string
   cwd?: string
@@ -81,6 +83,7 @@ export interface Event {
   event: string
   state?: State
   kind?: string
+  reason?: string
   turn?: string
   since?: string
   cwd?: string
@@ -106,11 +109,19 @@ export interface Turn {
   id: string
   prompts: Prompt[]
   reply: string
+  /** Set when tmag cut the reply at its bound, where tmag says. */
+  cut?: boolean
 }
 
 /** `read --turns N --json`. */
 export interface TurnsDoc {
   turns: Turn[]
+}
+
+/** `read --last --json`: the reply of the session's last turn, whole, and that turn. */
+export interface ReplyDoc {
+  turn: string
+  text: string
 }
 
 /**
@@ -121,8 +132,13 @@ export interface ScreenDoc {
   text: string
   /** The same lines with their SGR escapes. */
   ansi?: string
+  /** The pane's size in columns and rows, where tmag says. */
+  width?: number
+  height?: number
   /** What `keys --screen` takes: this screen, as it was read. */
   screen?: string
+  /** What the agent says it works on, its pane's title, where tmag says it. */
+  title?: string
 }
 
 /** `request --json`: what a request asks, with the tool's input. */
@@ -139,6 +155,8 @@ export interface InfoDoc {
   instance?: string
   /** The resources and verbs it serves: what the page may offer there. */
   operations?: string[]
+  /** Whether it sends alerts (`@tmag-notify` set, alerts on), where it says. */
+  notify?: boolean
 }
 
 /** The credential `POST /v2/pair` issues; the page keeps it. */
@@ -152,11 +170,40 @@ export interface PairDoc {
   credential: Credential & { created?: string; expires?: string }
 }
 
-/** A file the work tree of a session's directory changed against HEAD. */
+/** A credential as `GET /v2/credentials` lists it: never its token. */
+export interface Device {
+  id: string
+  label: string
+  created: string
+  expires?: string
+  /** The credential whose invitation paired it. */
+  paired_by?: string
+}
+
+/** `GET /v2/credentials`: the credentials of the instance. */
+export interface DevicesDoc {
+  instance: string
+  credentials: Device[]
+}
+
+/** `POST /v2/credentials/pair`: an invitation made on behalf of the request's credential. */
+export interface InvitationDoc {
+  pairing: { code: string; expires: string }
+}
+
+/** `POST /v2/credentials/revoke`: the credential revoked, and those revoked with it. */
+export interface RevokedDoc {
+  revoked: string
+  paired: string[]
+}
+
+/** A file the work tree of a session's directory changed against HEAD, or since a base. */
 export interface Changed {
   path: string
-  /** git's two status letters, staged then unstaged; "??" untracked. */
+  /** git's two status letters against HEAD, staged then unstaged; "??" untracked; "  " none. */
   status: string
+  /** With a base: A, M, D or T against it, "" for nothing left. */
+  since?: string
   added?: number
   removed?: number
   binary?: boolean
@@ -164,15 +211,34 @@ export interface Changed {
   filtered?: boolean
 }
 
-/** `changes --json`: what a session's directory changed. */
-export interface ChangesDoc {
-  changes: { dir: string; top: string; files: Changed[]; truncated?: boolean }
+/** A commit HEAD made since a base. */
+export interface Commit {
+  id: string
+  subject: string
+  at: string
 }
 
-/** `changes --file PATH --json`: one file's patch. */
+/** The base changes are compared with: the commit where HEAD's history meets the ref's. */
+export interface Base {
+  ref: string
+  commit: string
+  /** The commits HEAD made since, newest first. */
+  commits: Commit[]
+  /** How many more it made, earlier. */
+  earlier_commits?: number
+}
+
+/** `changes --json`, with `--base` its base: what a session's directory changed. */
+export interface ChangesDoc {
+  changes: { dir: string; top: string; base?: Base; files: Changed[]; truncated?: boolean }
+}
+
+/** `changes --file PATH --json`: one file's patch, since the base when one is given. */
 export interface PatchDoc {
   file: string
   patch: string
+  /** With a base: the ref, and the commit the patch compared with, as a list names it. */
+  base?: { ref: string; commit: string }
 }
 
 /**
@@ -196,11 +262,21 @@ export interface Place {
 export interface Template {
   name: string
   agent: string
+  /** Set when the computer has no command the template runs. */
+  missing?: boolean
+  /** Whether a start of it with resume opens its agent's picker of conversations, where tmag says. */
+  resume?: boolean
 }
 
-/** `dirs --json`: where an agent may start. */
+/** An agent the computer can start: its command is there, and whether it resumes. */
+export interface Startable {
+  name: string
+  resume: boolean
+}
+
+/** `dirs --json`: where an agent may start, and which agents can. */
 export interface PlacesDoc {
-  places: { home?: string; recent: Place[]; templates: Template[] }
+  places: { home?: string; recent: Place[]; templates: Template[]; agents?: Startable[] }
 }
 
 /** `dirs --json DIR`: a directory's subdirectories and its repository. */
@@ -225,6 +301,13 @@ export interface StartDoc {
   pane: PaneRef
   session: Pick<Session, 'id' | 'agent'>
   dir: string
+}
+
+/** `start --resume --json`: the pane where the agent's own picker of conversations shows. */
+export interface ResumeDoc {
+  pane: PaneRef
+  dir: string
+  resume: true
 }
 
 /** The agents `start` runs by name. */
@@ -276,6 +359,7 @@ export type Action =
       dir: string
       worktree?: string
       text?: string
+      resume?: boolean
     }
   | { verb: 'keys'; target: string; screen: string; keys: Key[]; text?: string }
 

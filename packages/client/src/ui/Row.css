@@ -1,0 +1,177 @@
+@layer screens {
+  /* A session in a list: rows on the plane with a rule between, and an
+     edge in the page's margin in the colour of what it needs. */
+  .rows {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .row {
+    position: relative;
+    isolation: isolate;
+  }
+  /* Beside the session it opened, a list marks it with a wash of the
+     accent, from edge to edge; its state keeps its edge. */
+  .row.current::after {
+    content: "";
+    position: absolute;
+    inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
+    z-index: -1;
+    background: var(--wash);
+    pointer-events: none;
+  }
+  .row + .row {
+    border-top: 1px solid var(--rule);
+  }
+  .row::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: calc(-1 * var(--margin));
+    width: 4px;
+  }
+  .row.blocked::before {
+    background: var(--needs-mark);
+  }
+  .row.working::before {
+    background: var(--works-mark);
+  }
+  .row.done::before {
+    background: var(--accent-mark);
+  }
+  /* A row leans as it is pressed, as Windows Phone's did, and what it says
+     can be selected, its link opened apart with a long press. */
+  .row-press {
+    position: relative;
+    display: block;
+    --pressure-tilt-mode: absolute;
+    --pressure-tilt-depth: 2px;
+    --pressure-perspective: 400px;
+    --pressure-zoom: 1px;
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .row-press .lamp {
+    --reveal-border-fill-radius: 0.6;
+  }
+  .row-link {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: var(--s3) 0;
+    color: inherit;
+  }
+  .line1 {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s2);
+    min-width: 0;
+  }
+  .line1 .name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--type-row);
+  }
+  .row.waits .line1 .name {
+    font-weight: 600;
+  }
+  .line1 .place {
+    flex: 0 1 auto;
+  }
+  .line1 .when {
+    flex: none;
+    margin-left: auto;
+    padding-left: var(--s2);
+    color: var(--text-2);
+    font: var(--type-caption);
+    font-variant-numeric: tabular-nums;
+  }
+  .row .meta {
+    overflow: hidden;
+    color: var(--text-2);
+    font: var(--type-caption);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .said {
+    display: -webkit-box;
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--text-1);
+    font: var(--type-secondary);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    overflow-wrap: anywhere;
+  }
+  .said.full {
+    -webkit-line-clamp: 2;
+  }
+  .said.asked {
+    color: var(--text-2);
+  }
+  .asks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s1);
+    margin-top: var(--s1);
+  }
+  /* What it asks reads as a line of text, under the name and the state
+     word that already stand out: the command under it is the substance. */
+  .asks .ask {
+    color: var(--text-1);
+    font: var(--type-secondary);
+  }
+  .asks code {
+    display: block;
+    padding: var(--s1) var(--s2);
+    border-left: 3px solid var(--code-bar);
+    background: var(--code);
+    color: var(--text-1);
+    font: var(--type-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .quick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--s2);
+    padding-bottom: var(--s3);
+  }
+  .quick .error {
+    flex-basis: 100%;
+    color: var(--danger-ink);
+    font: var(--type-caption);
+  }
+  /* A question's few options are its answers, each a word to press, none
+     the one to do last: they read from the keyline, right under the
+     question. */
+  .quick.picks {
+    justify-content: flex-start;
+    margin-top: calc(var(--s1) - var(--s3));
+  }
+  .quick .options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s1);
+  }
+  /* A computer that stopped answering: its sessions as they were. */
+  .row.stale .row-link {
+    opacity: 0.56;
+  }
+  .row.stale::before {
+    opacity: 0.4;
+  }
+  /* Bones of rows still to come. */
+  .row.skeleton {
+    padding: var(--s3) 0;
+  }
+  .row.skeleton .bone:first-child {
+    height: 16px;
+  }
+}

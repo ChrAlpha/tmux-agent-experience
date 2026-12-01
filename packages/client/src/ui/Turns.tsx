@@ -1,17 +1,38 @@
+import { useSecond } from './kit/clock'
+import './Turns.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import type { Computer } from '../computer'
-import type { Prompt, Session as S } from '../contract'
-import { status, unwritten } from '../view'
+import { type Computer, lastTurns } from '../computer'
+import type { Prompt, Session as S, Turn } from '../contract'
+import { explain } from '../explain'
+import { hash } from '../route'
+import { title } from '../store'
+import { cut, paneOf, status, unwritten } from '../view'
 import { Surface } from './axiom'
-import { cls, explain } from './explain'
-import { Copy } from './icons'
+import { Copy, Down } from './icons'
+import { cls } from './kit/cls'
+import type { Say } from './kit/Snackbar'
+import { Dots, State } from './kit/State'
 import { Markdown } from './Markdown'
 import { useFollow } from './Scroller'
-import type { Say } from './toast'
+import { Glance } from './Terminal'
 
-// Turns are a session's last turns: what it was given and what it
-// answered, then what the page sent it that they do not show yet.
-export function Turns({ c, id, s, say }: { c: Computer; id: string; s: S | undefined; say: Say }) {
+// Turns are a session's last turns, which say so at their top where there
+// may be older ones: what it was given and what it answered, then what the
+// page sent it that they do not show yet, and what it does in the turn it
+// runs.
+export function Turns({
+  c,
+  id,
+  s,
+  say,
+  watch,
+}: {
+  c: Computer
+  id: string
+  s: S | undefined
+  say: Say
+  watch: () => void
+}) {
   const read = c.turnsOf(id).value
   const sent = c.sentTo(id).value
   const follow = useFollow()
@@ -39,90 +60,165 @@ export function Turns({ c, id, s, say }: { c: Computer; id: string; s: S | undef
     }, 1000)
     return () => clearTimeout(again)
   }, [c, id, s, turns, sent])
-  const shown = sent.map((p) => <PromptText key={`sent-${p.id}`} p={{ text: p.text }} sent />)
+  const shown = sent.map((p) => <PromptText key={`sent-${p.id}`} p={{ text: p.text }} sent={s?.state ?? 'idle'} />)
   if (!turns) {
+    // A session of a computer that has not answered since the page opened,
+    // as one an alert or a reload links to, is not known yet: its turns are
+    // read once the computer answers and shows it.
+    const unknown = !s && !c.loaded.value && !c.live.value && !!c.problem.value
     return (
       <div class="timeline">
-        <p class={cls('empty', read.error && 'error')}>{read.error ? explain(read.error) : 'Reading its turns…'}</p>
+        {read.error ? (
+          <State kind="error">
+            <p class="empty error">{explain(read.error)}</p>
+          </State>
+        ) : unknown ? (
+          <State>
+            <p class="empty">Its turns show once {title(c)} answers.</p>
+          </State>
+        ) : (
+          <State kind="loading">
+            <p class="empty">Reading its turns…</p>
+          </State>
+        )}
         {shown}
       </div>
     )
   }
-  // The turn that runs is the last one read, unless tmag names another,
-  // which the transcript does not show yet.
-  const working = s && s.state !== 'idle' ? s : undefined
+  // The turn that works is the last one read, unless tmag names another,
+  // which the transcript does not show yet. One that asks has its card
+  // right below the turns.
+  const running = s && s.state === 'working' ? s : undefined
   const last = turns[turns.length - 1]
-  const runsLast = working && last && (!working.turn || working.turn === last.id)
+  const runsLast = running && last && (!running.turn || running.turn === last.id)
+  // Why they were not read again, where the page's strip does not say it,
+  // as it does of a computer that does not answer.
+  const unread = c.live.value && read.error
   return (
     <div class="timeline">
+      {turns.length >= lastTurns && <p class="older">Its last {lastTurns} turns</p>}
       {turns.map((turn, i) => {
-        const running = runsLast && turn === last
+        const runs = runsLast && turn === last
         return (
           <article class="turn" key={turn.id || i}>
             {turn.prompts.map((p, j) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: a turn's prompts only grow at its end
               <PromptText key={j} p={p} />
             ))}
-            {turn.reply ? <Reply text={turn.reply} say={say} /> : !running && <p class="muted no-reply">No reply</p>}
-            {running && <Running s={working} />}
+            {turn.reply ? (
+              <Reply c={c} id={id} turn={turn} last={turn === last} say={say} />
+            ) : (
+              !runs &&
+              !(s?.state === 'blocked' && turn === last) && (
+                <p class="muted no-reply">{c.stopped(id, turn.id) ? 'Stopped' : 'No reply'}</p>
+              )
+            )}
+            {runs && <Running c={c} id={id} s={running} watch={watch} />}
           </article>
         )
       })}
-      {!turns.length && !working && !sent.length && <p class="empty">No turns yet.</p>}
-      {working && !runsLast && <Running s={working} />}
+      {!turns.length && !running && !sent.length && (
+        <State>
+          <p class="empty">No turns yet.</p>
+        </State>
+      )}
+      {running && !runsLast && <Running c={c} id={id} s={running} watch={watch} />}
       {shown}
-      {read.error && <p class="muted error">{explain(read.error)}</p>}
+      {unread && <p class="muted error">{explain(unread)}</p>}
     </div>
   )
 }
 
-// Running is what a session does in the turn it runs: its progress, as
-// Windows Phone's dots, while it works.
-const Running = ({ s }: { s: S }) => (
-  <p class={`running ${s.state}`}>
-    {s.state === 'working' && (
-      <span class="dots" aria-hidden="true">
-        <i />
-        <i />
-        <i />
-        <i />
-        <i />
-      </span>
-    )}
-    {status(s)}…
-  </p>
-)
+// elapsed is how long a state has lasted, to the second while short.
+function elapsed(since: string | undefined, at: number): string {
+  const s = Math.max(0, Math.floor((at - Date.parse(since ?? '')) / 1000))
+  if (!Number.isFinite(s)) return ''
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+}
 
-// Reply is what an agent answered, as Markdown, with a way to copy it as it
-// wrote it, where the browser lets the page write to the clipboard.
-function Reply({ text, say }: { text: string; say: Say }) {
-  const copies = typeof navigator.clipboard?.writeText === 'function'
+// Running is what a session does in the turn it works on: what it says it
+// works on, as its pane's title, read with its screen, says, and for how
+// long, with the last rows its pane shows, which open its screen.
+function Running({ c, id, s, watch }: { c: Computer; id: string; s: S; watch: () => void }) {
+  const at = useSecond(true)
+  const screen = paneOf(c.view.value, s) ? c.screenOf(id).value.value : undefined
+  const said = screen?.title
   return (
-    <div class="reply">
-      <Markdown src={text} />
-      {copies && (
-        <button
-          class="icon-button copy"
-          type="button"
-          aria-label="Copy the reply"
-          onClick={() =>
-            navigator.clipboard.writeText(text).then(
-              () => say('Copied'),
-              () => say('The browser did not let the page copy it.', true),
-            )
-          }
+    <div class="running">
+      <Dots />
+      <p class="running-line">
+        <span class="word working">{said || status(s)}</span>
+        <span class="running-time"> · {elapsed(s.since, at)}</span>
+      </p>
+      {screen && (
+        <a
+          class="tail"
+          href={hash({ name: 'session', at: c.name, id, view: 'screen' })}
+          aria-label="Its screen"
+          onClick={(e) => {
+            e.preventDefault()
+            watch()
+          }}
         >
-          <Copy />
-        </button>
+          <Glance text={screen.text} ansi={screen.ansi} rows={6} />
+        </a>
       )}
     </div>
   )
 }
 
+// Reply is what an agent answered, as Markdown, with a way to copy it as it
+// wrote it, where the browser lets the page write to the clipboard: whole,
+// though a read of the turns cut it at 16 KiB, while it is the reply of the
+// last turn the session ended; else what shows, which says it is cut.
+function Reply({ c, id, turn, last, say }: { c: Computer; id: string; turn: Turn; last: boolean; say: Say }) {
+  const text = turn.reply
+  const copies = typeof navigator.clipboard?.writeText === 'function'
+  const whole = !cut(turn)
+  // A cut reply is read whole where it can be, the last turn's, while the
+  // last the session ended is still that turn; the clipboard is written
+  // within the press, as Safari requires, with what the read gives once it
+  // does.
+  const copy = () => {
+    const read =
+      !whole && last ? c.reply(id, turn.id).catch(() => undefined) : Promise.resolve(whole ? text : undefined)
+    const copied = read.then((t) => t ?? text)
+    const written =
+      !whole && last && typeof ClipboardItem === 'function' && typeof navigator.clipboard.write === 'function'
+        ? navigator.clipboard.write([
+            new ClipboardItem({ 'text/plain': copied.then((t) => new Blob([t], { type: 'text/plain' })) }),
+          ])
+        : copied.then((t) => navigator.clipboard.writeText(t))
+    written.then(
+      () => read.then((t) => say(t === undefined ? 'Copied its first 16 KiB: tmag cut the rest.' : 'Copied')),
+      () => say('The browser did not let the page copy it.', true),
+    )
+  }
+  // Copy follows the last reply, and a long one, where it is worth a line.
+  const long = text.length > 280 || text.split('\n').length > 3
+  return (
+    <>
+      <div class="reply">
+        <Markdown src={text} say={say} />
+      </div>
+      {copies && (last || long) && (
+        <div class="reply-foot">
+          <button class="btn compact neutral copy" type="button" aria-label="Copy the reply" onClick={copy}>
+            <Copy />
+            Copy
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
 // PromptText is a prompt of a turn, or one the page sent that no turn shows
 // yet, as a message with a tail: the person's from the right, another's,
-// an agent's or a task's, from the left.
-function PromptText({ p, sent = false }: { p: Prompt; sent?: boolean }) {
+// an agent's or a task's, from the left, named.
+function PromptText({ p, sent }: { p: Prompt; sent?: S['state'] }) {
   const [open, setOpen] = useState(false)
   const long = p.text.length > 600 || p.text.split('\n').length > 12
   const who = sent ? 'sent' : p.from === 'peer' ? 'from an agent' : p.from === 'task' ? 'background task' : p.from
@@ -132,9 +228,15 @@ function PromptText({ p, sent = false }: { p: Prompt; sent?: boolean }) {
         {who && <span class="who">{who}</span>}
         {p.text || '(no text)'}
       </div>
+      {sent && (
+        <span class="sent-note">
+          {sent === 'idle' ? 'It starts a turn with this' : 'It reads this at its next step'}
+        </span>
+      )}
       {long && (
-        <button class="more" type="button" onClick={() => setOpen(!open)}>
+        <button class="more" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? 'Show less' : 'Show all'}
+          <Down />
         </button>
       )}
     </Surface>

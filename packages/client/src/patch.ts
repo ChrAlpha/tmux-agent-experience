@@ -2,10 +2,12 @@
 // person can comment: each with the kind of line it is and its numbers in
 // the file before (old) and after (new).
 
+import type { PatchDoc } from './contract'
+
 export interface Line {
-  kind: 'meta' | 'hunk' | 'context' | 'added' | 'removed' | 'note'
+  kind: 'header' | 'meta' | 'hunk' | 'context' | 'added' | 'removed' | 'note'
   text: string
-  /** Its line in the file as HEAD has it. */
+  /** Its line in the file as the base has it: HEAD, where there is none. */
   old?: number
   /** Its line in the file as the work tree has it. */
   new?: number
@@ -13,14 +15,30 @@ export interface Line {
 
 const hunk = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/
 
-// lines reads a unified diff. What precedes its first hunk is meta: the
-// headers git writes; a line no hunk explains stays meta too.
+// The lines git heads a file's patch with that say again what the file's
+// row says: its paths, its blobs, that it is new as a plain file, deleted
+// or renamed, or that it is binary. A new file of another mode, executable
+// or a link, says more, and stays.
+const header =
+  /^(diff --git |index |--- |\+\+\+ |new file mode 100644$|deleted file mode |similarity index |rename from |rename to |Binary files .* differ$)/
+
+// trusted is a patch's text where it compared with the commit a list did, as
+// tmag names it, or the list compared with none: no other is shown, or
+// numbers what the person said.
+export const trusted = (doc: PatchDoc | undefined, commit: string | undefined) =>
+  doc && (!commit || doc.base?.commit === commit) ? doc.patch : undefined
+
+// lines reads a unified diff, of no lines where it is empty. What precedes
+// its first hunk is git's header of the file, and meta where it says more,
+// as a change of mode does; a line no hunk explains is meta too.
 export function lines(patch: string): Line[] {
   const out: Line[] = []
+  const all = patch.replace(/\n$/, '')
+  if (!all) return out
   let old = 0
   let now = 0
   let inHunk = false
-  for (const text of patch.replace(/\n$/, '').split('\n')) {
+  for (const text of all.split('\n')) {
     const h = hunk.exec(text)
     if (h) {
       old = Number(h[1])
@@ -29,7 +47,7 @@ export function lines(patch: string): Line[] {
       out.push({ kind: 'hunk', text })
     } else if (!inHunk || text.startsWith('diff --git ')) {
       inHunk = false
-      out.push({ kind: 'meta', text })
+      out.push({ kind: header.test(text) ? 'header' : 'meta', text })
     } else if (text.startsWith('+')) out.push({ kind: 'added', text: text.slice(1), new: now++ })
     else if (text.startsWith('-')) out.push({ kind: 'removed', text: text.slice(1), old: old++ })
     else if (text.startsWith(' ')) out.push({ kind: 'context', text: text.slice(1), old: old++, new: now++ })
@@ -61,6 +79,8 @@ export interface Anchor {
 export interface Comment extends Anchor {
   file: string
   text: string
+  /** The base of the patch it was said on, which a removed line's number counts from; none for HEAD's work tree. */
+  since?: string
 }
 
 /** Whether a line can be commented: a line of a hunk. */
@@ -150,19 +170,28 @@ export const isComment = (x: unknown): x is Comment => {
     Number.isInteger(c.hash) &&
     digests(c.before) &&
     digests(c.after) &&
-    typeof c.text === 'string'
+    typeof c.text === 'string' &&
+    (c.since === undefined || typeof c.since === 'string')
   )
 }
 
 // prompt writes comments as a prompt an agent reads: each the file and line
-// it is about, numbered as its file's patch has the line now where it can be
-// found there, then what was said, then the line quoted.
-export function prompt(comments: readonly Comment[], rowsOf: (file: string) => readonly Line[]): string {
+// it is about, numbered as its file's patch, since the base given, has the
+// line now where it can be found there, else as it was said; a removed line
+// names the base its number counts from. Then what was said, then the line
+// quoted.
+export function prompt(
+  comments: readonly Comment[],
+  rowsOf: (file: string) => readonly Line[],
+  since: string | undefined,
+): string {
   return comments
     .map((c) => {
       const rows = rowsOf(c.file)
       const now = anchor(rows, where(rows, c))
-      return `${c.file}:${now?.line ?? c.line}${c.removed ? ' (removed)' : ''}: ${c.text.trim()}\n> ${c.code}`
+      const from = now ? since : c.since
+      const removed = c.removed ? (from ? ` (removed since ${from})` : ' (removed)') : ''
+      return `${c.file}:${now?.line ?? c.line}${removed}: ${c.text.trim()}\n> ${c.code}`
     })
     .join('\n')
 }
