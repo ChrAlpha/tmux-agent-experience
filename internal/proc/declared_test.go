@@ -12,7 +12,9 @@ import (
 )
 
 func TestDeclarable(t *testing.T) {
-	for _, name := range []string{"gemini", "opencode", "cursor-agent", "kiro-cli", "qwen", "droid", "amp2", "a.b_c-d"} {
+	// A program named after an interpreter is no interpreter; one whose
+	// script tmag does not read is the program its process runs.
+	for _, name := range []string{"gemini", "opencode", "cursor-agent", "kiro-cli", "qwen", "droid", "amp2", "a.b_c-d", "python-agent", "pythonista", "nodemon", "ruby"} {
 		if !Declarable(name) || !IsKind(name) {
 			t.Errorf("%s may not name a declared agent", name)
 		}
@@ -21,7 +23,7 @@ func TestDeclarable(t *testing.T) {
 		// Agents tmag knows, and programs it takes for theirs.
 		"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp",
 		// Shells, interpreters, tmux and tmag.
-		"sh", "ash", "bash", "zsh", "fish", "busybox", "sudo", "script", "node", "bun", "deno", "python3", "python3.12", "tmux", "tmag",
+		"sh", "ash", "bash", "zsh", "fish", "busybox", "sudo", "script", "node", "bun", "deno", "python", "python3", "python3.12", "python3.13t", "tmux", "tmag",
 		// Not a program name tmag keeps literally.
 		"", "Gemini", "-x", ".hidden", "a/b", "a b", "a:b", "thirty-three-characters-long-name",
 	} {

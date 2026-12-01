@@ -31,8 +31,8 @@ var notAgents = map[string]bool{
 }
 
 // Declarable reports whether name may name a declared agent: a program name
-// that is none of the agents tmag knows, nor a shell, an interpreter, tmux or
-// tmag.
+// that is none of the agents tmag knows, nor a shell, an interpreter whose
+// script tmag reads, tmux or tmag.
 func Declarable(name string) bool {
 	return declaredName.MatchString(name) && !notAgents[name] && !interpreter(name) &&
 		ProgramKind(Process{Comm: name, Argv: []string{name}}) == ""
@@ -47,16 +47,21 @@ func IsKind(kind string) bool { return IsAgent(kind) || Declarable(kind) }
 func interpreter(comm string) bool { return runtimeName(comm) != "" }
 
 // runtimeName is the interpreter an executable's name is, or "": node, bun,
-// deno, or a python, which macOS's framework build names Python.
+// deno, or a python, by its executable's names (python3, python3.13,
+// python3.13t), which macOS's framework build names Python.
 func runtimeName(name string) string {
 	switch {
 	case name == "node", name == "bun", name == "deno":
 		return name
-	case strings.HasPrefix(strings.ToLower(name), "python"):
+	case pythonName.MatchString(name):
 		return "python"
 	}
 	return ""
 }
+
+// pythonName matches a python's executable: a program merely named after
+// it, such as python-agent, is no interpreter.
+var pythonName = regexp.MustCompile(`^[Pp]ython([0-9]+(\.[0-9]+)*t?)?$`)
 
 // runtimeOf is the interpreter p runs, or "": by the executable its command
 // line names, which an interpreter keeps whatever it names its process (Node

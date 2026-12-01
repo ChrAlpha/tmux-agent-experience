@@ -32,7 +32,8 @@ tmag hook PROGRAM < payload.json
   PROGRAM is lowercase letters, digits, `.`, `_` and `-`, starting with a
   letter or digit, at most 32 characters, and none of `claude`, `codex`,
   `pi`, `omp` (or a program tmag takes for theirs), a shell or a program
-  that runs one (`sudo`, `env`, `script`, …), an interpreter, `tmux` or
+  that runs one (`sudo`, `env`, `script`, …), an interpreter whose script
+  tmag reads (`node`, `bun`, `deno`, `python` and its versions), `tmux` or
   `tmag`.
 - **The process that runs it** must be your agent's process or one of its
   descendants, with no other agent tmag knows in between. The nearest such

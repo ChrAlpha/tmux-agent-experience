@@ -41,20 +41,20 @@ in what tmag can prove of them and in which channels it has seen work.
 
 `PROGRAM` is a program name (lowercase letters, digits, `.`, `_` and `-`, at
 most 32) that is none of the agents tmag knows, nor one they run as, a shell
-or a program that runs one, an interpreter, tmux or tmag. A program's name
-is its process's, as its executable gives it or the program sets it (Linux
-keeps the first 15 bytes of it, and the command line the rest), or the
-script an interpreter runs as its first argument, as a script's `#!` line
-runs it (`node /usr/local/bin/gemini` runs `gemini`), with `python -m
-MODULE`, `bun run SCRIPT` and `deno run SCRIPT`. tmag tells an interpreter
-by the executable its command line names, which it keeps whatever it names
-its process: Node names its main thread `MainThread`, or `node-MainThread`
-from Node 26, and macOS's framework Python runs as `Python`. A hook reads
-every process above it in full, so its proof needs no process name. It guesses
-at no other argument: which of an interpreter's options take a value is the
-interpreter's to say and changes with it, so an interpreter given options
-before its script proves no program, and an agent started that way names
-its process (`process.title` in Node).
+or a program that runs one, an interpreter whose script tmag reads, tmux or
+tmag. A program's name is its process's, as its executable gives it or the
+program sets it (Linux keeps the first 15 bytes of it, and the command line
+the rest), or the script an interpreter runs as its first argument, as a
+script's `#!` line runs it (`node /usr/local/bin/gemini` runs `gemini`),
+with `python -m MODULE`, `bun run SCRIPT` and `deno run SCRIPT`. tmag tells
+an interpreter by the executable its command line names, which it keeps
+whatever it names its process: Node names its main thread `MainThread`, or
+`node-MainThread` from Node 26, and macOS's framework Python runs as
+`Python`. A hook reads every process above it in full, so its proof needs no
+process name. It guesses at no other argument: which of an interpreter's
+options take a value is the interpreter's to say and changes with it, so an
+interpreter given options before its script proves no program, and an agent
+started that way names its process (`process.title` in Node).
 
 The hook's host is the nearest agent above it, when that agent runs
 `PROGRAM`; an agent tmag knows met first proves nothing, since the hook then
