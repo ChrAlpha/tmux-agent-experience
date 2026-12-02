@@ -15,6 +15,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -48,6 +50,11 @@ type Config struct {
 	// TmuxOptions reads global options of the tmux server serve runs for,
 	// in one tmux command, as tmux.Server.Options does; nil reads none.
 	TmuxOptions func(ctx context.Context, names ...string) (map[string]string, error)
+
+	// Page is the absolute directory of a page's files, which serve gives
+	// to anyone the Host and Origin checks admit, at every path outside
+	// /v2/; "" serves none.
+	Page string
 }
 type Server struct {
 	cfg     Config
@@ -76,6 +83,11 @@ func New(cfg Config) (*Server, error) {
 		origins[i] = origin
 	}
 	cfg.Hosts, cfg.Origins = hosts, origins
+	if cfg.Page != "" {
+		if err := pageDir(cfg.Page); err != nil {
+			return nil, err
+		}
+	}
 	if cfg.Log == nil {
 		cfg.Log = log.New(io.Discard, "", 0)
 	}
@@ -353,6 +365,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if s.cfg.Page != "" && r.URL.Path != "/v2" && !strings.HasPrefix(r.URL.Path, "/v2/") {
+		s.page(w, r)
+		return
+	}
 	if r.URL.Path == "/v2/pair" && r.Method == http.MethodPost {
 		s.pair(w, r)
 		return
@@ -375,6 +391,65 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mux.ServeHTTP(w, r.WithContext(query.WithOwner(r.Context(), grant)))
 }
+
+// pageDir checks that dir is an absolute directory that holds a page.
+func pageDir(dir string) error {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("--page takes an absolute directory, not %s", dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("--page: %w", err)
+	}
+	defer root.Close()
+	if info, err := root.Stat("index.html"); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("--page: %s holds no index.html", dir)
+	}
+	return nil
+}
+
+// page gives a file of the page's directory, index.html at /, as it is when
+// asked: a page updated in place, or its directory replaced, is what the next
+// request gets. Nothing outside the directory is reachable, through a
+// symbolic link either; a directory is no file, and a dotfile, or a file in a
+// dot directory, is none of the page's, as static servers hold them.
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		fail(w, 405, "method", "the page is read with GET")
+		return
+	}
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if name == "" {
+		name = "index.html"
+	}
+	if strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
+		fail(w, 404, "not_found", "the page has no such file")
+		return
+	}
+	root, err := os.OpenRoot(s.cfg.Page)
+	if err != nil {
+		fail(w, 503, "page_unavailable", "the page's directory cannot be read")
+		return
+	}
+	defer root.Close()
+	f, err := root.Open(name)
+	if err != nil {
+		fail(w, 404, "not_found", "the page has no such file")
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		fail(w, 404, "not_found", "the page has no such file")
+		return
+	}
+	// A browser asks again whether a file changed, so an update shows on
+	// the next load.
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, name, info.ModTime(), f)
+}
+
 func unauthorized(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="tmag", error="invalid_token"`)
 	fail(w, 401, "unauthorized", "credential is missing, expired or revoked")
@@ -434,7 +509,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc := map[string]any{"schema": Schema, "state_schema": version.Schema, "version": s.cfg.Version, "instance": instance,
-		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys", "credentials"}}
+		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys", "jump", "credentials"}}
 	if tells, known := s.tells(r.Context()); known {
 		doc["notify"] = tells
 	}
@@ -585,16 +660,18 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "usage", "target is required")
 		return
 	}
-	last, lines, turns := q.Get("last"), q.Get("lines"), q.Get("turns")
+	last, lines, turns, turn := q.Get("last"), q.Get("lines"), q.Get("turns"), q.Get("turn")
 	switch {
-	case last == "1" && lines == "" && turns == "":
+	case last == "1" && lines == "" && turns == "" && turn == "":
 		args = append(args, "--last")
-	case last == "" && turns == "" && count(lines, 2000) > 0:
+	case last == "" && turns == "" && turn == "" && count(lines, 2000) > 0:
 		args = append(args, "--lines", strconv.Itoa(count(lines, 2000)))
-	case last == "" && lines == "" && count(turns, transcript.MaxTurns) > 0:
+	case last == "" && lines == "" && turn == "" && count(turns, transcript.MaxTurns) > 0:
 		args = append(args, "--turns", strconv.Itoa(count(turns, transcript.MaxTurns)))
+	case last == "" && lines == "" && turns == "" && turn != "":
+		args = append(args, "--turn="+turn)
 	default:
-		fail(w, 400, "usage", fmt.Sprintf("read needs last=1, lines=1..2000 or turns=1..%d", transcript.MaxTurns))
+		fail(w, 400, "usage", fmt.Sprintf("read needs last=1, lines=1..2000, turns=1..%d or a turn", transcript.MaxTurns))
 		return
 	}
 	s.relay(w, r, append(args, "--", q.Get("target")), nil)
@@ -685,7 +762,7 @@ func (s *Server) act(w http.ResponseWriter, r *http.Request) {
 	case "send":
 		args = append(args, "--", a.Target, "-")
 		input = strings.NewReader(a.Text)
-	case "interrupt":
+	case "interrupt", "jump":
 		args = append(args, "--", a.Target)
 	case "keys":
 		if a.Screen == "" {

@@ -1547,6 +1547,48 @@ func TestWatchResumes(t *testing.T) {
 	}
 }
 
+// inspect shows the tool calls a session runs and since when, which no event
+// reports: a call alone changes nothing a watcher rebuilds.
+func TestInspectShowsRunningCalls(t *testing.T) {
+	h := start(t)
+	hook := func(event, call, agent string) {
+		h.externalHook(map[string]any{"hook_event_name": event, "session_id": sidA, "cwd": h.dir, "prompt_id": "p1",
+			"tool_name": "Bash", "tool_use_id": call, "agent_id": agent})
+	}
+	calls := func() []session.Call {
+		t.Helper()
+		r := h.tmag("", "inspect", sidA[:8], "--json")
+		var doc struct {
+			Calls []session.Call `json:"calls"`
+		}
+		if r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil || doc.Calls == nil {
+			t.Fatalf("inspect --json: %d %s", r.code, r.out)
+		}
+		return doc.Calls
+	}
+	h.externalHook(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": sidA, "cwd": h.dir, "prompt_id": "p1"})
+	if got := calls(); len(got) != 0 {
+		t.Fatalf("calls before any = %+v", got)
+	}
+	hook("PreToolUse", "u1", "")
+	hook("PreToolUse", "u2", "a1")
+	got := calls()
+	if len(got) != 2 || got[0].Tool != "Bash" || got[0].Agent != "" || got[1].Agent != "a1" || got[0].Since.IsZero() {
+		t.Fatalf("calls = %+v", got)
+	}
+	if r := h.tmag("", "inspect", sidA[:8]); r.code != 0 || !strings.Contains(r.out, "running: Bash (since ") ||
+		!strings.Contains(r.out, ", subagent a1)") {
+		t.Fatalf("inspect: %d %s", r.code, r.out)
+	}
+	hook("PostToolUseFailure", "u1", "")
+	if got := calls(); len(got) != 1 || got[0].Agent != "a1" {
+		t.Fatalf("calls after one ended = %+v", got)
+	}
+	if names := h.eventNames(sidA); names != "UserPromptSubmit:working" {
+		t.Fatalf("events = %s, want the prompt's alone", names)
+	}
+}
+
 func TestWatchSendsASnapshotWhenItsHistoryIsGone(t *testing.T) {
 	// The log goes away under a running watch and starts again: the stream
 	// cannot vouch for what it missed, so it sends a new snapshot, and a

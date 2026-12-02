@@ -9,8 +9,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -58,6 +60,108 @@ func serving(h *harness) func(method, path, body string) (int, string) {
 		defer res.Body.Close()
 		b, _ := io.ReadAll(res.Body)
 		return res.StatusCode, string(b)
+	}
+}
+
+// prefix + M-r serves the page whose directory @tmag-serve names beside the
+// API, and the page shows the person a session's pane in their terminal.
+func TestServeGivesThePageAndJumps(t *testing.T) {
+	h := start(t)
+	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1"}, filepath.Join(bin, "claude"))
+	h.waitPane(pane, "idle", "process")
+	web := filepath.Join(h.dir, "web")
+	if err := os.MkdirAll(web, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(web, "index.html"), []byte("<!doctype html>the page"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.tmux("set-option", "-g", "@tmag-serve", "--addr 127.0.0.1:0 --page web")
+	if r := h.tmag("", "serve", "--open", "--server", h.name); r.code != 2 || !strings.Contains(r.out, "absolute directory") {
+		t.Fatalf("a relative page directory: %d %s", r.code, r.out)
+	}
+	h.tmux("set-option", "-g", "@tmag-serve", "--addr 127.0.0.1:0 --page "+web)
+	if r := h.tmag("", "serve", "--open", "--server", h.name); r.code != 0 {
+		t.Fatalf("serve --open: %d %s", r.code, r.out)
+	}
+	var base string
+	h.eventually("serve's address in tmux", func() bool {
+		base = h.tmux("show-option", "-gqv", "@tmag_api_addr")
+		return base != ""
+	})
+	h.eventually("where the page is", func() bool {
+		return strings.Contains(h.tmux("capture-pane", "-p", "-J", "-t", "tmag-api"), base+"/ serves the page in "+web)
+	})
+	get := func(path, token string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, base+path, nil)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	if code, body := get("/", ""); code != http.StatusOK || body != "<!doctype html>the page" {
+		t.Fatalf("the page: %d %s", code, body)
+	}
+	if code, _ := get("/v2/list", ""); code != http.StatusUnauthorized {
+		t.Fatalf("the API without a credential: %d", code)
+	}
+	issued, err := auth.Store{Dir: os.Getenv("TMAG_AUTH_DIR")}.Issue(context.Background(), "e2e client", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	act := func(body string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, base+"/v2/act", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+issued.Token)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	if code, body := get("/v2/info", issued.Token); code != http.StatusOK || !strings.Contains(body, `"jump"`) {
+		t.Fatalf("info: %d %s", code, body)
+	}
+	if code, body := act(`{"verb":"jump","target":"` + sidA + `"}`); code != 422 || !strings.Contains(body, `"code":"not_found"`) {
+		t.Fatalf("a jump with no client attached: %d %s", code, body)
+	}
+	if runtime.GOOS != "linux" {
+		t.Log("attaching a client needs util-linux script")
+		return
+	}
+	h.tmux("select-window", "-t", "tmag-api")
+	client := exec.Command("script", "-qfc", "tmux -L "+h.name+" attach -t main", "/dev/null")
+	client.Env = append(os.Environ(), "TERM=xterm-256color")
+	if err := client.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = client.Process.Kill()
+		_ = client.Wait()
+	})
+	h.eventually("an attached client", func() bool { return h.tmux("list-clients") != "" })
+	code, body := act(`{"verb":"jump","target":"` + sidA + `"}`)
+	var doc struct {
+		Client string `json:"client"`
+		Pane   struct {
+			ID string `json:"id"`
+		} `json:"pane"`
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &doc) != nil || doc.Pane.ID != pane || doc.Client == "" {
+		t.Fatalf("jump: %d %s", code, body)
+	}
+	if got := clientPane(h, doc.Client); got != pane {
+		t.Fatalf("the client shows %s after the jump to %s", got, pane)
 	}
 }
 
@@ -212,6 +316,14 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&turns=1", ""); code != http.StatusOK ||
 		!strings.Contains(body, `"prompts":[{"text":"from the phone"}],"reply":"answered: from the phone"`) {
 		t.Fatalf("the turn on the page: %d %s", code, body)
+	}
+	turn, _ := h.sessionOf(sidA)
+	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&turn="+turn.Turn, ""); code != http.StatusOK ||
+		!strings.Contains(body, `"turns":[{"id":"`+turn.Turn+`","prompts":[{"text":"from the phone"}],"reply":"answered: from the phone"}]`) {
+		t.Fatalf("the turn by its id: %d %s", code, body)
+	}
+	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&turn="+turn.Turn+"&last=1", ""); code != http.StatusBadRequest {
+		t.Fatalf("a turn and the last reply: %d %s", code, body)
 	}
 
 	// A request: what it asks, then the answer.

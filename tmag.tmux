@@ -9,7 +9,7 @@
 #   @tmag-key-jump    A           prefix key to jump to the agent waiting longest
 #   @tmag-key-setup   M-a         prefix key to connect the coding agents installed, then check
 #   @tmag-key-serve   M-r         prefix key to open the local HTTP API in a window
-#   @tmag-serve       (unset)     arguments for tmag serve: --addr, --host, --origin
+#   @tmag-serve       (unset)     arguments for tmag serve: --addr, --host, --origin, --page
 #   @tmag-alert       blocked,finished   alert on these changes: ring a pane's bell, run @tmag-notify
 #   @tmag-notify      (unset)     command that tells you of an alert away from the terminal
 #   @tmag-answer      on          who may decide prompts with `tmag answer`: on (people), agents, off

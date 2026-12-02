@@ -27,9 +27,9 @@ const serveWindow = "@tmag_serve"
 const serveAddressOption = "@tmag_api_addr"
 
 type serveFlags struct {
-	addr, server   string
-	hosts, origins []string
-	open           bool
+	addr, server, page string
+	hosts, origins     []string
+	open               bool
 }
 
 func parseServe(args []string) (serveFlags, error) {
@@ -37,6 +37,7 @@ func parseServe(args []string) (serveFlags, error) {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.StringVar(&f.addr, "addr", "127.0.0.1:7777", "")
 	fs.StringVar(&f.server, "server", "", "")
+	fs.StringVar(&f.page, "page", "", "")
 	fs.BoolVar(&f.open, "open", false, "")
 	fs.Func("host", "", func(s string) error { f.hosts = append(f.hosts, s); return nil })
 	fs.Func("origin", "", func(s string) error { f.origins = append(f.origins, s); return nil })
@@ -54,7 +55,7 @@ func (a *app) serveConfig(f serveFlags) serve.Config {
 		srv = tmux.ServerByName(f.server)
 	}
 	cfg := serve.Config{Auth: auth.Store{Dir: auth.DefaultDir()}, Hosts: f.hosts, Origins: f.origins, Version: version.Version, Log: log.New(a.stderr, "", log.Ltime),
-		TmuxOptions: srv.Options}
+		TmuxOptions: srv.Options, Page: f.page}
 	cfg.Run = func(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
 		if in == nil {
 			in = strings.NewReader("")
@@ -100,7 +101,11 @@ func (a *app) cmdServe(args []string) int {
 			_, _ = srv.Run(quick, "set-option", "-gu", serveAddressOption)
 		}()
 	}
-	fmt.Fprintf(a.stdout, "tmag serve %s (%s)\nhttp://%s/v2/info\nUse tmag auth issue or tmag auth pair to authorize a client.\nPress Ctrl-C, or close this window, to stop.\n", version.Version, serve.Schema, ln.Addr())
+	fmt.Fprintf(a.stdout, "tmag serve %s (%s)\nhttp://%s/v2/info\n", version.Version, serve.Schema, ln.Addr())
+	if f.page != "" {
+		fmt.Fprintf(a.stdout, "http://%s/ serves the page in %s\n", ln.Addr(), f.page)
+	}
+	fmt.Fprintf(a.stdout, "Use tmag auth issue or tmag auth pair to authorize a client.\nPress Ctrl-C, or close this window, to stop.\n")
 	hs := httpServer(ctx, handler, serveIdle)
 	done := make(chan struct{})
 	go func() {

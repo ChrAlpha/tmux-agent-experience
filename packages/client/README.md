@@ -93,16 +93,7 @@ computer and the phone. In the commands below, replace `box.tail1234.ts.net`
 with the computer's name in your tailnet: `Self.DNSName` in
 `tailscale status --json`, without its final dot.
 
-1. Let `tmag serve` accept the page's address, in `~/.tmux.conf`:
-
-   ```tmux
-   set -g @tmag-serve '--host box.tail1234.ts.net --origin https://box.tail1234.ts.net'
-   ```
-
-   Reload the configuration and press `prefix + M-r`: tmag serve runs in a
-   window of its own, on `127.0.0.1:7777`, until you close that window.
-
-2. Get the latest release, which this README names, check it, and unpack it
+1. Get the latest release, which this README names, check it, and unpack it
    in a directory of its own, here `~/tmag-client/web`:
 
    ```sh
@@ -118,19 +109,38 @@ with the computer's name in your tailnet: `Self.DNSName` in
    also attested to the workflow that built it: `gh attestation verify
    tmag-client.tar.gz --repo ChrAlpha/tmux-agent-experience` shows that.
 
-3. Serve the page and the API on the tailnet:
+2. Let `tmag serve` accept the page's address and serve the page, in
+   `~/.tmux.conf`:
+
+   ```tmux
+   set -g @tmag-serve "--host box.tail1234.ts.net --origin https://box.tail1234.ts.net --page $HOME/tmag-client/web"
+   ```
+
+   Reload the configuration and press `prefix + M-r`: tmag serve runs in a
+   window of its own, on `127.0.0.1:7777`, until you close that window, and
+   gives the page beside its API. On the computer itself the page is then at
+   `http://127.0.0.1:7777/`, paired as step 4 pairs the phone. `--page` needs
+   a tmag newer than 0.8.0: with an older one, leave it out.
+
+3. Serve them on the tailnet:
+
+   ```sh
+   sudo tailscale serve --bg http://127.0.0.1:7777
+   ```
+
+   Tailscale keeps this configuration across restarts; `tailscale serve status`
+   shows it. Without `sudo` it needs `sudo tailscale set --operator=$USER` once.
+   A tmag of 0.8.0 or older serves no page: serve the page's directory and the
+   API apart instead,
 
    ```sh
    sudo tailscale serve --bg --set-path / "$HOME/tmag-client/web"
    sudo tailscale serve --bg --set-path /v2 http://127.0.0.1:7777/v2
    ```
 
-   Tailscale keeps this configuration across restarts; `tailscale serve status`
-   shows it. Without `sudo` it needs `sudo tailscale set --operator=$USER` once.
-   Tailscale's macOS app cannot serve a directory: there, serve `web/` on
-   loopback, for instance with `python3 -m http.server --bind 127.0.0.1 --directory ~/tmag-client/web 7778`
-   in a tmux window, and give `tailscale serve --bg --set-path / http://127.0.0.1:7778`
-   instead of the directory.
+   where Tailscale's macOS app, which cannot serve a directory, takes the
+   page from a server on loopback, for instance `python3 -m http.server --bind 127.0.0.1 --directory ~/tmag-client/web 7778`
+   in a tmux window, with `tailscale serve --bg --set-path / http://127.0.0.1:7778`.
 
 4. Pair the phone. On the computer run
 
@@ -156,8 +166,8 @@ its own. The computer that serves the page reaches another's `tmag serve`
 through an SSH tunnel and serves it at `/NAME/v2/`; the page stays on one
 origin. For a computer `mini` that `box` reaches over SSH:
 
-1. On `mini`, let `tmag serve` accept the page's address, as in step 1 above
-   but with `box`'s name, and start it with `prefix + M-r`:
+1. On `mini`, let `tmag serve` accept the page's address, as in step 2 above
+   but with `box`'s name and no page, and start it with `prefix + M-r`:
 
    ```tmux
    set -g @tmag-serve '--host box.tail1234.ts.net --origin https://box.tail1234.ts.net'
@@ -203,8 +213,8 @@ computer's name. `tmag notify` sends a test alert.
 
 ## Updating
 
-Run step 2 again with the release this README names, then reload the page.
-`tailscale serve` keeps serving the same directory.
+Run step 1 again with the release this README names, then reload the page.
+`tmag serve`, or `tailscale serve`, keeps serving the same directory.
 
 ## Developing
 

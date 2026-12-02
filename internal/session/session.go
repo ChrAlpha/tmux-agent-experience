@@ -85,7 +85,8 @@ type Record struct {
 	// Sent, not part of what an event reports.
 	Replying []Claim `json:"replying,omitempty"`
 	Notified []Told  `json:"notified,omitempty"`
-	// Calls are the tool calls started and not yet over.
+	// Calls are the tool calls started and not yet over, each since the
+	// hook that reported its start.
 	Calls []adapter.Call `json:"calls,omitempty"`
 	// Done are calls that finished before their start was seen; a late start
 	// for one of them is not a running call. Cleared with every Set.
@@ -277,6 +278,26 @@ func (r Record) RequestRefs() []eventlog.Request {
 	var out []eventlog.Request
 	for _, q := range r.Requests {
 		out = append(out, eventlog.Request{ID: q.ID, Kind: q.Prompt.RequestKind(), Tool: q.Prompt.ToolName(), Agent: q.Prompt.Agent, Since: q.Since})
+	}
+	return out
+}
+
+// Call is a tool call a session runs: started, and not yet over.
+type Call struct {
+	Tool  string `json:"tool"`
+	Agent string `json:"agent,omitempty"` // the subagent that called it
+	// Since is when the call started, as tmag saw it.
+	Since time.Time `json:"since,omitzero"`
+}
+
+// Running are the tool calls the session runs, oldest first, each by the
+// name its agent gives the tool. No event reports them: they start and end
+// many times a turn, which the log, a history every watcher and reader
+// shares, would hold at the cost of what it keeps of everything else.
+func (r Record) Running() []Call {
+	out := []Call{}
+	for _, c := range r.Calls {
+		out = append(out, Call{Tool: c.Named(r.Agent), Agent: c.Agent, Since: c.Since})
 	}
 	return out
 }
@@ -601,11 +622,11 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 		if tr.Request == "" {
 			tr.Request = NewRequestID()
 		}
-		rec.Calls = startCall(rec.Calls, rec.Done, tr.Call)
+		rec.Calls = startCall(rec.Calls, rec.Done, tr.Call, now)
 		rec.Requests = request(rec.Requests, tr, asked(rec.Calls, tr), now)
 		rec.running(main)
 	case adapter.Start:
-		rec.Calls = startCall(rec.Calls, rec.Done, tr.Call)
+		rec.Calls = startCall(rec.Calls, rec.Done, tr.Call, now)
 		rec.running(main)
 	case adapter.Finish:
 		c := tr.Call
@@ -747,10 +768,12 @@ func (r *Record) settle(agent string) {
 	r.Requests = slices.DeleteFunc(r.Requests, func(q Request) bool { return q.Prompt.Agent == agent || q.Prompt.Tool == "" })
 }
 
-func startCall(calls []adapter.Call, done []string, c adapter.Call) []adapter.Call {
+// startCall adds call c, started at now, unless it is known or already over.
+func startCall(calls []adapter.Call, done []string, c adapter.Call, now time.Time) []adapter.Call {
 	if c.ID == "" || slices.Contains(done, c.ID) || slices.ContainsFunc(calls, func(o adapter.Call) bool { return o.ID == c.ID }) {
 		return calls
 	}
+	c.Since = now.UTC().Truncate(time.Second)
 	return append(calls, c)
 }
 

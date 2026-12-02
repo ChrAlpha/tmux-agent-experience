@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/version"
 )
 
@@ -338,6 +340,63 @@ func TestJumpAndStatus(t *testing.T) {
 	if r := h.tmag("", "status", "--server", sock); strings.TrimSpace(r.out) != "1 blocked · 1 idle" {
 		t.Fatalf("status = %q", r.out)
 	}
+}
+
+// jump with a target shows the person the session's pane on the client they
+// used last: never at an agent's word, and with no client attached, nowhere.
+func TestJumpShowsTheSessionNamed(t *testing.T) {
+	h := start(t)
+	panes, outs := team(t, h, sidA, sidB)
+	sock := h.tmux("display-message", "-p", "#{socket_path}")
+	if r := h.tmag("", "jump", sidB[:8]); r.code != 1 || !strings.Contains(r.out, "no tmux client is attached to the tmux server at "+sock) ||
+		!strings.Contains(r.out, "next: attach a terminal to that server (tmux -S '"+sock+"' attach)") {
+		t.Fatalf("jump with no client attached: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "jump", sidB[:8], "--from", panes[0]); r.code != 2 {
+		t.Fatalf("jump with a target and --from: %d %s", r.code, r.out)
+	}
+	typed(t, h, panes[0], sidA, "tmag jump "+sidB)
+	readEventually(t, outs[0], "refused (agent)", "next: only the person moves their terminal")
+
+	if runtime.GOOS != "linux" {
+		t.Log("attaching a client needs util-linux script")
+		return
+	}
+	client := exec.Command("script", "-qfc", "tmux -L "+h.name+" attach -t main", "/dev/null")
+	client.Env = append(os.Environ(), "TERM=xterm-256color")
+	if err := client.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = client.Process.Kill()
+		_ = client.Wait()
+	})
+	h.eventually("an attached client", func() bool { return h.tmux("list-clients") != "" })
+	for _, i := range []int{1, 0} {
+		r := h.tmag("", "jump", []string{sidA, sidB}[i][:8], "--json")
+		var doc struct {
+			Pane   query.Pane `json:"pane"`
+			Client string     `json:"client"`
+		}
+		if r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil || doc.Pane.ID != panes[i] || doc.Client == "" {
+			t.Fatalf("jump to %s: %d %s", panes[i], r.code, r.out)
+		}
+		if got := clientPane(h, doc.Client); got != panes[i] {
+			t.Fatalf("the client shows %s after a jump to %s", got, panes[i])
+		}
+	}
+}
+
+// clientPane is the pane the client named shows, as list-clients gives it:
+// tmux 3.2a's display-message takes no -c with a format.
+func clientPane(h *harness, client string) string {
+	h.t.Helper()
+	for line := range strings.Lines(h.tmux("list-clients", "-F", "#{client_name}\t#{pane_id}")) {
+		if name, pane, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok && name == client {
+			return pane
+		}
+	}
+	return ""
 }
 
 func TestSetupInstallsAgentPlugins(t *testing.T) {

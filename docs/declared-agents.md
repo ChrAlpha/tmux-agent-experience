@@ -4,10 +4,11 @@ tmag knows Claude Code, Codex, Pi and oh-my-pi, and ships plugins for them.
 Any other coding agent can report itself to tmag through the same command
 their hooks run, under its own program's name. Its sessions then show in
 tmag's list, watch, picker, status line and `jump`; other agents and the
-person reach it with `send`, `interrupt`, `read --last`, `read --turns` and
-`reply`, with tmag's first line, obligations and gates; and it reaches them
-with the same verbs. [ADR 0005](adr/0005-agents-report-themselves.md)
-records why it works this way.
+person reach it with `send`, `interrupt`, `read --last`, `read --turns`,
+`read --turn` and `reply`, with tmag's first line, obligations and gates;
+and it reaches them with the same verbs.
+[ADR 0005](adr/0005-agents-report-themselves.md) records why it works this
+way.
 
 An agent that reports nothing is the person's to tmag: what its tools run
 passes for the person's commands. The person can count its program as an
@@ -131,8 +132,9 @@ serves.
 A prompt another agent sends starts with a line tmag writes, `[tmag] From
 AGENT SESSION, another agent.` and what to do with it: give it to your model
 as it is. `read --last` reads the reply of the turn your hooks named last
-through the turns request, and `read --turns` up to 20 turns; tmag prints
-them and keeps nothing. Answer a turns request with no more than 64 MiB.
+through the turns request, `read --turns` up to 20 turns, each text cut at
+16 KiB, and `read --turn` one of those 20 whole; tmag prints them and keeps
+nothing. Answer a turns request with no more than 64 MiB.
 
 Your agent's tools run their commands below its process, so a `tmag` command
 your model runs is your agent's: tmag writes its first line and names your

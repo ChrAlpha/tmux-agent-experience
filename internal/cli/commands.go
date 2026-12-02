@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
@@ -245,11 +246,16 @@ func (a *app) cmdInspect(args []string) int {
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
-	t, err := a.resolve(ctx, pos[0])
+	loaded, _, err := query.Load(ctx, a.store())
+	if err != nil {
+		return a.failOn("inspect", pos[0], err)
+	}
+	t, err := query.Resolve(ctx, loaded, pos[0])
 	if err != nil {
 		return a.failOn("inspect", pos[0], err)
 	}
 	events := []eventlog.Event{}
+	var calls []session.Call
 	if t.Session != nil {
 		if events, err = query.SessionEvents(ctx, a.log, t.Session.ID, *n); err != nil {
 			return a.failOn("inspect", pos[0], err)
@@ -257,6 +263,7 @@ func (a *app) cmdInspect(args []string) int {
 		if events == nil {
 			events = []eventlog.Event{}
 		}
+		calls = loaded.Calls(*t.Session)
 	}
 	// The title the agent set for its pane says what it works on.
 	title := ""
@@ -268,6 +275,9 @@ func (a *app) cmdInspect(args []string) int {
 	}
 	if a.json {
 		doc := map[string]any{"session": t.Session, "pane": t.Pane, "events": events}
+		if t.Session != nil {
+			doc["calls"] = calls
+		}
 		if title != "" {
 			doc["title"] = title
 		}
@@ -305,6 +315,22 @@ func (a *app) cmdInspect(args []string) int {
 		here := tmux.DefaultServer().Socket
 		for _, p := range s.Panes {
 			fmt.Fprintf(a.stdout, "shown in: %s (%s, %s)\n", paneName(here, p.Server, p.ID), p.Evidence, p.View)
+		}
+
+		// Tool calls that run, by the names the agent gives their tools.
+		for _, c := range calls {
+			var what []string
+			if !c.Since.IsZero() {
+				what = append(what, "since "+c.Since.Local().Format("15:04:05"))
+			}
+			if c.Agent != "" {
+				what = append(what, "subagent "+c.Agent)
+			}
+			line := "running: " + c.Tool
+			if len(what) > 0 {
+				line += " (" + strings.Join(what, ", ") + ")"
+			}
+			fmt.Fprintln(a.stdout, line)
 		}
 
 		// Open requests, by the ids request and answer take.
@@ -346,6 +372,7 @@ func (a *app) cmdRead(args []string) int {
 	lines := fs.Int("lines", 100, "")
 	last := fs.Bool("last", false, "")
 	turns := fs.Int("turns", 0, "")
+	turn := fs.String("turn", "", "")
 	pos, err := parse(fs, args)
 	if err == nil && len(pos) != 1 {
 		err = errors.New("expected one target")
@@ -362,11 +389,29 @@ func (a *app) cmdRead(args []string) int {
 	if err == nil && *last && flagSet(fs, "lines") {
 		err = errors.New("--last reads the agent's reply, not lines of its pane; drop --lines")
 	}
+	if err == nil && flagSet(fs, "turn") && (*last || flagSet(fs, "lines") || flagSet(fs, "turns")) {
+		err = errors.New("--turn reads one turn whole, not the last reply, turns or lines of its pane; drop --last, --turns and --lines")
+	}
+	if err == nil && flagSet(fs, "turn") && (*turn == "" || len(*turn) > adapter.MaxName || strings.ContainsFunc(*turn, unicode.IsControl)) {
+		err = errors.New("--turn takes a turn's id, as --turns gives it")
+	}
 	if err != nil {
 		return a.usageError("read", err)
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
+	if flagSet(fs, "turn") {
+		s, t, err := query.Turn(ctx, a.store(), pos[0], *turn)
+		if err != nil {
+			return a.failOn("read", pos[0], err)
+		}
+		if a.json {
+			a.emit(map[string]any{"session": s, "turns": []transcript.Turn{t}})
+			return ExitOK
+		}
+		printTurns(a.stdout, []transcript.Turn{t})
+		return ExitOK
+	}
 	if flagSet(fs, "turns") {
 		s, ts, err := query.Turns(ctx, a.store(), pos[0], *turns)
 		if err != nil {

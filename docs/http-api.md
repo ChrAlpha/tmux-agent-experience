@@ -18,6 +18,15 @@ public HTTPS origin explicitly. CORS permits
 Authorization, Content-Type and Last-Event-ID for GET/POST/OPTIONS. CORS and Host
 checks are browser/deployment restrictions, not proof of the owner.
 
+Serve may also give a page: with `--page DIR`, an absolute directory that
+holds an `index.html`, every GET or HEAD of a path outside `/v2/` is a file
+of DIR, `/` its `index.html`, given without a credential to whoever the Host
+and Origin checks admit, as the file is when asked, so a page unpacked again
+in DIR is the next load's. A path that names no regular file in DIR, a
+directory, a symbolic link out of DIR or a name that starts with `.` among
+them, is 404, and another method 405. A client release unpacked in DIR is
+then served on the API's own origin, by serve alone.
+
 Every data request carries `Authorization: Bearer <token>`. All credentials
 represent the owner, with the same authority and all the common operation gates.
 Local `tmag auth` management issues invitations or revokes credentials, and so
@@ -50,13 +59,13 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 | --- | --- | --- |
 | GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, supported operation names, and `notify`: true when serve's tmux server tells the person of alerts away from the terminal, its `@tmag-notify` set and its `@tmag-alert` naming an alert, false when it does not, and absent when serve could not read those options; never the command, which may hold a secret |
 | GET /v2/list | none | `list --json` |
-| GET /v2/inspect | target | `inspect --json` |
+| GET /v2/inspect | target | `inspect --json`; for a session, `calls` lists the tool calls it runs, oldest first, each its `tool`, the subagent that called it as `agent`, and `since`, when tmag saw it start: no event reports them, so a client reads them here |
 | GET /v2/request | target, request | `request --json` |
 | GET /v2/changes | target, optional file and base | `changes --json`: what the agent's directory changed against HEAD, or, with base (a branch, tag or commit), since its history left base's: each file with its status against HEAD and in `since` how it differs from the base, and the commits made since; or one file's patch, which with base names in `base` the ref and the commit it compared with, as the list does |
 | GET /v2/dirs | optional dir | `dirs --json`: without dir, the home directory, the directories sessions ran in lately with their repositories, the agents this computer has (`agents`, each a `name`, and in `resume` whether a start opens the agent's picker of the sessions to resume, those whose program is on the PATH serve runs with, which the windows it opens get, in the order claude, codex, pi, omp, every one while that PATH has a relative entry, which a window looks up from the directory it opens in), and the start templates (`templates`, each a `name`, the `agent` its command runs, `missing: true` when the program its command names is not there, and in `resume` whether a start of it with resume opens that agent's picker, which needs the template's program, not the agent's on the PATH); with an absolute dir in its shortest form, its subdirectories and its repository |
-| GET /v2/read | target and one of last=1, lines=1..2000 or turns=1..20 | `read --json`; with lines, `ansi`, `cursor` (`x,y`, a cell of the pane counted from 0,0 at its top left), `width` and `height` (the pane's size in cells) show the screen, and `screen` names it for keys. A line the pane wrapped comes as one, longer than `width`: a client draws the pane by wrapping it at `width`. `title`, when the agent's pane title names its work, is that title as `inspect` gives it, read in the same shot and no part of `screen`. With turns, each turn has its `id`, its `prompts` and its `reply`, each text within 16 KiB, and `cut: true` when tmag cut the reply to that bound; last=1 gives an idle session's last reply whole, as `text`, with its turn's id as `turn` |
+| GET /v2/read | target and one of last=1, lines=1..2000, turns=1..20 or turn | `read --json`; with lines, `ansi`, `cursor` (`x,y`, a cell of the pane counted from 0,0 at its top left), `width` and `height` (the pane's size in cells) show the screen, and `screen` names it for keys. A line the pane wrapped comes as one, longer than `width`: a client draws the pane by wrapping it at `width`. `title`, when the agent's pane title names its work, is that title as `inspect` gives it, read in the same shot and no part of `screen`. With turns, each turn has its `id`, its `prompts` and its `reply`, each text within 16 KiB, and `cut: true` when tmag cut the reply to that bound; turn, a turn's `id` as turns gives it, gives that one of the last 20 turns whole, nothing of it cut, a running one as far as the agent wrote it, as the one turn of `turns`, and is `not_found` when it is none of them; last=1 gives an idle session's last reply whole, as `text`, with its turn's id as `turn` |
 | GET /v2/watch | optional since cursor, otherwise Last-Event-ID | event stream |
-| POST /v2/act | JSON action | send, interrupt, answer, start or keys result |
+| POST /v2/act | JSON action | send, interrupt, answer, start, keys or jump result |
 | POST /v2/pair | JSON `{code}`; no bearer needed | `{schema,credential:{id,label,created,expires?,paired_by?,token}}` |
 | GET /v2/credentials | none | `{schema,instance,credentials:[{id,label,created,expires?,paired_by?}]}`, as `auth list --json` lists them |
 | POST /v2/credentials/pair | JSON `{label}` | `{schema,pairing:{code,expires}}`: an invitation, as `auth pair LABEL` makes, on behalf of the request's credential |
@@ -68,7 +77,9 @@ or, for a resume, which logs nothing, the last one logged before its window
 opened.
 A delivery carries `session`, `pane` and the channel in `via`, a start
 carries `session`, `pane` and the directory in `dir`, and a resume carries
-`resume: true`, `pane` and `dir`, and no session. Lists and watch snapshots
+`resume: true`, `pane` and `dir`, and no session. A jump, which changes no
+session and logs nothing, carries the `pane` it shows and the `client`
+that shows it, and no `seq`. Lists and watch snapshots
 also carry `schema` and `seq`, so clients use the verb's fields to recognize its
 receipt.
 Actions contain `verb` and `target`. A send carries `text`; an answer carries
@@ -104,6 +115,10 @@ and returns once the window opens, as a resume's receipt. The person picks
 a session there, through a read with lines and keys, and the session shows
 as one started in a pane does, from its first hook: Claude Code, Pi and
 oh-my-pi once picked, Codex from the first prompt after.
+A jump carries `target`: tmux switches the client of the pane's server the
+person used last to the pane that shows the session the target names, or to
+the pane it names, as attachments prove them; one whose server has no client
+attached is `not_found`.
 Keys carry `target`, `screen` (as a read with lines gave it), and
 `keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, Space, BSpace, C-c,
 y, n, 0-9) after an optional `text`: they are typed only once a shot of the

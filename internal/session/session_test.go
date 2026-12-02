@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -402,6 +403,22 @@ func TestEventsReportTheWholeSession(t *testing.T) {
 	}
 	if stored, _, _ := s.Get(ctx, proc.Codex, "s1"); len(stored.Calls) != 1 {
 		t.Fatalf("the call was not stored: %+v", stored)
+	}
+}
+
+// A call keeps the time its start was seen, and oh-my-pi's ask tool goes by
+// the name oh-my-pi gives it.
+func TestCallsSayWhatRunsSince(t *testing.T) {
+	later := t0.Add(time.Minute)
+	rec, _ := Apply(Record{Agent: proc.OMP, ID: "s1"}, adapter.Transition{Action: adapter.Start, Call: adapter.Call{Tool: "@ask", ID: "c1"}}, t0)
+	rec, _ = Apply(rec, startOf("", "bash", "c2"), later)
+	rec, _ = Apply(rec, startOf("", "bash", "c2"), later.Add(time.Minute)) // a repeated start
+	want := []Call{{Tool: "ask", Since: t0.UTC()}, {Tool: "bash", Since: later.UTC()}}
+	if got := rec.Running(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Running = %+v, want %+v", got, want)
+	}
+	if got := (Record{Agent: "acme", Calls: []adapter.Call{{Tool: "@ask", ID: "c1"}}}).Running(); got[0].Tool != "@ask" {
+		t.Fatalf("a declared agent's tool renamed: %+v", got)
 	}
 }
 

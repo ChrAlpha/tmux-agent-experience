@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"slices"
@@ -108,18 +109,35 @@ func Summary(sessions []query.Session, styled bool) string {
 }
 
 // cmdJump switches a client to the pane of the session that has waited
-// longest for the user.
+// longest for the user, or to the one a target names.
 func (a *app) cmdJump(args []string) int {
 	fs := flag.NewFlagSet("jump", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
 	client := fs.String("client", "", "")
 	server := fs.String("server", "", "")
 	from := fs.String("from", "", "")
-	if _, err := parse(fs, args); err != nil {
+	pos, err := parse(fs, args)
+	switch {
+	case err == nil && len(pos) > 1:
+		err = errors.New("expected one target")
+	case err == nil && len(pos) == 1 && (*server != "" || *from != ""):
+		err = errors.New("a target names the pane to show: drop --server and --from")
+	}
+	if err != nil {
 		return a.usageError("jump", err)
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
+	if len(pos) == 1 {
+		j, err := query.Jump(ctx, a.log, pos[0], *client)
+		if err != nil {
+			return a.failOn("jump", pos[0], err)
+		}
+		if a.json {
+			a.emit(map[string]any{"pane": j.Pane, "client": j.Client})
+		}
+		return ExitOK
+	}
 	v, err := a.reconciled(ctx, *server)
 	if err != nil {
 		return a.fail("jump", err)
@@ -133,8 +151,7 @@ func (a *app) cmdJump(args []string) int {
 		if !ok {
 			_, err = srv.Run(ctx, "display-message", "-c", *client, "tmag: no agent is waiting for you")
 		} else {
-			id := target.ID
-			_, err = srv.Run(ctx, "switch-client", "-c", *client, "-t", id, ";", "select-window", "-t", id, ";", "select-pane", "-t", id)
+			err = srv.SwitchTo(ctx, *client, target.ID)
 		}
 		if err != nil {
 			return a.fail("jump", err)

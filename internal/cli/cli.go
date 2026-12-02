@@ -35,10 +35,12 @@ const usage = `tmag — agent awareness for tmux
 
 Usage:
   tmag list     [--mine] [--json]              agents in all tmux panes, or those tied to you
-  tmag inspect  <target> [--json] [--events N] one agent, its open requests and recent events
+  tmag inspect  <target> [--json] [--events N] one agent, its open requests, the tool calls it
+                                               runs and its recent events
   tmag watch    [--since SEQ]                  JSON lines: snapshot, then events
-  tmag read     <target> [--lines N | --last | --turns N] [--json]
-                                               recent pane output, the agent's last reply, or its last turns
+  tmag read     <target> [--lines N | --last | --turns N | --turn ID] [--json]
+                                               recent pane output, the agent's last reply, its last
+                                               turns, or one of them whole
   tmag changes  <target> [--base REF] [--file PATH] [--json]
                                                what the agent's directory changed against HEAD, or since
                                                it left REF, with its commits; or a file's patch
@@ -68,9 +70,11 @@ Usage:
   tmag prune    [--server S]                   reconcile panes with the sessions
   tmag jump     [--client C] [--server S] [--from %N] [--json]
                                                go to the agent waiting longest
+                <target> [--client C] [--json] show the person the target's pane, on the
+                                               client they used last
   tmag notify   [--json]                       send a test alert through @tmag-notify
-  tmag serve    [--addr ADDR] [--host HOST]... [--origin ORIGIN]...
-                                               local HTTP API, until stopped
+  tmag serve    [--addr ADDR] [--host HOST]... [--origin ORIGIN]... [--page DIR]
+                                               local HTTP API, and the page in DIR, until stopped
   tmag auth     issue|pair LABEL [--ttl D] [--json]
                 list [--json] | revoke ID|--all [--json]
                                                manage owner client credentials

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
@@ -198,6 +199,18 @@ type Call struct {
 	Agent string `json:"agent,omitempty"` // "" for the main agent
 	Tool  string `json:"tool,omitempty"`
 	ID    string `json:"id,omitempty"`
+	// Since is when the session saw the call start; a transition carries
+	// none.
+	Since time.Time `json:"since,omitzero"`
+}
+
+// Named is the tool c calls as agent names it: oh-my-pi's ask tool, which
+// asks the user, is @ask to tmag.
+func (c Call) Named(agent string) string {
+	if agent == proc.OMP && c.Tool == ompAsk {
+		return "ask"
+	}
+	return c.Tool
 }
 
 // Pseudo tool names, which start with @, stand for prompts that ask the user

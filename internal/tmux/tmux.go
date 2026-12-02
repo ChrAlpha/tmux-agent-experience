@@ -496,6 +496,31 @@ func (s Server) Option(ctx context.Context, name string) (string, error) {
 	return values[name], nil
 }
 
+// LastClient is the name of the client attached to the server that was
+// used last, or false when no client is attached.
+func (s Server) LastClient(ctx context.Context) (string, bool, error) {
+	out, err := s.Run(ctx, "list-clients", "-F", "#{client_activity}\t#{client_name}")
+	if err != nil {
+		return "", false, err
+	}
+	name, last := "", int64(-1)
+	for line := range strings.Lines(string(out)) {
+		at, client, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+		n, err := strconv.ParseInt(at, 10, 64)
+		if ok && err == nil && client != "" && n > last {
+			name, last = client, n
+		}
+	}
+	return name, name != "", nil
+}
+
+// SwitchTo shows pane on client: its session, its window, and the pane in
+// it.
+func (s Server) SwitchTo(ctx context.Context, client, pane string) error {
+	_, err := s.Run(ctx, "switch-client", "-c", client, "-t", pane, ";", "select-window", "-t", pane, ";", "select-pane", "-t", pane)
+	return err
+}
+
 // Options reads several global options in one tmux invocation.
 // An unset option is absent, and values are not expanded. It performs no
 // command or environment expansion, and preserves cancellation and decoding

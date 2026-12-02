@@ -164,6 +164,16 @@ func (v View) record(agent, id string) (session.Record, bool) {
 	return session.Record{}, false
 }
 
+// Calls are the tool calls session s runs, as its record keeps them, which
+// no event reports (see session.Record.Running).
+func (v View) Calls(s Session) []session.Call {
+	rec, ok := v.record(s.Agent, s.ID)
+	if !ok {
+		return []session.Call{}
+	}
+	return rec.Running()
+}
+
 // Session returns the session with the given agent and id.
 func (v View) Session(agent, id string) (Session, bool) {
 	for _, s := range v.Sessions {
