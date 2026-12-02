@@ -347,8 +347,9 @@ func TestJumpAndStatus(t *testing.T) {
 func TestJumpShowsTheSessionNamed(t *testing.T) {
 	h := start(t)
 	panes, outs := team(t, h, sidA, sidB)
-	if r := h.tmag("", "jump", sidB[:8]); r.code != 1 || !strings.Contains(r.out, "no tmux client is attached") ||
-		!strings.Contains(r.out, "next: attach a terminal to that tmux server (tmux attach)") {
+	sock := h.tmux("display-message", "-p", "#{socket_path}")
+	if r := h.tmag("", "jump", sidB[:8]); r.code != 1 || !strings.Contains(r.out, "no tmux client is attached to the tmux server at "+sock) ||
+		!strings.Contains(r.out, "next: attach a terminal to that server (tmux -S '"+sock+"' attach)") {
 		t.Fatalf("jump with no client attached: %d %s", r.code, r.out)
 	}
 	if r := h.tmag("", "jump", sidB[:8], "--from", panes[0]); r.code != 2 {

@@ -78,7 +78,8 @@ func TestReadTurns(t *testing.T) {
 			if got := whole("t1"); !reflect.DeepEqual(got, want[0]) {
 				t.Fatalf("the first turn whole: %+v", got)
 			}
-			if r := h.tmag("", "read", sidA[:8], "--turn", "nope"); r.code != 1 || !strings.Contains(r.out, "--turns 20") {
+			if r := h.tmag("", "read", sidA[:8], "--turn", "nope"); r.code != 1 || !strings.Contains(r.out, "no such turn among the last 20: turn nope") ||
+				strings.Contains(r.out, "no such agent") || !strings.Contains(r.out, "--turns 20") {
 				t.Fatalf("read --turn of no turn: %d %s", r.code, r.out)
 			}
 			if r := h.tmag("", "read", sidA[:8], "--turn", "t1", "--last"); r.code != 2 {

@@ -131,8 +131,16 @@ func turnsGate(s Session) error {
 }
 
 // ErrTurnNotHeld reports a turn that is none of the last turns tmag reads
-// of its session.
-var ErrTurnNotHeld = fmt.Errorf("%w: no such turn among the last %d", ErrNotFound, transcript.MaxTurns)
+// of its session. It is not found, as ErrNotFound.
+var ErrTurnNotHeld error = turnNotHeld{}
+
+type turnNotHeld struct{}
+
+func (turnNotHeld) Error() string {
+	return fmt.Sprintf("no such turn among the last %d", transcript.MaxTurns)
+}
+
+func (turnNotHeld) Is(target error) bool { return target == ErrNotFound }
 
 // Turn returns the turn of a session named id, one of its last
 // transcript.MaxTurns, whole: as Turns reads them, with no text cut.

@@ -106,6 +106,8 @@ func TestPageIsItsFiles(t *testing.T) {
 	}
 	write("index.html", "<!doctype html>one")
 	write("assets/app.js", "export {}")
+	write(".env", "TOKEN=secret")
+	write(".git/config", "[core]")
 	if err := os.WriteFile(filepath.Join(base, "secret"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -136,6 +138,9 @@ func TestPageIsItsFiles(t *testing.T) {
 		{"GET", "/missing.js", "", 404, "", ""},
 		{"GET", "/out", "", 404, "", ""},
 		{"GET", "/../secret", "", 404, "", ""},
+		{"GET", "/.env", "", 404, "", ""},
+		{"GET", "/.git/config", "", 404, "", ""},
+		{"GET", "/assets/../.env", "", 404, "", ""},
 		{"POST", "/", "", 405, "", ""},
 		{"GET", "/", "evil.example", 403, "", ""},
 		{"GET", "/v2/list", "", 401, "", ""},

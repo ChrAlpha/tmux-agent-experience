@@ -246,11 +246,16 @@ func (a *app) cmdInspect(args []string) int {
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
-	t, err := a.resolve(ctx, pos[0])
+	loaded, _, err := query.Load(ctx, a.store())
+	if err != nil {
+		return a.failOn("inspect", pos[0], err)
+	}
+	t, err := query.Resolve(ctx, loaded, pos[0])
 	if err != nil {
 		return a.failOn("inspect", pos[0], err)
 	}
 	events := []eventlog.Event{}
+	var calls []session.Call
 	if t.Session != nil {
 		if events, err = query.SessionEvents(ctx, a.log, t.Session.ID, *n); err != nil {
 			return a.failOn("inspect", pos[0], err)
@@ -258,6 +263,7 @@ func (a *app) cmdInspect(args []string) int {
 		if events == nil {
 			events = []eventlog.Event{}
 		}
+		calls = loaded.Calls(*t.Session)
 	}
 	// The title the agent set for its pane says what it works on.
 	title := ""
@@ -269,6 +275,9 @@ func (a *app) cmdInspect(args []string) int {
 	}
 	if a.json {
 		doc := map[string]any{"session": t.Session, "pane": t.Pane, "events": events}
+		if t.Session != nil {
+			doc["calls"] = calls
+		}
 		if title != "" {
 			doc["title"] = title
 		}
@@ -309,7 +318,7 @@ func (a *app) cmdInspect(args []string) int {
 		}
 
 		// Tool calls that run, by the names the agent gives their tools.
-		for _, c := range s.Calls {
+		for _, c := range calls {
 			var what []string
 			if !c.Since.IsZero() {
 				what = append(what, "since "+c.Since.Local().Format("15:04:05"))

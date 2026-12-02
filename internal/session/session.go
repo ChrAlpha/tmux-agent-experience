@@ -282,12 +282,22 @@ func (r Record) RequestRefs() []eventlog.Request {
 	return out
 }
 
-// CallRefs are the tool calls the session runs, oldest first, each by the
-// name its agent gives the tool.
-func (r Record) CallRefs() []eventlog.Call {
-	var out []eventlog.Call
+// Call is a tool call a session runs: started, and not yet over.
+type Call struct {
+	Tool  string `json:"tool"`
+	Agent string `json:"agent,omitempty"` // the subagent that called it
+	// Since is when the call started, as tmag saw it.
+	Since time.Time `json:"since,omitzero"`
+}
+
+// Running are the tool calls the session runs, oldest first, each by the
+// name its agent gives the tool. No event reports them: they start and end
+// many times a turn, which the log, a history every watcher and reader
+// shares, would hold at the cost of what it keeps of everything else.
+func (r Record) Running() []Call {
+	out := []Call{}
 	for _, c := range r.Calls {
-		out = append(out, eventlog.Call{Tool: c.Named(r.Agent), Agent: c.Agent, Since: c.Since})
+		out = append(out, Call{Tool: c.Named(r.Agent), Agent: c.Agent, Since: c.Since})
 	}
 	return out
 }
@@ -303,7 +313,6 @@ type Report struct {
 	Runtime    string
 	Transcript string
 	Subagents  string
-	Calls      string
 	Requests   string
 	Owes       string
 	StartedBy  eventlog.Actor
@@ -316,7 +325,7 @@ type Report struct {
 func (r Record) Reports() Report {
 	rep := Report{
 		State: r.State(), Kind: r.Kind(), Reason: r.Reason, Turn: r.Turn, Cwd: r.Cwd, Runtime: string(r.Host.Role),
-		Transcript: r.Transcript, Subagents: strings.Join(r.RunningSubagents(), "\n"), Calls: strings.Join(r.callIDs(), "\n"),
+		Transcript: r.Transcript, Subagents: strings.Join(r.RunningSubagents(), "\n"),
 		Requests: strings.Join(r.requestIDs(), "\n"), Owes: strings.Join(r.owedIDs(), "\n"), Since: r.Since.UTC(),
 	}
 	if r.StartedBy != nil {
@@ -331,14 +340,6 @@ func (r Record) owedIDs() []string {
 	var out []string
 	for _, o := range r.Owes {
 		out = append(out, o.ID+"/"+o.Turn)
-	}
-	return out
-}
-
-func (r Record) callIDs() []string {
-	var out []string
-	for _, c := range r.Calls {
-		out = append(out, c.ID)
 	}
 	return out
 }
@@ -364,7 +365,6 @@ func (r Record) Report(ev *eventlog.Event) {
 	ev.Runtime = string(r.Host.Role)
 	ev.Transcript = r.TranscriptRef()
 	ev.Subagents = r.RunningSubagents()
-	ev.Calls = r.CallRefs()
 	ev.Capabilities = r.Capabilities()
 	ev.Requests = r.RequestRefs()
 	ev.Owes = slices.Clone(r.Owes)

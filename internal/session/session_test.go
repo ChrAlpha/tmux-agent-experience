@@ -395,27 +395,14 @@ func TestEventsReportTheWholeSession(t *testing.T) {
 	if err := s.Save(ctx, log, spawned, reaped, eventlog.Event{Event: "SubagentStop"}); err != nil || last().Event != "SubagentStop" || last().Subagents != nil {
 		t.Fatalf("subagent stop: %v %+v", err, last())
 	}
-	// A tool call's start and end are each what the session runs.
-	at := t0.Add(90 * time.Second)
-	called, _ := Apply(reaped, startOf("a2", "Bash", "c1"), at)
-	if err := s.Save(ctx, log, reaped, called, eventlog.Event{Event: "PreToolUse"}); err != nil ||
-		!reflect.DeepEqual(last().Calls, []eventlog.Call{{Tool: "Bash", Agent: "a2", Since: at.UTC()}}) {
-		t.Fatalf("call start: %v %+v", err, last())
-	}
-	over, _ := Apply(called, finishOf("a2", "Bash", "c1"), t0)
-	if err := s.Save(ctx, log, called, over, eventlog.Event{Event: "PostToolUseFailure"}); err != nil ||
-		last().Event != "PostToolUseFailure" || last().Calls != nil {
-		t.Fatalf("call end: %v %+v", err, last())
-	}
-	// An end seen before its start changes the record but nothing an event
-	// reports.
+	// A subagent's tool call changes the record but nothing an event reports.
 	before := last().Seq
-	early, _ := Apply(over, finishOf("", "Read", "c2"), t0)
-	if err := s.Save(ctx, log, over, early, eventlog.Event{Event: "PostToolUse"}); err != nil || last().Seq != before {
-		t.Fatalf("an early end was logged: %v %+v", err, last())
+	called, _ := Apply(reaped, startOf("a2", "Bash", "c1"), t0)
+	if err := s.Save(ctx, log, reaped, called, eventlog.Event{Event: "PreToolUse"}); err != nil || last().Seq != before {
+		t.Fatalf("a call alone was logged: %v %+v", err, last())
 	}
-	if stored, _, _ := s.Get(ctx, proc.Codex, "s1"); !slices.Contains(stored.Done, "c2") {
-		t.Fatalf("the early end was not stored: %+v", stored)
+	if stored, _, _ := s.Get(ctx, proc.Codex, "s1"); len(stored.Calls) != 1 {
+		t.Fatalf("the call was not stored: %+v", stored)
 	}
 }
 
@@ -426,11 +413,11 @@ func TestCallsSayWhatRunsSince(t *testing.T) {
 	rec, _ := Apply(Record{Agent: proc.OMP, ID: "s1"}, adapter.Transition{Action: adapter.Start, Call: adapter.Call{Tool: "@ask", ID: "c1"}}, t0)
 	rec, _ = Apply(rec, startOf("", "bash", "c2"), later)
 	rec, _ = Apply(rec, startOf("", "bash", "c2"), later.Add(time.Minute)) // a repeated start
-	want := []eventlog.Call{{Tool: "ask", Since: t0.UTC()}, {Tool: "bash", Since: later.UTC()}}
-	if got := rec.CallRefs(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("CallRefs = %+v, want %+v", got, want)
+	want := []Call{{Tool: "ask", Since: t0.UTC()}, {Tool: "bash", Since: later.UTC()}}
+	if got := rec.Running(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Running = %+v, want %+v", got, want)
 	}
-	if got := (Record{Agent: "acme", Calls: []adapter.Call{{Tool: "@ask", ID: "c1"}}}).CallRefs(); got[0].Tool != "@ask" {
+	if got := (Record{Agent: "acme", Calls: []adapter.Call{{Tool: "@ask", ID: "c1"}}}).Running(); got[0].Tool != "@ask" {
 		t.Fatalf("a declared agent's tool renamed: %+v", got)
 	}
 }

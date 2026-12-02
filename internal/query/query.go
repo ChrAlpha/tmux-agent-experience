@@ -50,8 +50,6 @@ type Session struct {
 	Transcript *eventlog.Transcript `json:"transcript,omitempty"`
 	// Subagents are the session's running subagents.
 	Subagents []string `json:"subagents,omitempty"`
-	// Calls are the tool calls the session runs, oldest first.
-	Calls []eventlog.Call `json:"calls,omitempty"`
 	// Capabilities are the verbs some channel carries to the session; each
 	// still checks its own gate when used.
 	Capabilities []string `json:"capabilities"`
@@ -143,7 +141,7 @@ func sessionOf(r session.Record, panes []Shown) Session {
 	s := Session{
 		LastHookAt: r.LastHookAt,
 		ID:         r.ID, Agent: r.Agent, State: r.State(), Kind: r.Kind(), Reason: r.Reason, Turn: r.Turn,
-		Cwd: r.Cwd, Runtime: string(r.Host.Role), Transcript: r.TranscriptRef(), Subagents: r.RunningSubagents(), Calls: r.CallRefs(),
+		Cwd: r.Cwd, Runtime: string(r.Host.Role), Transcript: r.TranscriptRef(), Subagents: r.RunningSubagents(),
 		Capabilities: r.Capabilities(), Requests: r.RequestRefs(), Owes: r.Owes, StartedBy: r.StartedBy, Panes: panes,
 	}
 	if s.Panes == nil {
@@ -164,6 +162,16 @@ func (v View) record(agent, id string) (session.Record, bool) {
 		}
 	}
 	return session.Record{}, false
+}
+
+// Calls are the tool calls session s runs, as its record keeps them, which
+// no event reports (see session.Record.Running).
+func (v View) Calls(s Session) []session.Call {
+	rec, ok := v.record(s.Agent, s.ID)
+	if !ok {
+		return []session.Call{}
+	}
+	return rec.Running()
 }
 
 // Session returns the session with the given agent and id.

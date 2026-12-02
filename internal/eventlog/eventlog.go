@@ -60,14 +60,6 @@ type Request struct {
 	Since time.Time `json:"since"`
 }
 
-// Call is a tool call a session runs: started, and not over.
-type Call struct {
-	Tool  string `json:"tool"`
-	Agent string `json:"agent,omitempty"` // the subagent that called it
-	// Since is when the call started, as tmag saw it.
-	Since time.Time `json:"since,omitzero"`
-}
-
 // Kinds of Obligation.
 const (
 	OweFinal = "final" // the answer is the final message of a turn the ask started
@@ -94,9 +86,9 @@ type Obligation struct {
 // ended.
 //
 // An event that carries State reports the session in full: State, Kind,
-// Reason, Turn, Cwd, Runtime, Transcript, Subagents, Calls, Capabilities,
-// Requests, Owes and StartedBy are then what the session is, and a field
-// left out is empty.
+// Reason, Turn, Cwd, Runtime, Transcript, Subagents, Capabilities, Requests,
+// Owes and StartedBy are then what the session is, and a field left out is
+// empty.
 type Event struct {
 	// LastHookAt is the session's last hook contact when the event was
 	// logged.
@@ -119,8 +111,6 @@ type Event struct {
 	Transcript *Transcript `json:"transcript,omitempty"`
 	// Subagents are the session's running subagents.
 	Subagents []string `json:"subagents,omitempty"`
-	// Calls are the tool calls the session runs, oldest first.
-	Calls []Call `json:"calls,omitempty"`
 	// Capabilities are the verbs some channel carries to the session.
 	Capabilities []string `json:"capabilities,omitempty"`
 	// Requests are the prompts the session waits on the user for.

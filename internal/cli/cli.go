@@ -35,7 +35,8 @@ const usage = `tmag — agent awareness for tmux
 
 Usage:
   tmag list     [--mine] [--json]              agents in all tmux panes, or those tied to you
-  tmag inspect  <target> [--json] [--events N] one agent, its open requests and recent events
+  tmag inspect  <target> [--json] [--events N] one agent, its open requests, the tool calls it
+                                               runs and its recent events
   tmag watch    [--since SEQ]                  JSON lines: snapshot, then events
   tmag read     <target> [--lines N | --last | --turns N | --turn ID] [--json]
                                                recent pane output, the agent's last reply, its last

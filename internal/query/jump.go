@@ -2,15 +2,20 @@ package query
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 )
 
-// ErrNoClient reports a tmux server no client is attached to: no terminal
-// shows the person a pane of it.
-var ErrNoClient = fmt.Errorf("%w: no tmux client is attached", ErrNotFound)
+// NoClientError reports a tmux server no client is attached to, so no
+// terminal shows the person a pane of it. It is not found, as ErrNotFound.
+type NoClientError struct{ Server string }
+
+func (e *NoClientError) Error() string {
+	return "no tmux client is attached to the tmux server at " + e.Server
+}
+
+func (e *NoClientError) Is(target error) bool { return target == ErrNotFound }
 
 // Jumped is the pane a jump showed, and the client that shows it.
 type Jumped struct {
@@ -48,7 +53,7 @@ func Jump(ctx context.Context, log *eventlog.Log, target, client string) (Jumped
 		case err != nil:
 			return Jumped{}, err
 		case !ok:
-			return Jumped{}, fmt.Errorf("%w to the tmux server of %s", ErrNoClient, p.Target)
+			return Jumped{}, &NoClientError{Server: p.Server}
 		}
 		client = last
 	}

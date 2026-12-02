@@ -411,7 +411,8 @@ func pageDir(dir string) error {
 // page gives a file of the page's directory, index.html at /, as it is when
 // asked: a page updated in place, or its directory replaced, is what the next
 // request gets. Nothing outside the directory is reachable, through a
-// symbolic link either, and a directory is no file.
+// symbolic link either; a directory is no file, and a dotfile, or a file in a
+// dot directory, is none of the page's, as static servers hold them.
 func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -421,6 +422,10 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 	if name == "" {
 		name = "index.html"
+	}
+	if strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
+		fail(w, 404, "not_found", "the page has no such file")
+		return
 	}
 	root, err := os.OpenRoot(s.cfg.Page)
 	if err != nil {

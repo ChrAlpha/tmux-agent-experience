@@ -151,8 +151,7 @@ func (a *app) cmdJump(args []string) int {
 		if !ok {
 			_, err = srv.Run(ctx, "display-message", "-c", *client, "tmag: no agent is waiting for you")
 		} else {
-			id := target.ID
-			_, err = srv.Run(ctx, "switch-client", "-c", *client, "-t", id, ";", "select-window", "-t", id, ";", "select-pane", "-t", id)
+			err = srv.SwitchTo(ctx, *client, target.ID)
 		}
 		if err != nil {
 			return a.fail("jump", err)
