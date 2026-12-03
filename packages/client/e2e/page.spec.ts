@@ -3173,18 +3173,23 @@ test('keeps projects in their places, by name on each computer, whatever their a
   expect(here).toEqual([...here].sort((a, b) => a.localeCompare(b)))
   expect(here).toEqual(expect.arrayContaining(['api', 'docs', 'web']))
   expect(before.slice(before.indexOf('ops'))).toEqual(['ops'])
-  // One whose agent works keeps its place. One whose only session asks
-  // has nothing to list under what waits on the person, and comes back to
-  // its place once it asks no more.
+  // One whose agent works keeps its place. One whose only session waits on
+  // the person has nothing to list under what waits, and comes back to its
+  // place once it waits no more: asked, answered, and its turn seen.
   person(`tmag send ${web.session} 'sleep on a long task'`)
   await expect(row(page, web)).toHaveClass(/working/, { timeout: 15_000 })
-  person(`tmag send ${api.session} block`)
-  await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
-  expect(await names()).toEqual(before.filter((n) => n !== 'api'))
-  await row(page, api).getByRole('button', { name: 'Allow' }).click()
-  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
-  await expect.poll(names).toEqual(before)
-  tmux('send-keys', '-t', paneOf(web).id, '/end', 'Enter')
+  try {
+    person(`tmag send ${api.session} block`)
+    await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
+    expect(await names()).toEqual(before.filter((n) => n !== 'api'))
+    await row(page, api).getByRole('button', { name: 'Allow' }).click()
+    await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+    await expect(row(page, api)).toHaveClass(/done/, { timeout: 15_000 })
+    await row(page, api).getByRole('button', { name: 'Seen' }).click()
+    await expect.poll(names).toEqual(before)
+  } finally {
+    tmux('send-keys', '-t', paneOf(web).id, '/end', 'Enter')
+  }
 })
 
 test('counts what waits in a project in the colour of asks only while something there asks', async ({ page }) => {
