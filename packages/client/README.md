@@ -16,10 +16,11 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
   kept current by each computer's `/v2/watch`.
   - First, **Needs you**: what asks you something, then turns that ended
     since you last looked at them, each the longest waiting first, as
-    `tmag jump` goes to them. A turn another agent asked for, with `tmag
-    send --wait` or `--reply`, is that agent's to read: it does not wait on
-    you, and its session says it answered that agent; one that failed, on a
-    rate limit say, waits on you all the same. Each says where it runs,
+    `tmag jump` goes to them. A turn another agent asked for with `tmag
+    send --wait` is that agent's to read: it does not wait on you, and its
+    session says it answered that agent; one that failed, on a rate limit
+    say, waits on you all the same. A turn that sent a `tmag reply` is
+    yours to read, as tmag cannot tell whose it was. Each says where it runs,
     what it asks or what it answered. A permission to run a short command,
     given as one string and nothing else, shows it whole, with Allow and
     Deny right there; a turn whose reply shows there is marked Seen there;

@@ -55,6 +55,12 @@ import {
  */
 const sending = signal<ReadonlySet<string>>(new Set())
 
+/** What a place agents left changed, read for the time an agent last ran there. */
+export interface LeftChanges {
+  at: string
+  changes: ChangesDoc['changes']
+}
+
 /** A computer as the page keeps it. */
 export interface Saved {
   /** '' for the computer that serves the page; else where it is proxied. */
@@ -208,7 +214,7 @@ export class Computer {
   #beaten = 0
   /** Whether it answered a read of what its sessions run without saying, as a tmag of before does: asked again once it said what it is. */
   #pulseless = false
-  readonly #left = new Map<string, Signal<Read<ChangesDoc['changes']>>>()
+  readonly #left = new Map<string, Signal<Read<LeftChanges>>>()
   readonly #leftAt = new Map<string, string>()
 
   constructor(saved: Saved, hooks: Hooks) {
@@ -547,7 +553,7 @@ export class Computer {
   lastOf = (id: string) => this.#slot(this.#last, id)
   /** A directory's subdirectories and repository. */
   dirOf = (path: string) => this.#slot(this.#dirs, path)
-  /** What the work tree of a place agents left changed against HEAD. */
+  /** What the work tree of a place agents left changed against HEAD, as of when an agent last ran there. */
   leftOf = (dir: string) => this.#slot(this.#left, dir)
 
   /**
@@ -864,7 +870,10 @@ export class Computer {
     const failed = this.leftOf(dir).value.error
     if (this.#leftAt.get(dir) === at && (!failed || (failed instanceof api.Failure && failed.status === 400))) return
     this.#leftAt.set(dir, at)
-    this.#read(this.leftOf(dir), async (t) => (await api.get<ChangesDoc>(this.base, t, 'changes', { dir })).changes)
+    this.#read(this.leftOf(dir), async (t) => ({
+      at,
+      changes: (await api.get<ChangesDoc>(this.base, t, 'changes', { dir })).changes,
+    }))
   }
 
   loadPlaces() {

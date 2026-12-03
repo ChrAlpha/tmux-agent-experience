@@ -78,11 +78,10 @@ type Record struct {
 	// it, waits for it or keeps it running. A person's start, or an agent's
 	// whose session tmag cannot prove, records none.
 	StartedBy *eventlog.Actor `json:"started_by,omitempty"`
-	// Answered is the last ask the session answered, and the turn that
-	// answered it, the one the ask started: a final ask's when that turn
-	// ends, a reply's when tmag delivers it from that turn. It stays until
-	// the session answers another; whether it is about the session's last
-	// turn is the turn's to say.
+	// Answered is the last final ask the session answered, and the turn
+	// that answered it, the one the ask started, as that turn ends. It
+	// stays until the session answers another; whether it is about the
+	// session's last turn is the turn's to say.
 	Answered *eventlog.Answered `json:"answered,omitempty"`
 	// Replying are the reply obligations a reply of the session's is being
 	// delivered for, each by the tmag process delivering it: no other reply
@@ -692,12 +691,8 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 	}
 	if main && tr.Action == adapter.Set {
 		prompted := !cur.Sent.IsZero() && now.Sub(cur.Sent) < PendingWindow
-		queued := !cur.Queued.IsZero() && now.Sub(cur.Queued) < PendingWindow
-		// A turn begun from rest while a delivery no report has followed
-		// is pending is the turn that delivery started.
-		started := cur.Main != adapter.Working && (prompted || queued)
 		var settled []eventlog.Obligation
-		rec.Owes, settled = owing(rec.Owes, tr.State, prompted, started, rec.Turn, ended, now)
+		rec.Owes, settled = owing(rec.Owes, tr.State, prompted, rec.Turn, ended)
 		if len(settled) > 0 {
 			rec.Answered = &eventlog.Answered{To: settled[0].To, Turn: ended}
 		}
@@ -715,23 +710,15 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 	return rec, !rec.Same(cur)
 }
 
-// owing is what a main-agent report makes of the obligations: a turn that
-// confirms a prompt tmag sent within the pending window is the turn every
-// unbound final ask started; a turn started, from rest, by a delivery no
-// report has followed yet is the turn every unbound reply ask of the
-// pending window started, which a reply sent from it answers; and a turn
-// that ends settles the final asks bound to it, which it returns apart,
-// oldest first: that turn answered them. A reply ask that reaches a turn
-// already running, a person's say, is followed by that turn's next report
-// and binds no later turn.
-func owing(owes []eventlog.Obligation, state string, prompted, started bool, turn, ended string, now time.Time) (left, settled []eventlog.Obligation) {
+// owing is what a main-agent report makes of the final obligations: a turn
+// that confirms a prompt tmag sent within the pending window is the turn
+// every unbound final ask started, and a turn that ends settles the asks
+// bound to it, which it returns apart, oldest first: that turn answered
+// them.
+func owing(owes []eventlog.Obligation, state string, prompted bool, turn, ended string) (left, settled []eventlog.Obligation) {
 	for i := range owes {
-		o := &owes[i]
-		if o.Turn != "" || turn == "" || state != adapter.Working {
-			continue
-		}
-		if o.Kind == eventlog.OweFinal && prompted || o.Kind == eventlog.OweReply && started && now.Sub(o.Since) < PendingWindow {
-			o.Turn = turn
+		if owes[i].Kind == eventlog.OweFinal && owes[i].Turn == "" && state == adapter.Working && prompted {
+			owes[i].Turn = turn
 		}
 	}
 	if state != adapter.Idle || ended == "" {

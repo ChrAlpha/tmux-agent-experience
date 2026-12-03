@@ -283,8 +283,9 @@ function Recent() {
 // loadLeft reads only when tmag names a later time an agent ran there or
 // the last read failed; and says how many files tracked there changed and
 // were not committed, as work an agent left half done; files it never
-// added are left out, as what a check or a probe left beside the work. A
-// read that failed says nothing, rather than what an earlier one said.
+// added are left out, as what a check or a probe left beside the work.
+// Only a read for the time an agent last ran there says anything: one for
+// an earlier time, while the next is on its way or failed, says nothing.
 function LeftRow({ l, path, apart, several }: { l: Left; path: string; apart?: string; several: boolean }) {
   const { c, place, w } = l
   const tree = treeOf(place)
@@ -294,8 +295,8 @@ function LeftRow({ l, path, apart, several }: { l: Left; path: string; apart?: s
   useEffect(() => {
     if (c.can('changes') && repo) c.loadLeft(tree, place.at)
   }, [c, tree, place.at, repo, listed])
-  const read = place.repo ? c.leftOf(tree).value : undefined
-  const changes = read?.error ? undefined : read?.value
+  const read = place.repo ? c.leftOf(tree).value.value : undefined
+  const changes = read?.at === place.at ? read.changes : undefined
   const n = changes?.files.filter((f) => f.status !== '??').length ?? 0
   const note =
     changes && n > 0

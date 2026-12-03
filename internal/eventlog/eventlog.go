@@ -76,17 +76,15 @@ type Obligation struct {
 	// Depth is how far the work was passed on: 1 for an ask by an agent that
 	// owes nobody, one more than the deepest obligation of an agent that does.
 	Depth int `json:"depth"`
-	// Turn is the turn the ask started, once the session reported it: the
-	// one whose end answers a final ask, and the one from which a reply
-	// answers a reply ask.
+	// Turn is the turn a final ask started, once the session reported it.
 	Turn  string    `json:"turn,omitempty"`
 	Since time.Time `json:"since"`
 }
 
-// Answered is the last ask a session answered: the session that asked, and
-// the turn that answered it, the one the ask started. A client compares
-// Turn with the session's turn to tell a turn another agent reads from one
-// the person does.
+// Answered is the last final ask a session answered: the session that
+// asked, and the turn that answered it, the one the ask started, whose
+// final message the asker reads. A client compares Turn with the session's
+// turn to tell a turn another agent reads from one the person does.
 type Answered struct {
 	To   Actor  `json:"to"`
 	Turn string `json:"turn"`
