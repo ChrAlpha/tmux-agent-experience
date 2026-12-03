@@ -313,15 +313,17 @@ export function ties(view: View, s: Session, now: number): { text: TieWords; s: 
 }
 
 // windowLabel is the name of a pane's window, where the person or a start
-// gave it one: not what tmux named it after the pane's command, nor the
-// name of the project, which the pane's place already says.
-export function windowLabel(p: Pane | undefined, project?: string): string {
+// gave it one that says more than where it runs: not what tmux named it
+// after the pane's command, nor a name its place already says, as its
+// project's, its branch or its directory's.
+export function windowLabel(p: Pane | undefined, said: readonly (string | undefined)[] = []): string {
   const w = p?.window?.trim()
-  return w && w !== p?.command && w !== project ? w : ''
+  return w && w !== p?.command && !said.includes(w) ? w : ''
 }
 
 // label is the name the window that shows a session was given.
-export const label = (view: View, s: Session, project?: string) => windowLabel(paneOf(view, s), project)
+export const label = (view: View, s: Session, said: readonly (string | undefined)[] = []) =>
+  windowLabel(paneOf(view, s), said)
 
 /**
  * What a computer's sessions run, as its last read of them said: when tmag
@@ -375,7 +377,9 @@ export interface Step {
 // final answer keeps waiting.
 export function step(view: View, s: Session, pulse: Pulse | undefined, live: boolean, now: number): Step | null {
   const r = pulse && now - pulse.received <= fresh ? run(pulse, s) : undefined
-  const host = pulse ? pulse.at + (now - pulse.received) : now
+  // The lists' clock ticks behind: a read it has not caught up with is as
+  // old as it came.
+  const host = pulse ? pulse.at + Math.max(0, now - pulse.received) : now
   const long = (r?.calls ?? []).filter((c) => c.since && host - Date.parse(c.since) >= 60_000)
   const first = long[0]
   if (first?.since) {

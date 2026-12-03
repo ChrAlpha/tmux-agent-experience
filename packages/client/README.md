@@ -13,31 +13,49 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
 ## What it shows
 
 - **Inbox**: every session tmag knows on each computer the page works with,
-  kept current by each computer's `/v2/watch`: first those that need you
-  (that ask something, or ended a turn since you last looked at them), then
-  those that work, then agents that show no session yet, at a trust dialog
-  say, each opening its pane's screen, then the rest. Each says where it
-  runs, what it does, and what it was last asked or last answered. A
-  permission to run a short command, given as one string and nothing else,
-  shows it whole, with Allow and Deny right there; anything else it asks
-  opens where you answer it. The title counts what needs you. A session that works for another agent, or
-  waits on one, says so. A computer that stops answering keeps its sessions
-  in sight as they were last heard, dimmed, with nothing to do on them until
-  it answers again; while you look at one session, a bar tells you of
-  another that starts to wait on you.
-- **Projects**: the same sessions and agents by the project they run in,
-  the main worktree of their repository (every worktree and directory of a
-  repository is one project), each with a way to start another agent
-  there; then the places agents ran in lately that none runs in now.
+  kept current by each computer's `/v2/watch`.
+  - First, **Needs you**: what asks you something, then turns that ended
+    since you last looked at them, each the longest waiting first, as
+    `tmag jump` goes to them. A turn another agent asked for, with `tmag
+    send --wait` or `--reply`, is that agent's to read: it does not wait on
+    you, and its session says it answered that agent; one that failed, on a
+    rate limit say, waits on you all the same. Each says where it runs,
+    what it asks or what it answered. A permission to run a short command,
+    given as one string and nothing else, shows it whole, with Allow and
+    Deny right there; a turn whose reply shows there is marked Seen there;
+    anything else opens where you answer it. The title counts what needs you.
+  - Then each **project** the other sessions run in, the main worktree of
+    their repository (every worktree and directory of a repository is one
+    project), with a way to start another agent there: its sessions, each
+    right after the session that started it, set in, then agents that show
+    no session yet, at a trust dialog say, each opening its pane's screen.
+    A session is named by its window where you or a start named it. While
+    it works, it says what it says it works on, as it titles its pane, and
+    the tool it has run for a minute or more; where tmag has heard nothing
+    from it for five minutes and no tool runs, it says it is quiet, a guess
+    that it may wait on something tmag cannot see (a Codex question, say),
+    never counted as waiting on you. A session that works for another
+    agent, waits on one, answered one, or was started by one says so.
+  - Then **Recent**: the places agents ran in lately that none runs in now,
+    one per worktree, each a way to start an agent there, with when one
+    last ran there and how many files tracked there it changed and did not
+    commit, as work it left half done.
+
+  A computer that stops answering keeps its sessions in sight as they were
+  last heard, dimmed, with nothing to do on them until it answers again;
+  while you look at one session on a phone, a bar tells you of another that
+  starts to wait on you.
 - **A session**: its last 20 turns, each the prompts it was given (including
   those from other agents and background tasks) and its reply, rendered as
   Markdown, with a way to copy it. tmag shows at most 16 KiB of a reply, and
   Copy takes one it cut whole only while it is the latest the session
   finished; else it copies what shows, and says it is cut. While a turn
   runs, what the agent says it works on, as it titles its pane, for how
-  long, and the last rows of its screen. Its header goes on to the next
-  session that needs you; its menu starts another agent where it runs, or
-  ends this one: its Screen opens with the agent's own `/quit` in the line
+  long, the tool it has run for a minute or more, and the last rows of its
+  screen. Its header goes on to the next session that needs you, and names
+  the sessions it is tied to; its menu shows it in tmux, on a tablet or a
+  computer, switching the terminal you used last at the computer to its
+  pane, starts another agent where it runs, or ends this one: its Screen opens with the agent's own `/quit` in the line
   over the keys, which you send with Enter once you see what its prompt
   holds (a line of your own there stays, and End waits for it). Below them:
   - a box to prompt it, and Stop while a turn runs;
@@ -80,10 +98,13 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
 Start, keys, changes, and an agent's asks need a tmag newer than 0.7.0; the
 directories, repositories and templates the page offers, changes since a
 branch, the devices, the agents a computer has, resuming a conversation, a
-running agent's title and whether a computer sends alerts, one newer than
-0.8.0. On an older one the page leaves them out, compares with HEAD, takes
-a directory as a path, among those its sessions run in, offers every agent,
-and leaves devices to `tmag auth` on the computer.
+running agent's title and whether a computer sends alerts, which turn
+answered an agent, who started a session, windows' names, the tool a
+session runs, what a place left was not committed and showing a session in
+tmux, one newer than 0.8.0. On an older one the page leaves them out,
+counts every turn you have not seen as waiting on you, compares with HEAD,
+takes a directory as a path, among those its sessions run in, offers every
+agent, and leaves devices to `tmag auth` on the computer.
 
 ## Set up with Tailscale
 

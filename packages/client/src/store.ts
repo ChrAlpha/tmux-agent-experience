@@ -12,7 +12,7 @@ import { Computer, type Hooks, type Saved } from './computer'
 import type { InfoDoc, Pane, Place, Session } from './contract'
 import { type Where, where } from './places'
 import { hash, parse, type Route } from './route'
-import { agentName, label } from './view'
+import { agentName, label, windowLabel } from './view'
 
 const stored = 'tmag.computers'
 
@@ -283,21 +283,32 @@ export const paneWhere = ({ c, p }: Bare): Where | undefined => (p.cwd ? where(p
 // its directory is in.
 export const whereIs = ({ c, s }: Entry): Where | undefined => (s.cwd ? where(s.cwd, c.repoAt(s.cwd)) : undefined)
 
+// saidBy is what a place already says of what runs there: its project's
+// name, its branch and its directory's name.
+const saidBy = (w: Where | undefined, dir: string | undefined) => [w?.name, w?.branch, dir?.split('/').pop()]
+
 // labelOf is the name the person or a start gave the window that shows a
 // session, where it says more than its place does.
-export const labelOf = (e: Entry) => label(e.c.view.value, e.s, whereIs(e)?.name)
+export const labelOf = (e: Entry) => label(e.c.view.value, e.s, saidBy(whereIs(e), e.s.cwd))
+
+// paneLabel is the name the person or a start gave a pane's window, where it
+// says more than its place does.
+export const paneLabel = (b: Bare) => windowLabel(b.p, saidBy(paneWhere(b), b.p.cwd))
 
 // called names another session of computer c in what is said of it from
 // here: by its window's label; else, in the same project, by its branch
-// where that differs, or its agent; else by its project, or its id; "an
-// agent" when the page shows it not.
+// where that differs, or its agent where that does, or else its id; else
+// by its project, or its id; "an agent" when the page shows it not.
 export function called(c: Computer, other: Session | undefined, here?: Session): string {
   if (!other) return 'an agent'
   const w = whereIs({ c, s: other })
   const name = labelOf({ c, s: other })
   if (name) return name
   const h = here && whereIs({ c, s: here })
-  if (w && h && w.root === h.root) return w.branch && w.branch !== h.branch ? w.branch : agentName(other.agent)
+  if (w && h && w.root === h.root) {
+    if (w.branch && w.branch !== h.branch) return w.branch
+    return other.agent !== here?.agent ? agentName(other.agent) : other.id.slice(0, 8)
+  }
   return w?.name ?? other.id.slice(0, 8)
 }
 

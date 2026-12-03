@@ -390,14 +390,14 @@ describe('ties of a session an agent started, and of its answer', () => {
 })
 
 // A window's name labels its session where the person or a start gave it
-// one: what tmux named it after the pane's command, or the project's name,
-// labels nothing.
+// one: what tmux named it after the pane's command, or a name its place
+// already says, labels nothing.
 describe('label', () => {
   it('names a session by its window where its window was named', () => {
     const pane = { server: 'x', id: '%1', command: 'claude', agent: 'claude', session: 'a' }
     expect(windowLabel({ ...pane, window: 'reviewer-1' })).toBe('reviewer-1')
     expect(windowLabel({ ...pane, window: 'claude' })).toBe('')
-    expect(windowLabel({ ...pane, window: 'api' }, 'api')).toBe('')
+    expect(windowLabel({ ...pane, window: 'api' }, ['api', undefined])).toBe('')
     expect(windowLabel({ ...pane, window: '  ' })).toBe('')
     expect(windowLabel(undefined)).toBe('')
     const v = apply(empty, {
@@ -406,7 +406,8 @@ describe('label', () => {
       sessions: [session('a', 'idle')],
       panes: [{ ...pane, window: 'fix-auth' }],
     })
-    expect(label(v, find(v, 'a') as Session, 'api')).toBe('fix-auth')
+    expect(label(v, find(v, 'a') as Session, ['api', 'main', 'api'])).toBe('fix-auth')
+    expect(label(v, find(v, 'a') as Session, ['api', 'fix-auth']), 'a branch the place says').toBe('')
   })
 })
 
@@ -453,6 +454,8 @@ describe('step', () => {
     expect(step(viewOf(s), s, p, true, received)).toEqual({ text: 'Bash 4m +1', kind: 'call', ms: 4 * 60_000 })
     // Twenty seconds later by the page, on the computer's clock.
     expect(step(viewOf(s), s, p, true, received + 20_000)?.text).toBe('Bash 4m +1')
+    // A clock that ticks behind the read counts from the read.
+    expect(step(viewOf(s), s, p, true, received - 14_000)?.text).toBe('Bash 4m +1')
     expect(step(viewOf(s), s, pulse({ calls: [{ tool: 'Read', since: at(30_000) }] }), true, received)).toBeNull()
   })
 

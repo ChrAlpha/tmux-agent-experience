@@ -6,8 +6,8 @@ import type { Computer } from '../computer'
 import type { Pane } from '../contract'
 import { where } from '../places'
 import { hash } from '../route'
-import { computers, startText, title } from '../store'
-import { agentName, find, windowLabel } from '../view'
+import { computers, paneLabel, startText, title } from '../store'
+import { agentName, find } from '../view'
 import { KeyBar } from './KeyBar'
 import { Button } from './kit/Button'
 import { Menu } from './kit/Menu'
@@ -77,8 +77,9 @@ export function PaneScreen({ c, pane }: { c: Computer; pane: string }) {
   // It is named as its session will be: by the name its window was given,
   // else by the project its pane is in, the agent first on the line under it.
   const agent = p ? agentName(p.agent || p.command || '') : ''
-  const project = p?.cwd ? where(p.cwd, c.repoAt(p.cwd)).name : ''
-  const label = windowLabel(p, project)
+  const w = p?.cwd ? where(p.cwd, c.repoAt(p.cwd)) : undefined
+  const project = w?.name ?? ''
+  const label = p ? paneLabel({ c, p }) : ''
   const tmux = gone ? null : showInTmux(c, p)
   // What it is known to show: a session, or none yet, as tmag proves it.
   const state = gone ? (p?.session ? 'window closed' : 'no session') : session ? 'started' : 'no session yet'

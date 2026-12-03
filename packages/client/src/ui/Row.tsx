@@ -15,26 +15,13 @@ import {
   labelOf,
   need,
   now,
+  paneLabel,
   paneWhere,
   route,
   title,
   whereIs,
 } from '../store'
-import {
-  agentName,
-  ago,
-  asOf,
-  can,
-  failure,
-  helpers,
-  run,
-  starter,
-  status,
-  step,
-  ties,
-  unwritten,
-  windowLabel,
-} from '../view'
+import { agentName, ago, asOf, can, failure, helpers, run, starter, status, step, ties, unwritten } from '../view'
 import { Lamp, native } from './axiom'
 import { Decision } from './Decision'
 import { useAction } from './kit/action'
@@ -152,7 +139,7 @@ export function PaneRow({ b, in: inProject = false }: { b: Bare; in?: boolean })
   const live = c.live.value
   const several = computers.value.length > 1
   const agent = agentName(p.agent ?? '')
-  const label = windowLabel(p, w?.name)
+  const label = paneLabel(b)
   const pane = `${p.server}:${p.id}`
   const r = route.value
   const open = r.name === 'pane' && r.at === c.name && (r.pane === pane || r.pane === p.id)

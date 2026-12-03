@@ -852,9 +852,11 @@ export class Computer {
   }
 
   // loadLeft reads what the work tree of a place agents left changed, once
-  // for each time tmag names a session last ran there.
+  // for each time tmag names a session last ran there, whatever the read
+  // gave: a tmag that reads no directory but a session's refuses it each
+  // time alike.
   loadLeft(dir: string, at: string) {
-    if (this.#leftAt.get(dir) === at && !this.leftOf(dir).value.error) return
+    if (this.#leftAt.get(dir) === at) return
     this.#leftAt.set(dir, at)
     this.#read(this.leftOf(dir), async (t) => (await api.get<ChangesDoc>(this.base, t, 'changes', { dir })).changes)
   }

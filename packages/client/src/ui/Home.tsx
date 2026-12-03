@@ -288,9 +288,10 @@ function Recent() {
 function LeftRow({ l, path, apart, several }: { l: Left; path: string; apart?: string; several: boolean }) {
   const { c, place, w } = l
   const tree = treeOf(place)
+  const repo = !!place.repo
   useEffect(() => {
-    if (c.can('changes') && place.repo) c.loadLeft(tree, place.at)
-  }, [c, tree, place.at, place.repo])
+    if (c.can('changes') && repo) c.loadLeft(tree, place.at)
+  }, [c, tree, place.at, repo])
   const changes = place.repo ? c.leftOf(tree).value.value : undefined
   const n = changes?.files.filter((f) => f.status !== '??').length ?? 0
   const note =
