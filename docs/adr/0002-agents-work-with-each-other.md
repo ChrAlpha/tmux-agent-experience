@@ -164,7 +164,9 @@ between sessions.
   and the claim released when the delivery proved nothing was taken.
 - **A session keeps what it answered.** A `reply` obligation is bound, as
   a `final` one is, to the turn its prompt starts: one the main agent
-  begins from rest within the pending window. The turn that closes a
+  begins from rest within the pending window while the delivery is still
+  unfollowed by any report of its, so an ask that reached a running turn
+  binds none of the turns after it. The turn that closes a
   `final` obligation, and the turn a `reply` one started when a reply from
   it settles the ask, answered that ask: the session keeps it as
   `answered`, the asker and that turn, in every report of it, until it

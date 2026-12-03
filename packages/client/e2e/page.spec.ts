@@ -1544,6 +1544,12 @@ test('names a session by the window the person named, and its agent beside', asy
   try {
     await expect(row(page, web).locator('.name')).toHaveText('reviewer-1', { timeout: 15_000 })
     await expect(row(page, web).locator('.meta')).toHaveText(/^Codex/)
+    // Among what waits on the person, its project says where it runs.
+    person(`tmag send ${web.session} 'ended under its name'`)
+    await expect(row(page, web)).toHaveClass(/done/, { timeout: 15_000 })
+    await expect(row(page, web).locator('.name')).toHaveText('reviewer-1')
+    await expect(row(page, web).locator('.meta')).toHaveText(/^web · Codex · done/)
+    await row(page, web).getByRole('button', { name: 'Seen' }).click()
   } finally {
     tmux('rename-window', '-t', 'main:reviewer-1', web.name)
   }

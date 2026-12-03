@@ -761,29 +761,35 @@ func TestAnAnsweredAskStaysWithTheTurnThatAnsweredIt(t *testing.T) {
 	}
 }
 
-// A reply ask binds the turn it starts from rest within the pending window,
-// from which a reply answers it; one that reaches a turn already running,
-// or comes long before the next, binds none.
+// A reply ask binds the turn its delivery starts from rest, before any
+// report follows it; one that reaches a turn already running is followed
+// by that turn's reports, and binds no later turn, though the person's
+// begins at once; nor does one whose next turn begins past the pending
+// window.
 func TestAReplyAskBindsTheTurnItStarts(t *testing.T) {
 	asker := eventlog.Actor{Agent: proc.Codex, Session: "a1"}
 	idle := Record{Agent: proc.Claude, ID: "s1", Main: adapter.Idle, Turn: "p0", Since: t0}
-	rec := idle
-	rec.Owe(asker, eventlog.OweReply, 1, t0)
+	ask := func(rec Record, at time.Time) Record {
+		rec.Owe(asker, eventlog.OweReply, 1, at)
+		rec.Queued = at
+		return rec
+	}
+	rec := ask(idle, t0)
 	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0.Add(time.Second))
 	if len(rec.Owes) != 1 || rec.Owes[0].Turn != "p1" {
 		t.Fatalf("the turn a reply ask started is not bound: %+v", rec.Owes)
 	}
-	// The person's turn was running when the ask came.
-	rec = idle
-	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0)
-	rec.Owe(asker, eventlog.OweReply, 1, t0.Add(time.Second))
-	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p2"}, t0.Add(2*time.Second))
+	// The person's turn runs when the ask comes, ends, and the person
+	// begins another at once.
+	rec, _ = Apply(idle, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0)
+	rec = ask(rec, t0.Add(time.Second))
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Idle, Turn: "p1"}, t0.Add(2*time.Second))
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p2"}, t0.Add(3*time.Second))
 	if len(rec.Owes) != 1 || rec.Owes[0].Turn != "" {
-		t.Fatalf("a running turn bound a reply ask: %+v", rec.Owes)
+		t.Fatalf("a turn the ask did not start was bound: %+v", rec.Owes)
 	}
 	// The next turn began past the pending window: the person's.
-	rec = idle
-	rec.Owe(asker, eventlog.OweReply, 1, t0)
+	rec = ask(idle, t0)
 	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0.Add(PendingWindow))
 	if len(rec.Owes) != 1 || rec.Owes[0].Turn != "" {
 		t.Fatalf("a later turn bound a reply ask: %+v", rec.Owes)

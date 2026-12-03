@@ -45,7 +45,9 @@ export function headsUp() {
     heard = new Set(computers.value.filter((c) => c.live.value && c.loaded.value))
     // On the list, and beside it, the row itself is the news.
     if (!first || document.hidden || r.name === 'inbox' || wide.value) return
-    const name = labelOf(first) || whereIs(first)?.name || first.s.id.slice(0, 8)
+    const label = labelOf(first)
+    const project = whereIs(first)?.name
+    const name = label ? `${label}${project ? ` in ${project}` : ''}` : (project ?? first.s.id.slice(0, 8))
     const id = say(
       `${name} ${first.s.state === 'blocked' || first.s.kind === 'error' ? status(first.s) : 'is done'}`,
       false,

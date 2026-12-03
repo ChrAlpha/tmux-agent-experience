@@ -110,6 +110,8 @@ export function Row({ e, in: inProject = false, inset = false }: { e: Entry; in?
           <span class="meta">
             {by && <span class="hidden">started by {called(c, by, s)}, </span>}
             {join([
+              // A window's name in its title, the project's says where it runs.
+              !inProject && label && w?.name,
               (!inProject || label) && agentName(s.agent),
               word(s, ended),
               failure(s),

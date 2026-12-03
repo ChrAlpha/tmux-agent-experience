@@ -279,18 +279,23 @@ function Recent() {
 }
 
 // LeftRow is a place agents left: it reads what the place's work tree
-// changed when it shows, and again once tmag names a later time an agent
-// ran there, and says how many files tracked there changed and were not
-// committed, as work an agent left half done; files it never added are
-// left out, as what a check or a probe left beside the work.
+// changed when it shows, and again as the places are read anew, which
+// loadLeft reads only when tmag names a later time an agent ran there or
+// the last read failed; and says how many files tracked there changed and
+// were not committed, as work an agent left half done; files it never
+// added are left out, as what a check or a probe left beside the work. A
+// read that failed says nothing, rather than what an earlier one said.
 function LeftRow({ l, path, apart, several }: { l: Left; path: string; apart?: string; several: boolean }) {
   const { c, place, w } = l
   const tree = treeOf(place)
   const repo = !!place.repo
+  const listed = c.places.value.began
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each read of the places is a chance to read a failed place again
   useEffect(() => {
     if (c.can('changes') && repo) c.loadLeft(tree, place.at)
-  }, [c, tree, place.at, repo])
-  const changes = place.repo ? c.leftOf(tree).value.value : undefined
+  }, [c, tree, place.at, repo, listed])
+  const read = place.repo ? c.leftOf(tree).value : undefined
+  const changes = read?.error ? undefined : read?.value
   const n = changes?.files.filter((f) => f.status !== '??').length ?? 0
   const note =
     changes && n > 0
