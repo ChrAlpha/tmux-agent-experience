@@ -34,16 +34,17 @@ const (
 const usage = `tmag — agent awareness for tmux
 
 Usage:
-  tmag list     [--mine] [--json]              agents in all tmux panes, or those tied to you
+  tmag list     [--mine] [--json [--calls]]    agents in all tmux panes, or those tied to you;
+                                               with the tool calls each runs and its pane's title
   tmag inspect  <target> [--json] [--events N] one agent, its open requests, the tool calls it
                                                runs and its recent events
   tmag watch    [--since SEQ]                  JSON lines: snapshot, then events
   tmag read     <target> [--lines N | --last | --turns N | --turn ID] [--json]
                                                recent pane output, the agent's last reply, its last
                                                turns, or one of them whole
-  tmag changes  <target> [--base REF] [--file PATH] [--json]
-                                               what the agent's directory changed against HEAD, or since
-                                               it left REF, with its commits; or a file's patch
+  tmag changes  <target> | --dir DIR [--base REF] [--file PATH] [--json]
+                                               what the agent's directory, or DIR, changed against HEAD,
+                                               or since it left REF, with its commits; or a file's patch
   tmag dirs     [DIR] [--json]                 where an agent may start: recent directories, the
                                                agents installed and templates, or a directory's
                                                subdirectories

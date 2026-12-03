@@ -56,9 +56,13 @@ func (a *app) cmdList(args []string) int {
 	fs := flag.NewFlagSet("list", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
 	mine := fs.Bool("mine", false, "")
+	calls := fs.Bool("calls", false, "")
 	pos, err := parse(fs, args)
 	if err == nil && len(pos) > 0 {
 		err = fmt.Errorf("unexpected argument %q", pos[0])
+	}
+	if err == nil && *calls && !a.json {
+		err = errors.New("--calls adds to the JSON document: use it with --json")
 	}
 	if err != nil {
 		return a.usageError("list", err)
@@ -69,6 +73,7 @@ func (a *app) cmdList(args []string) int {
 	if err != nil {
 		return a.fail("list", err)
 	}
+	at := time.Now().UTC()
 	// Ids are cut among every session, which targets resolve among, also
 	// where --mine lists only some of them.
 	ids := make([]string, len(snap.Sessions))
@@ -81,6 +86,14 @@ func (a *app) cmdList(args []string) int {
 		}
 		snap.View = snap.Mine(snap.Caller)
 	}
+	if a.json && *calls {
+		sessions := make([]running, len(snap.Sessions))
+		for i, s := range snap.Sessions {
+			sessions[i] = running{Session: s, Calls: snap.Calls(s), Title: snap.PaneTitle(s)}
+		}
+		a.emit(map[string]any{"seq": snap.Seq, "at": at, "caller": snap.Caller, "sessions": sessions, "panes": snap.Panes})
+		return ExitOK
+	}
 	if a.json {
 		a.emit(map[string]any{"seq": snap.Seq, "caller": snap.Caller, "sessions": snap.Sessions, "panes": snap.Panes})
 		return ExitOK
@@ -90,6 +103,15 @@ func (a *app) cmdList(args []string) int {
 		fmt.Fprintln(a.stderr, "\n"+hint)
 	}
 	return ExitOK
+}
+
+// running is a session as list --calls gives it: with the tool calls it
+// runs and what its pane's title says it works on, which no event reports,
+// so that a client reads them for every session at once.
+type running struct {
+	query.Session
+	Calls []session.Call `json:"calls"`
+	Title string         `json:"title,omitempty"`
 }
 
 // printView lists every agent pane, then every session no pane shows,
@@ -650,11 +672,15 @@ func (a *app) cmdChanges(args []string) int {
 	fs.BoolVar(&a.json, "json", false, "")
 	file := fs.String("file", "", "")
 	base := fs.String("base", "", "")
+	dir := fs.String("dir", "", "")
 	pos, err := parse(fs, args)
-	if err == nil && len(pos) != 1 {
+	switch {
+	case err != nil:
+	case flagSet(fs, "dir") && len(pos) > 0:
+		err = errors.New("--dir names the directory in place of a target")
+	case !flagSet(fs, "dir") && len(pos) != 1:
 		err = errors.New("expected one target")
-	}
-	if err == nil && flagSet(fs, "base") && *base == "" {
+	case flagSet(fs, "base") && *base == "":
 		err = errors.New("--base names a branch, tag or commit")
 	}
 	if err != nil {
@@ -666,14 +692,30 @@ func (a *app) cmdChanges(args []string) int {
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
-	v, _, err := query.Load(ctx, a.store())
-	if err != nil {
-		return a.failOn("changes", pos[0], err)
+	// A directory is read whether or not a session runs there; a target is
+	// an agent's.
+	target := "--dir=" + *dir
+	list := func() (query.Changes, error) { return query.ChangesIn(ctx, *dir, since) }
+	diff := func() (string, string, error) { return query.DiffIn(ctx, *dir, *file, since) }
+	if !flagSet(fs, "dir") {
+		target = pos[0]
+		v, _, err := query.Load(ctx, a.store())
+		if err != nil {
+			return a.failOn("changes", target, err)
+		}
+		list = func() (query.Changes, error) { return query.ListChanges(ctx, v, target, since) }
+		diff = func() (string, string, error) { return query.Diff(ctx, v, target, *file, since) }
+	}
+	failed := func(err error) int {
+		if query.IsUsage(err) {
+			return a.usageError("changes", err)
+		}
+		return a.failOn("changes", target, err)
 	}
 	if *file != "" {
-		patch, commit, err := query.Diff(ctx, v, pos[0], *file, since)
+		patch, commit, err := diff()
 		if err != nil {
-			return a.failOn("changes", pos[0], err)
+			return failed(err)
 		}
 		if a.json {
 			doc := map[string]any{"file": *file, "patch": patch}
@@ -686,9 +728,9 @@ func (a *app) cmdChanges(args []string) int {
 		}
 		return ExitOK
 	}
-	c, err := query.ListChanges(ctx, v, pos[0], since)
+	c, err := list()
 	if err != nil {
-		return a.failOn("changes", pos[0], err)
+		return failed(err)
 	}
 	if a.json {
 		a.emit(map[string]any{"changes": c})

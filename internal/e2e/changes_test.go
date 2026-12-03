@@ -111,6 +111,61 @@ func TestChangesShowWhatAnAgentsDirectoryChanged(t *testing.T) {
 	}
 }
 
+// changes --dir reads a directory as it reads an agent's, whether or not a
+// session runs there: what a place an agent left still holds.
+func TestChangesReadADirectoryNoAgentRunsIn(t *testing.T) {
+	h := start(t)
+	repo := filepath.Join(h.dir, "left")
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("init", "-q")
+	if err := os.WriteFile(filepath.Join(repo, "parse.go"), []byte("package parse\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "-q", "-m", "init")
+	if err := os.WriteFile(filepath.Join(repo, "parse.go"), []byte("package parse\n\nfunc Parse() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if r := h.tmag("", "changes", "--dir", repo); r.code != 0 || r.out != resolved(t, repo)+"\n M parse.go (+2 -0)\n" {
+		t.Fatalf("changes --dir: %d %q", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", "--dir="+repo, "--file", "parse.go"); r.code != 0 || !strings.Contains(r.out, "+func Parse() {}") {
+		t.Fatalf("a file's patch in a directory: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "changes", "--dir="+repo, "--json"); r.code != 0 || !strings.Contains(r.out, `{"path":"parse.go","status":" M","added":2,"removed":0}`) {
+		t.Fatalf("changes --dir --json: %d %s", r.code, r.out)
+	}
+	for _, c := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"--dir=left"}, "no absolute path in its shortest form"},
+		{[]string{"--dir=" + repo + "/../left"}, "no absolute path in its shortest form"},
+		{[]string{"--dir=" + repo, sidA[:8]}, "--dir names the directory in place of a target"},
+		{nil, "expected one target"},
+	} {
+		if r := h.tmag("", append([]string{"changes"}, c.args...)...); r.code != 2 || !strings.Contains(r.out, c.says) {
+			t.Errorf("changes %q: %d %s", c.args, r.code, r.out)
+		}
+	}
+	if r := h.tmag("", "changes", "--dir="+filepath.Join(repo, "parse.go"), "--json"); r.code != 1 || !strings.Contains(r.out, `"code":"not_found"`) {
+		t.Fatalf("changes of a file: %d %s", r.code, r.out)
+	}
+	// Outside a repository there is nothing to read, and no pane to look at.
+	if r := h.tmag("", "changes", "--dir="+h.dir); r.code != 1 || !strings.Contains(r.out, "no git repository") || strings.Contains(r.out, "next:") {
+		t.Fatalf("changes of a directory in no repository: %d %s", r.code, r.out)
+	}
+}
+
 // git reads a repository for changes through a view of tmag's own, so
 // nothing the repository's configuration names runs: no file-system
 // monitor, diff driver, text conversion or filter, and nothing is cached in

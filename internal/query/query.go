@@ -62,6 +62,9 @@ type Session struct {
 	// StartedBy is the first proven agent session whose tmag start of the
 	// session recorded itself.
 	StartedBy *eventlog.Actor `json:"started_by,omitempty"`
+	// Answered is the last ask the session answered, and the turn that
+	// answered it.
+	Answered *eventlog.Answered `json:"answered,omitempty"`
 	// Panes are the panes that show the session.
 	Panes []Shown `json:"panes"`
 }
@@ -142,7 +145,7 @@ func sessionOf(r session.Record, panes []Shown) Session {
 		LastHookAt: r.LastHookAt,
 		ID:         r.ID, Agent: r.Agent, State: r.State(), Kind: r.Kind(), Reason: r.Reason, Turn: r.Turn,
 		Cwd: r.Cwd, Runtime: string(r.Host.Role), Transcript: r.TranscriptRef(), Subagents: r.RunningSubagents(),
-		Capabilities: r.Capabilities(), Requests: r.RequestRefs(), Owes: r.Owes, StartedBy: r.StartedBy, Panes: panes,
+		Capabilities: r.Capabilities(), Requests: r.RequestRefs(), Owes: r.Owes, StartedBy: r.StartedBy, Answered: r.Answered, Panes: panes,
 	}
 	if s.Panes == nil {
 		s.Panes = []Shown{}
@@ -172,6 +175,22 @@ func (v View) Calls(s Session) []session.Call {
 		return []session.Call{}
 	}
 	return rec.Running()
+}
+
+// PaneTitle is what the first pane that shows session s says it works on,
+// from the title the view read with its panes (see TitleOf); "" when no
+// pane shows it or its title names no work.
+func (v View) PaneTitle(s Session) string {
+	if len(s.Panes) == 0 {
+		return ""
+	}
+	first := s.Panes[0]
+	for _, l := range v.links {
+		if p := l.Client.Pane; p.Server == first.Server && p.ID == first.ID {
+			return TitleOf(p.Title, p.Path)
+		}
+	}
+	return ""
 }
 
 // Session returns the session with the given agent and id.

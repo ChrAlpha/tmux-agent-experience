@@ -576,6 +576,36 @@ func TestChangesNameTheirTarget(t *testing.T) {
 	if r := call(s, "GET", "/v2/changes", "", c.Token, "", ""); r.Code != 400 {
 		t.Fatalf("changes without a target: %d", r.Code)
 	}
+	if r := call(s, "GET", "/v2/changes?dir=/w/--json&base=main", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "changes --json --base=main --dir=/w/--json" {
+		t.Fatalf("changes of a directory: %d %q", r.Code, got)
+	}
+	got = nil
+	if r := call(s, "GET", "/v2/changes?dir=/w&target=a", "", c.Token, "", ""); r.Code != 400 || got != nil {
+		t.Fatalf("changes of a target and a directory: %d %q", r.Code, got)
+	}
+}
+
+// A list read with calls=1 lists what each session runs too, and takes no
+// other value.
+func TestListWithCallsRelaysItsFlag(t *testing.T) {
+	var got []string
+	s, _, c := fixture(t, func(ctx context.Context, args []string, in io.Reader, out, stderr io.Writer) int {
+		got = args
+		_, _ = io.WriteString(out, `{"schema":"tmag/v2"}`)
+		return 0
+	})
+	if r := call(s, "GET", "/v2/list?calls=1", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "list --json --calls" {
+		t.Fatalf("list with calls: %d %q", r.Code, got)
+	}
+	if r := call(s, "GET", "/v2/list", "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != "list --json" {
+		t.Fatalf("list: %d %q", r.Code, got)
+	}
+	got = nil
+	for _, q := range []string{"calls=0", "calls=", "calls=true"} {
+		if r := call(s, "GET", "/v2/list?"+q, "", c.Token, "", ""); r.Code != 400 || got != nil {
+			t.Fatalf("list?%s: %d %q", q, r.Code, got)
+		}
+	}
 }
 
 // A dirs read takes a directory literally, or none for where agents ran.

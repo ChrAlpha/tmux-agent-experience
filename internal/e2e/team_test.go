@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
@@ -74,6 +76,9 @@ func TestAnAskIsOwedUntilItsReply(t *testing.T) {
 	typed(t, h, b, sidB, "tmag reply "+sidA+" unasked")
 	readEventually(t, outs[1], "tool 3 tmag reply: refused (unasked)",
 		"next: answer an ask of send --wait in your final message; to tell "+sidA+" something it did not ask for, use tmag send "+sidA+" -")
+	if s, _ := h.sessionOf(sidB); s.Answered != nil {
+		t.Fatalf("a refused reply answered %+v", s.Answered)
+	}
 
 	typed(t, h, a, sidA, "tmag send "+sidB+" --reply -- review the diff")
 	h.waitSession(sidB, "idle")
@@ -90,8 +95,12 @@ func TestAnAskIsOwedUntilItsReply(t *testing.T) {
 	if got := owes(t, h, sidB); got != nil {
 		t.Fatalf("B still owes %+v after its reply", got)
 	}
+	// The reply answered A's ask in the turn B sent it from.
+	if s, _ := h.sessionOf(sidB); s.Answered == nil || s.Answered.To != (eventlog.Actor{Agent: "claude", Session: sidA}) || s.Answered.Turn == "" || s.Answered.Turn != s.Turn {
+		t.Fatalf("B answered %+v in turn %s", s.Answered, s.Turn)
+	}
 	if !slices.ContainsFunc(h.events(sidB), func(e eventlog.Event) bool {
-		return e.Event == eventlog.Owes && e.By != nil && e.By.Session == sidB && e.State != "" && e.Owes == nil
+		return e.Event == eventlog.Owes && e.By != nil && e.By.Session == sidB && e.State != "" && e.Owes == nil && e.Answered != nil
 	}) {
 		t.Fatalf("no Owes event reports the closed ask: %+v", h.events(sidB))
 	}
@@ -172,6 +181,63 @@ func TestAnAskerThatEndsIsOwedNothing(t *testing.T) {
 		_, asker := h.sessionOf(sidA)
 		return ok && !asker && s.Owes == nil
 	})
+	if s, _ := h.sessionOf(sidB); s.Answered != nil {
+		t.Fatalf("B answered an asker that ended: %+v", s.Answered)
+	}
+	f.agrees(h)
+}
+
+// A list with calls says what each session runs and works on, which no
+// event reports: an agent waiting on another runs its tool meanwhile, and
+// the turn that answers it is the one its ask started.
+func TestAListSaysWhatEachSessionRuns(t *testing.T) {
+	h := start(t)
+	f := h.follow()
+	panes, _ := team(t, h, sidA, sidB)
+	h.tmux("select-pane", "-t", panes[0], "-T", "Fixing the parser")
+	h.tmux("send-keys", "-t", panes[0], "tmag send "+sidB+" --wait -- sleep", "Enter")
+	h.waitSession(sidB, "working")
+
+	type listed struct {
+		ID    string         `json:"id"`
+		Turn  string         `json:"turn"`
+		Calls []session.Call `json:"calls"`
+		Title string         `json:"title"`
+	}
+	var doc struct {
+		At       time.Time `json:"at"`
+		Sessions []listed  `json:"sessions"`
+	}
+	of := func(id string) listed {
+		for _, s := range doc.Sessions {
+			if s.ID == id {
+				return s
+			}
+		}
+		return listed{}
+	}
+	h.eventually("a list names A's call", func() bool {
+		r := h.tmag("", "list", "--json", "--calls")
+		doc.Sessions = nil
+		if r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil {
+			return false
+		}
+		a := of(sidA)
+		return len(a.Calls) == 1 && a.Calls[0].Tool == "Bash" && !a.Calls[0].Since.IsZero()
+	})
+	if a, b := of(sidA), of(sidB); a.Title != "Fixing the parser" || b.Calls == nil || len(b.Calls) != 0 || doc.At.IsZero() || doc.At.Before(of(sidA).Calls[0].Since) {
+		t.Fatalf("list --calls: %+v", doc)
+	}
+	if r := h.tmag("", "list", "--calls"); r.code != 2 || !strings.Contains(r.out, "use it with --json") {
+		t.Fatalf("list --calls without --json: %d %s", r.code, r.out)
+	}
+
+	h.tmux("send-keys", "-t", panes[1], "/end", "Enter")
+	h.waitSession(sidB, "idle")
+	h.waitSession(sidA, "idle")
+	if s, _ := h.sessionOf(sidB); s.Answered == nil || s.Answered.To != (eventlog.Actor{Agent: "claude", Session: sidA}) || s.Answered.Turn != s.Turn {
+		t.Fatalf("B answered %+v in turn %s", s.Answered, s.Turn)
+	}
 	f.agrees(h)
 }
 

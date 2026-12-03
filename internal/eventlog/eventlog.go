@@ -81,14 +81,23 @@ type Obligation struct {
 	Since time.Time `json:"since"`
 }
 
+// Answered is the last ask a session answered: the session that asked, and
+// the turn that answered it, the one a final ask started or the one a reply
+// was sent in. A client compares Turn with the session's turn to tell a
+// turn another agent reads from one the person does.
+type Answered struct {
+	To   Actor  `json:"to"`
+	Turn string `json:"turn"`
+}
+
 // Event is one line of the log: a session's state changed (Event names the
 // hook), tmag sent it a prompt, a pane started or stopped showing it, or it
 // ended.
 //
 // An event that carries State reports the session in full: State, Kind,
 // Reason, Turn, Cwd, Runtime, Transcript, Subagents, Capabilities, Requests,
-// Owes and StartedBy are then what the session is, and a field left out is
-// empty.
+// Owes, StartedBy and Answered are then what the session is, and a field
+// left out is empty.
 type Event struct {
 	// LastHookAt is the session's last hook contact when the event was
 	// logged.
@@ -121,6 +130,9 @@ type Event struct {
 	// StartedBy is the proven agent session whose tmag start of the session
 	// was the first to record itself, in every report of the session.
 	StartedBy *Actor `json:"started_by,omitempty"`
+	// Answered is the last ask the session answered, in every report of
+	// the session once it answered one.
+	Answered *Answered `json:"answered,omitempty"`
 	// Pane is the pane an Attach, Detach, Send or Halt is about.
 	Pane *PaneRef `json:"pane,omitempty"`
 	// Evidence is what an Attach rests on.

@@ -256,7 +256,8 @@ const cleanupTimeout = 2 * time.Second
 // releaseReply ends this process's claim: its obligation settled, with the
 // Owes event that reports it, when the reply was delivered, may have been, or
 // its asker ended; the claim released otherwise, so that the reply may run
-// again.
+// again. A reply that reached its asker, or may have, answered the ask in
+// the session's turn; one whose asker ended answered nobody.
 func releaseReply(outer context.Context, log *eventlog.Log, c Caller, claim session.Claim, d Delivery, delivery error) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(outer), cleanupTimeout)
 	defer cancel()
@@ -272,8 +273,14 @@ func releaseReply(outer context.Context, log *eventlog.Log, c Caller, claim sess
 			}
 			return nil
 		}
-		if !rec.Settle(claim.ID) {
+		i := slices.IndexFunc(rec.Owes, func(o eventlog.Obligation) bool { return o.ID == claim.ID })
+		if i < 0 {
 			return nil
+		}
+		to := rec.Owes[i].To
+		rec.Settle(claim.ID)
+		if !errors.Is(delivery, ErrEnded) {
+			rec.Answered = &eventlog.Answered{To: to, Turn: rec.Turn}
 		}
 		ev := eventlog.Event{Event: eventlog.Owes}
 		c.stamp(&ev)

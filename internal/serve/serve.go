@@ -634,8 +634,19 @@ func (s *Server) relay(w http.ResponseWriter, r *http.Request, args []string, in
 	_, _ = w.Write(out.Bytes())
 	return code
 }
+
+// list relays every session and pane, with calls=1 also what each session
+// runs and says it works on.
 func (s *Server) list(w http.ResponseWriter, r *http.Request) {
-	s.relay(w, r, []string{"list", "--json"}, nil)
+	args := []string{"list", "--json"}
+	if q := r.URL.Query(); q.Has("calls") {
+		if q.Get("calls") != "1" {
+			fail(w, 400, "usage", "calls takes 1")
+			return
+		}
+		args = append(args, "--calls")
+	}
+	s.relay(w, r, args, nil)
 }
 func (s *Server) inspect(w http.ResponseWriter, r *http.Request) {
 	target := r.URL.Query().Get("target")
@@ -677,11 +688,13 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 	s.relay(w, r, append(args, "--", q.Get("target")), nil)
 }
 
-// changes relays what an agent's directory changed, or one file's patch.
+// changes relays what an agent's directory, or a directory dir names,
+// changed, or one file's patch.
 func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	if q.Get("target") == "" {
-		fail(w, 400, "usage", "target is required")
+	target, dir := q.Get("target"), q.Get("dir")
+	if (target == "") == (dir == "") {
+		fail(w, 400, "usage", "one of target and dir is required")
 		return
 	}
 	args := []string{"changes", "--json"}
@@ -691,7 +704,11 @@ func (s *Server) changes(w http.ResponseWriter, r *http.Request) {
 	if q.Has("base") {
 		args = append(args, "--base="+q.Get("base"))
 	}
-	s.relay(w, r, append(args, "--", q.Get("target")), nil)
+	if dir != "" {
+		s.relay(w, r, append(args, "--dir="+dir), nil)
+		return
+	}
+	s.relay(w, r, append(args, "--", target), nil)
 }
 
 // dirs relays where an agent may start, or a directory's subdirectories.

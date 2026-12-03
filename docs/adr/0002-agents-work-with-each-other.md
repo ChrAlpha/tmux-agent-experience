@@ -162,6 +162,13 @@ between sessions.
   reports it. The obligation is settled, with an `Owes` event, once the
   reply was delivered or may have been, a channel having begun to write it,
   and the claim released when the delivery proved nothing was taken.
+- **A session keeps what it answered.** The turn that closes a `final`
+  obligation, and the reply that settles a `reply` one, answered that ask:
+  the session keeps it as `answered`, the asker and that turn, in every
+  report of it, until it answers another. A reply whose asker ended
+  answered nobody, and taking an ask back answers nothing. A client
+  compares its turn with the session's to tell a turn another agent reads
+  from one the person does, without reading the transcript.
 - **A reply is invited.** A message tmag queued for an agent holds off the
   next one until the agent reaches its next step (ADR 0001); a reply or a
   notice is not held off by it, since the asker invited it and its
