@@ -131,8 +131,9 @@
     color: var(--text-2);
     font: var(--type-caption);
   }
-  /* What the turn that runs does: what the agent says it works on and for
-     how long, with the last rows its pane shows; or what it asks. */
+  /* What the turn that runs does: what the agent says it works on, for
+     how long and the tool it runs, with the last rows its pane shows; or
+     what it asks. */
   .running {
     display: flex;
     flex-direction: column;
@@ -144,9 +145,16 @@
   .running-line {
     font: var(--type-secondary);
   }
-  .running-time {
+  .running-time,
+  .running-step {
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
+  }
+  /* The guess that it waits on what tmag cannot see: muted, as a guess. */
+  .running-quiet {
+    color: var(--text-2);
+    font: var(--type-caption);
+    font-style: italic;
   }
   .tail {
     display: block;

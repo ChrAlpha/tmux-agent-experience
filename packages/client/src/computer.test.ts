@@ -261,3 +261,144 @@ describe('the watch', () => {
     c.forget()
   })
 })
+
+// What a computer's sessions run is read apart from the watch, while one
+// of them works and the watch delivers: a read a beat after the last one
+// ended, never two at once.
+describe('pulse', () => {
+  const working = { id: 'w', agent: 'claude', state: 'working', turn: 't1', capabilities: [] }
+  const frame = (id: number, doc: unknown) => `id: ${id}\nevent: doc\ndata: ${JSON.stringify(doc)}\n\n`
+  const runs = (at: string) => ({
+    schema: 'tmag/v2',
+    seq: 1,
+    at,
+    sessions: [{ ...working, calls: [{ tool: 'Bash', since: '2026-12-03T10:00:00Z' }], title: 'Fixing the parser' }],
+    panes: [],
+  })
+
+  // computer serves a watch whose stream the test holds, and holds each
+  // read of what its sessions run until the test answers it.
+  function computer() {
+    vi.useFakeTimers({ now: 1_000_000 })
+    let stream: ReadableStreamDefaultController<Uint8Array> | undefined
+    const reads: ((r: Response) => void)[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (input) => {
+        const url = new URL(String(input), 'http://page')
+        if (url.pathname === '/v2/info')
+          return answer({ schema: 'tmag/v2', version: '0.9.0', instance: 'i1', operations: ['list', 'watch'] })
+        if (url.pathname === '/v2/list') {
+          expect(url.searchParams.get('calls')).toBe('1')
+          return new Promise<Response>((go) => reads.push(go))
+        }
+        const body = new ReadableStream<Uint8Array>({
+          start(c) {
+            stream = c
+            c.enqueue(new TextEncoder().encode(frame(1, { type: 'snapshot', seq: 1, sessions: [working], panes: [] })))
+          },
+        })
+        return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+      }),
+    )
+    const c = new Computer({ name: '', credential }, hooks)
+    void c.connect()
+    const report = (id: number, doc: unknown) => stream?.enqueue(new TextEncoder().encode(frame(id, doc)))
+    return { c, reads, report }
+  }
+
+  it('reads while a session works, a beat after the last read ended, one at a time', async () => {
+    const { c, reads, report } = computer()
+    await vi.waitFor(() => expect(reads).toHaveLength(1))
+    // The read on its way holds off the next, however long it takes.
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(reads).toHaveLength(1)
+    reads[0]?.(answer(runs('2026-12-03T10:05:00Z')))
+    await vi.waitFor(() => expect(c.pulse.value.value?.runs.get('claude/w')?.title).toBe('Fixing the parser'))
+    expect(c.pulse.value.value?.at).toBe(Date.parse('2026-12-03T10:05:00Z'))
+    await vi.advanceTimersByTimeAsync(14_000)
+    expect(reads).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(reads).toHaveLength(2)
+    // Once nothing works, the read on its way is the last.
+    report(2, {
+      type: 'event',
+      event: {
+        seq: 2,
+        time: '2026-12-03T10:06:00Z',
+        agent: 'claude',
+        session: 'w',
+        event: 'Stop',
+        state: 'idle',
+        turn: 't1',
+      },
+    })
+    await vi.waitFor(() => expect(c.view.value.sessions.get('claude/w')?.state).toBe('idle'))
+    reads[1]?.(answer(runs('2026-12-03T10:06:00Z')))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reads).toHaveLength(2)
+    // A session that works again is read at once, the last read a beat old.
+    report(3, {
+      type: 'event',
+      event: {
+        seq: 3,
+        time: '2026-12-03T10:07:00Z',
+        agent: 'claude',
+        session: 'w',
+        event: 'UserPromptSubmit',
+        state: 'working',
+        turn: 't2',
+      },
+    })
+    await vi.waitFor(() => expect(reads).toHaveLength(3))
+    c.forget()
+  })
+
+  it('keeps what it read when a read fails', async () => {
+    const { c, reads } = computer()
+    await vi.waitFor(() => expect(reads).toHaveLength(1))
+    reads[0]?.(answer(runs('2026-12-03T10:05:00Z')))
+    await vi.waitFor(() => expect(c.pulse.value.value).toBeDefined())
+    await vi.advanceTimersByTimeAsync(15_000)
+    reads[1]?.(new Response('', { status: 502 }))
+    await vi.waitFor(() => expect(c.pulse.value.error).toBeDefined())
+    expect(c.pulse.value.value?.runs.get('claude/w')?.calls).toHaveLength(1)
+    c.forget()
+  })
+
+  it('reads no more from a tmag that does not say what they run, until it says what it is again', async () => {
+    const { c, reads } = computer()
+    await vi.waitFor(() => expect(reads).toHaveLength(1))
+    // A tmag of before answers a list, without what the sessions run.
+    reads[0]?.(answer({ schema: 'tmag/v2', seq: 1, sessions: [working], panes: [] }))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(reads).toHaveLength(1)
+    expect(c.pulse.value).toEqual({})
+    c.learn({ version: '0.9.0', instance: 'i1', operations: ['list', 'watch'] })
+    c.wake()
+    await vi.waitFor(() => expect(reads).toHaveLength(2))
+    c.forget()
+  })
+})
+
+// What a place agents left holds is read once each time tmag names a later
+// time an agent ran there.
+describe('left', () => {
+  it('reads what a place changed once for each time a session last ran there', async () => {
+    const asked: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (input) => {
+        asked.push(new URL(String(input), 'http://page').search)
+        return answer({ schema: 'tmag/v2', ...changes('main', ['a.go']) })
+      }),
+    )
+    const c = new Computer({ name: '', credential }, hooks)
+    c.loadLeft('/r/.worktrees/a', '2026-12-03T10:00:00Z')
+    await vi.waitFor(() => expect(c.leftOf('/r/.worktrees/a').value.value?.files).toHaveLength(1))
+    c.loadLeft('/r/.worktrees/a', '2026-12-03T10:00:00Z')
+    c.loadLeft('/r/.worktrees/a', '2026-12-03T11:00:00Z')
+    await vi.waitFor(() => expect(asked).toHaveLength(2))
+    expect(asked).toEqual(['?dir=%2Fr%2F.worktrees%2Fa', '?dir=%2Fr%2F.worktrees%2Fa'])
+  })
+})

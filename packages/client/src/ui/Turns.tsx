@@ -6,7 +6,7 @@ import type { Prompt, Session as S, Turn } from '../contract'
 import { explain } from '../explain'
 import { hash } from '../route'
 import { title } from '../store'
-import { cut, paneOf, status, unwritten } from '../view'
+import { cut, paneOf, span, status, step, unwritten } from '../view'
 import { Surface } from './axiom'
 import { Copy, Down } from './icons'
 import { cls } from './kit/cls'
@@ -139,19 +139,29 @@ function elapsed(since: string | undefined, at: number): string {
 }
 
 // Running is what a session does in the turn it works on: what it says it
-// works on, as its pane's title, read with its screen, says, and for how
-// long, with the last rows its pane shows, which open its screen.
+// works on, as its pane's title, read with its screen, says, for how long,
+// and the tool it runs, with the last rows its pane shows, which open its
+// screen. Where tmag has heard nothing from it for long, with no tool
+// running, it says so, as the guess it is.
 function Running({ c, id, s, watch }: { c: Computer; id: string; s: S; watch: () => void }) {
   const at = useSecond(true)
   const screen = paneOf(c.view.value, s) ? c.screenOf(id).value.value : undefined
   const said = screen?.title
+  const doing = step(c.view.value, s, c.pulse.value.value, c.live.value, at)
   return (
     <div class="running">
       <Dots />
       <p class="running-line">
         <span class="word working">{said || status(s)}</span>
         <span class="running-time"> · {elapsed(s.since, at)}</span>
+        {doing && doing.kind !== 'quiet' && <span class="running-step"> · {doing.text}</span>}
       </p>
+      {doing?.kind === 'quiet' && (
+        <p class="running-quiet">
+          tmag has heard nothing from it for {span(doing.ms, true)} and no tool runs. It may be thinking, or asking
+          something on its screen that tmag cannot see.
+        </p>
+      )}
       {screen && (
         <a
           class="tail"

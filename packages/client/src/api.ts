@@ -137,6 +137,13 @@ export function act<T = unknown>(base: string, token: string, action: Action): P
       signal,
     })
     const doc = await res.json().catch(() => null)
+    // A jump changes no session and logs nothing: it names the pane it
+    // shows and the client that shows it, and no seq.
+    if (action.verb === 'jump') {
+      if (doc?.schema === 'tmag/v2' && typeof doc.pane?.id === 'string' && typeof doc.client === 'string')
+        return doc as T
+      throw new Failure(res.status, 'receipt', 'the computer answered without a readable tmag receipt')
+    }
     if (doc?.schema === 'tmag/v2' && typeof doc.seq === 'number') {
       // A start names its session; one that opened an agent's picker of
       // conversations names its pane, and no session yet.

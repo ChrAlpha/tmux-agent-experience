@@ -4,11 +4,37 @@ import { useEffect } from 'preact/hooks'
 import type { Computer } from '../computer'
 import type { Request, Session, Turn } from '../contract'
 import { answered } from '../explain'
-import { snippet } from '../places'
+import { snippet, unprompted } from '../places'
 import { ask, asked, permission, quick, shown, unanswerable, whole } from '../requests'
 import { hash } from '../route'
-import { type Bare, computers, type Entry, needs, now, paneWhere, route, title, whereIs } from '../store'
-import { agentName, ago, asOf, can, failure, helpers, status, ties, unwritten } from '../view'
+import {
+  type Bare,
+  called,
+  computers,
+  type Entry,
+  labelOf,
+  need,
+  now,
+  paneWhere,
+  route,
+  title,
+  whereIs,
+} from '../store'
+import {
+  agentName,
+  ago,
+  asOf,
+  can,
+  failure,
+  helpers,
+  run,
+  starter,
+  status,
+  step,
+  ties,
+  unwritten,
+  windowLabel,
+} from '../view'
 import { Lamp, native } from './axiom'
 import { Decision } from './Decision'
 import { useAction } from './kit/action'
@@ -17,18 +43,23 @@ import { cls } from './kit/cls'
 import { say } from './kit/Snackbar'
 import { Place } from './kit/Tag'
 
-// Row is a session in a list: where it runs (its project in the inbox, the
-// agent and where in the project among a project's sessions), what it
-// does, and what it last said or was asked. An edge in the margin says
-// whether it waits on the person, works, or ended a turn they have not
-// seen. A permission to run a command the row shows whole, or a question
-// with a few short options, is answered right there; anything else it asks
-// opens the session. A computer that stopped answering shows its sessions
-// as they were when it last did, with nothing to do on them.
-export function Row({ e, in: inProject = false }: { e: Entry; in?: boolean }) {
+// Row is a session in a list: the name its window was given, or where it
+// runs (its project among what waits on the person, its agent among a
+// project's sessions) and where in its project; what it does, and while it
+// works, the step it is at; how it ties to another session; and what it
+// last said, was asked, or says it works on. An edge in the margin says
+// whether it asks something, failed, ended a turn for the person, or
+// works. A permission to run a command the row shows whole, or a question
+// with a few short options, is answered right there, and a turn whose
+// reply it shows is marked seen there; anything else it asks opens the
+// session. A session listed right after the one that started it is set in,
+// and says so only to what reads the page aloud. A computer that stopped
+// answering shows its sessions as they were when it last did, with nothing
+// to do on them.
+export function Row({ e, in: inProject = false, inset = false }: { e: Entry; in?: boolean; inset?: boolean }) {
   const { c, s } = e
   const w = whereIs(e)
-  const waits = needs(e)
+  const why = need(e)
   const live = c.live.value
   const several = computers.value.length > 1
   // A session's last turn is read for the list as its state or turn changes:
@@ -51,14 +82,32 @@ export function Row({ e, in: inProject = false }: { e: Entry; in?: boolean }) {
     }, 1000)
     return () => clearInterval(again)
   }, [c, s.id, at, late])
-  const ended = waits && s.state === 'idle'
-  const name = inProject ? agentName(s.agent) : (w?.name ?? s.id.slice(0, 8))
-  const tie = ties(c.view.value, s)[0]
-  const request = s.state === 'blocked' ? s.requests.find((r) => !c.answered.value.has(r.id)) : undefined
+  const ended = why === 'done' || why === 'failed'
+  const label = labelOf(e)
+  const name = label || (inProject ? agentName(s.agent) : (w?.name ?? s.id.slice(0, 8)))
+  const view = c.view.value
+  // An inset row stands under the session that started it, which says it.
+  const all = ties(view, s, now.value).filter((t) => !inset || t.text !== 'started by')
+  const tie = all[0]
+  const alike = tie ? all.filter((t) => t.text === tie.text).length - 1 : 0
+  const by = inset ? starter(view, s) : undefined
+  const doing = s.state === 'working' ? step(view, s, c.pulse.value.value, live, now.value) : null
+  const request = s.state === 'blocked' ? s.requests.find((r) => !c.decided.value.has(r.id)) : undefined
   const r = route.value
   const open = r.name === 'session' && r.at === c.name && r.id === s.id
   return (
-    <li class={cls('row', s.state, waits && 'waits', ended && 'done', !live && 'stale', open && 'current')}>
+    <li
+      class={cls(
+        'row',
+        s.state,
+        why && 'waits',
+        why === 'done' && 'done',
+        why === 'failed' && 'failed',
+        inset && 'inset',
+        !live && 'stale',
+        open && 'current',
+      )}
+    >
       <ax-pressure class="row-press" onDragStartCapture={native}>
         <Lamp />
         <a
@@ -72,19 +121,22 @@ export function Row({ e, in: inProject = false }: { e: Entry; in?: boolean }) {
             <span class="when">{live ? ago(s.since, now.value) : asOf(c.heard.value)}</span>
           </span>
           <span class="meta">
+            {by && <span class="hidden">started by {called(c, by, s)}, </span>}
             {join([
-              !inProject && agentName(s.agent),
+              (!inProject || label) && agentName(s.agent),
               word(s, ended),
               failure(s),
-              tie && `${tie.text} ${whereIs({ c, s: tie.s })?.name ?? tie.s.id.slice(0, 8)}`,
-              helpers(s),
+              doing && <span class={cls('step', doing.kind)}>{doing.text}</span>,
+              tie && `${tie.text} ${called(c, tie.s, s)}${alike ? ` +${alike}` : ''}`,
+              doing?.kind !== 'subagents' && helpers(s),
               several && !inProject && title(c),
             ])}
           </span>
-          {request ? <Asking c={c} s={s} r={request} /> : <Said c={c} s={s} full={waits} />}
+          {request ? <Asking c={c} s={s} r={request} /> : <Said c={c} s={s} full={!!why} />}
         </a>
       </ax-pressure>
       {request && live && !open && <Quick key={request.id} c={c} s={s} r={request} name={name} />}
+      {!request && ended && live && !open && <Seen c={c} s={s} />}
     </li>
   )
 }
@@ -100,6 +152,7 @@ export function PaneRow({ b, in: inProject = false }: { b: Bare; in?: boolean })
   const live = c.live.value
   const several = computers.value.length > 1
   const agent = agentName(p.agent ?? '')
+  const label = windowLabel(p, w?.name)
   const pane = `${p.server}:${p.id}`
   const r = route.value
   const open = r.name === 'pane' && r.at === c.name && (r.pane === pane || r.pane === p.id)
@@ -109,11 +162,13 @@ export function PaneRow({ b, in: inProject = false }: { b: Bare; in?: boolean })
         <Lamp />
         <a class="row-link" href={hash({ name: 'pane', at: c.name, pane })} aria-current={open ? 'page' : undefined}>
           <span class="line1">
-            <span class="name">{inProject ? agent : (w?.name ?? agent)}</span>
+            <span class="name">{label || (inProject ? agent : (w?.name ?? agent))}</span>
             <Place w={w} />
             {!live && <span class="when">{asOf(c.heard.value)}</span>}
           </span>
-          <span class="meta">{join([!inProject && agent, 'no session yet', several && !inProject && title(c)])}</span>
+          <span class="meta">
+            {join([(!inProject || label) && agent, 'no session yet', several && !inProject && title(c)])}
+          </span>
         </a>
       </ax-pressure>
     </li>
@@ -142,15 +197,33 @@ export function word(s: Session, ended = false): ComponentChildren {
 // latest.
 const current = (s: Session, last: Turn | null): Turn | null => (last && (!s.turn || last.id === s.turn) ? last : null)
 
-// Said is what a session was last asked while it works, and what it last
-// answered once it is idle.
+// Said is what a session says it works on while it works, as its pane's
+// title names it, else what it was last asked, without the line tmag
+// writes over an agent's prompt; and what it last answered once it is idle.
 function Said({ c, s, full }: { c: Computer; s: Session; full: boolean }) {
+  const works = s.state === 'working' ? run(c.pulse.value.value, s)?.title : undefined
+  if (works) return <span class={cls('said', 'asked', full && 'full')}>{works}</span>
   const last = current(s, c.latest(s.id) ?? null)
   if (!last) return null
-  const prompt = last.prompts[last.prompts.length - 1]?.text ?? ''
+  const prompt = unprompted(last.prompts[last.prompts.length - 1]?.text ?? '')
   const text = s.state === 'idle' && last.reply ? last.reply : prompt
   if (!text) return null
   return <span class={cls('said', s.state !== 'idle' && 'asked', full && 'full')}>{snippet(text)}</span>
+}
+
+// Seen marks seen, from the list, a turn a session ended for the person,
+// where the row shows its reply: it waits on them no more, as when they
+// open the session.
+function Seen({ c, s }: { c: Computer; s: Session }) {
+  const last = current(s, c.latest(s.id) ?? null)
+  if (!last?.reply || last.id !== s.turn) return null
+  return (
+    <div class="quick">
+      <Button compact kind="neutral" onClick={() => c.looked(s.id)}>
+        Seen
+      </Button>
+    </div>
+  )
 }
 
 // Asking is what a session asks the person, read as its request is.

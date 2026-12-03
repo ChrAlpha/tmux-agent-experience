@@ -1,7 +1,8 @@
 // A computer the page works with: its credential, the view its watch keeps
-// current, what a session of it shows (its turns, its screen, its requests,
-// its directory's changes since the base they are compared with), where its
-// agents may start (the places its sessions ran in, with their repositories,
+// current, what its sessions run while one works, what a session of it
+// shows (its turns, its screen, its requests, its directory's changes since
+// the base they are compared with), where its agents may start (the places
+// its sessions ran in, with their repositories, what a place left holds,
 // and its directories) and the devices it admits, read when shown, what the
 // page sent it until its turns show it, and what the person has seen of it.
 // Of all that, the page keeps only the credential and what was seen, in this
@@ -26,6 +27,7 @@ import {
   type Repo,
   type RequestDoc,
   type RevokedDoc,
+  type RunsDoc,
   type ScreenDoc,
   type Turn,
   type TurnsDoc,
@@ -33,16 +35,15 @@ import {
 import { type Comment, isComment } from './patch'
 import {
   apply,
-  done,
   empty,
   find,
   firstSeen,
   follows,
   kept,
   look,
+  type Pulse,
   type Seen,
   type Sent,
-  sessions,
   told,
   unread,
   type View,
@@ -96,6 +97,9 @@ const noBase = (e: unknown) => e instanceof api.Failure && e.code === 'no_base'
 /** How many of a session's last turns the page reads. */
 export const lastTurns = 20
 
+/** How often the page reads what a computer's sessions run, while one works: the lists' clock. */
+export const beat = 15_000
+
 /** What the store does as a computer learns of itself. */
 export interface Hooks {
   /** What the page keeps of it changed. */
@@ -140,23 +144,22 @@ export class Computer {
   readonly info = signal<InfoDoc | null>(null)
   /** What the person has seen of it, once its instance is known. */
   readonly seen = signal<Seen | null>(null)
-  /** Requests answered from this page, hidden before the watch says so. */
-  readonly answered = signal<ReadonlySet<string>>(new Set())
+  /** Requests the person decided from this page, hidden before the watch says they closed. */
+  readonly decided = signal<ReadonlySet<string>>(new Set())
   /** Where its agents may start, and the repositories of its sessions' directories. */
   readonly places = signal<Read<PlacesDoc['places']>>({})
   /** The credentials it admits: this device's, and every other's. */
   readonly devices = signal<Read<Device[]>>({})
+  /** What its sessions run, by the last read of them (pulse). */
+  readonly pulse = signal<Read<Pulse>>({})
 
   /** Its version, when it is older than the page needs. */
   readonly outdated = computed(() => {
     const v = this.info.value?.version
     return v && older(v, minimum) ? v : ''
   })
-  /** Its sessions that ended a turn the person has not seen end. */
-  readonly done = computed(() => {
-    const seen = this.seen.value
-    return seen ? sessions(this.view.value).filter((s) => done(s, seen)).length : 0
-  })
+  /** Whether one of its sessions works. */
+  readonly #works = computed(() => [...this.view.value.sessions.values()].some((s) => s.state === 'working'))
 
   readonly #hooks: Hooks
   /** What storage held of what was seen: not looked up yet, none, or that. */
@@ -197,6 +200,16 @@ export class Computer {
   readonly #writing = new Map<string, Signal<Comment | null>>()
   readonly #running = new Map<Signal<unknown>, { again: boolean }>()
   #begun = 0
+  /** The next read of what its sessions run, once one is due. */
+  #beat: ReturnType<typeof setTimeout> | undefined
+  /** Whether a read of what its sessions run is on its way. */
+  #beating = false
+  /** When the last read of what its sessions run ended. */
+  #beaten = 0
+  /** Whether it answered a read of what its sessions run without saying, as a tmag of before does: asked again once it said what it is. */
+  #pulseless = false
+  readonly #left = new Map<string, Signal<Read<ChangesDoc['changes']>>>()
+  readonly #leftAt = new Map<string, string>()
 
   constructor(saved: Saved, hooks: Hooks) {
     this.name = saved.name
@@ -208,6 +221,11 @@ export class Computer {
       this.#keptFrom()
       this.#lookUp(saved.instance)
     }
+    // What its sessions run is read from the moment one works while its
+    // watch delivers.
+    effect(() => {
+      if (this.live.value && this.#works.value) this.#pulseSoon()
+    })
   }
 
   /** How the page keeps it. */
@@ -351,6 +369,8 @@ export class Computer {
   learn(info: InfoDoc) {
     if (this.#gone) return
     this.info.value = info
+    // It may have updated tmag: what its sessions run is asked again.
+    this.#pulseless = false
     // A computer is the instance its info names: one that names none is no
     // computer the page works with, and shows nothing until it names one.
     if (!info.instance) {
@@ -430,6 +450,8 @@ export class Computer {
   stop() {
     clearTimeout(this.#retry)
     clearTimeout(this.#ask)
+    clearTimeout(this.#beat)
+    this.#beat = undefined
     this.#stream?.abort()
     this.#stream = null
     this.live.value = false
@@ -446,6 +468,54 @@ export class Computer {
   wake() {
     if (this.#stream && Date.now() - this.#heard > 20_000) this.#stream.abort()
     else void this.connect()
+    this.#pulseSoon()
+  }
+
+  // pulsing says whether what its sessions run is read now: while the page
+  // shows, its watch delivers and one of them works, where it serves a list
+  // and says what they run.
+  #pulsing() {
+    const hidden = typeof document !== 'undefined' && document.hidden
+    return !this.#gone && !this.#pulseless && !hidden && this.live.value && this.#works.value && this.can('list')
+  }
+
+  // pulseSoon reads what its sessions run once the last read is a beat old,
+  // at once for the first, one read after another.
+  #pulseSoon() {
+    if (this.#beat !== undefined || this.#beating || !this.#pulsing()) return
+    const wait = Math.max(0, this.#beaten + beat - Date.now())
+    this.#beat = setTimeout(() => {
+      this.#beat = undefined
+      void this.#pulseRead()
+    }, wait)
+  }
+
+  // pulseRead reads what every session runs and says it works on, with when
+  // tmag read it, which no event reports, apart from the view the watch
+  // rebuilds; then the next, a beat after, while it is due. A failed read
+  // keeps what came before. A tmag that does not say what they run says
+  // nothing more of it until it says what it is again.
+  async #pulseRead() {
+    if (!this.#pulsing()) return
+    this.#beating = true
+    const began = ++this.#begun
+    try {
+      const doc = await this.#authorized((t) => api.get<RunsDoc>(this.base, t, 'list', { calls: 1 }))
+      if (this.#gone) return
+      if (typeof doc.at !== 'string' || !doc.sessions?.every((r) => Array.isArray(r.calls))) {
+        this.#pulseless = true
+        this.pulse.value = {}
+        return
+      }
+      const runs = new Map(doc.sessions.map((r) => [`${r.agent}/${r.id}`, r]))
+      this.pulse.value = { value: { at: Date.parse(doc.at), received: Date.now(), runs }, began }
+    } catch (e) {
+      if (!this.#gone) this.pulse.value = { ...this.pulse.value, error: e as Error }
+    } finally {
+      this.#beating = false
+      this.#beaten = Date.now()
+      this.#pulseSoon()
+    }
   }
 
   #slot<T>(m: Map<string, Signal<Read<T>>>, key: string): Signal<Read<T>> {
@@ -472,6 +542,8 @@ export class Computer {
   lastOf = (id: string) => this.#slot(this.#last, id)
   /** A directory's subdirectories and repository. */
   dirOf = (path: string) => this.#slot(this.#dirs, path)
+  /** What the work tree of a place agents left changed against HEAD. */
+  leftOf = (dir: string) => this.#slot(this.#left, dir)
 
   /**
    * A session's last turn as last read, by its own read or by the read of
@@ -779,6 +851,14 @@ export class Computer {
     )
   }
 
+  // loadLeft reads what the work tree of a place agents left changed, once
+  // for each time tmag names a session last ran there.
+  loadLeft(dir: string, at: string) {
+    if (this.#leftAt.get(dir) === at && !this.leftOf(dir).value.error) return
+    this.#leftAt.set(dir, at)
+    this.#read(this.leftOf(dir), async (t) => (await api.get<ChangesDoc>(this.base, t, 'changes', { dir })).changes)
+  }
+
   loadPlaces() {
     this.#read(this.places, async (t) => (await api.get<PlacesDoc>(this.base, t, 'dirs', {})).places)
   }
@@ -828,7 +908,7 @@ export class Computer {
     }
     // What another instance answers at this address since is not this one's.
     if (this.instance !== instance) return result
-    if (action.verb === 'answer') this.answered.value = new Set(this.answered.value).add(action.request)
+    if (action.verb === 'answer') this.decided.value = new Set(this.decided.value).add(action.request)
     if (action.verb === 'interrupt' && was?.turn) this.#stopped.set(action.target, was.turn)
     if (send && follows(text)) {
       const into = this.sentTo(action.target)

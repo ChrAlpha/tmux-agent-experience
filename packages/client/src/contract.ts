@@ -20,7 +20,15 @@ export function older(version: string, than: string): boolean {
   return false
 }
 
-export type State = 'idle' | 'working' | 'blocked'
+/** What a session is: unknown before its agent reported a state. */
+export type State = 'idle' | 'working' | 'blocked' | 'unknown'
+
+/** An agent session, as an obligation or a start names it. */
+export interface Actor {
+  agent: string
+  session?: string
+  subagent?: string
+}
 
 /** A prompt a session waits on: a permission, a question or a plan. */
 export interface Request {
@@ -36,11 +44,19 @@ export interface Request {
 export interface Obligation {
   id: string
   /** The session that asked. */
-  to: { agent: string; session?: string }
+  to: Actor
   /** final: what the turn it started ends with; reply: a `tmag reply`. */
   kind: 'final' | 'reply'
   depth: number
+  /** The turn a final ask started, once the session reported it. */
+  turn?: string
   since: string
+}
+
+/** The last ask a session answered: the session that asked, and the turn that answered it. */
+export interface Answered {
+  to: Actor
+  turn: string
 }
 
 export interface Session {
@@ -60,12 +76,20 @@ export interface Session {
   subagents: string[]
   /** The answers it owes the sessions that asked it, oldest first. */
   owes: Obligation[]
+  /** The agent session whose start of it recorded itself first. */
+  started_by?: Actor
+  /** The last ask it answered. */
+  answered?: Answered
+  /** When tmag last heard from it, which no event reports alone. */
+  last_hook_at?: string
 }
 
 export interface Pane {
   server: string
   id: string
   target?: string
+  /** Its window's name, as tmux shows it. */
+  window?: string
   cwd?: string
   command?: string
   agent?: string
@@ -92,12 +116,40 @@ export interface Event {
   requests?: Request[]
   subagents?: string[]
   owes?: Obligation[]
+  started_by?: Actor
+  answered?: Answered
+  last_hook_at?: string
 }
 
 export type WatchDoc =
   | { type: 'snapshot'; seq: number; sessions?: Partial<Session>[]; panes?: Pane[] }
   | { type: 'event'; event: Event }
   | { type: 'panes'; panes?: Pane[] }
+
+/** A tool call a session runs, since tmag saw it start; `agent` names the subagent that called it. */
+export interface Call {
+  tool: string
+  agent?: string
+  since?: string
+}
+
+/** A session as `list --json --calls` gives it: what it runs, and what its pane's title says it works on. */
+export interface Running {
+  id: string
+  agent: string
+  state: State
+  turn?: string
+  since?: string
+  last_hook_at?: string
+  calls: Call[]
+  title?: string
+}
+
+/** `list --json --calls`: what every session runs, and when tmag read it, by its clock. */
+export interface RunsDoc {
+  at: string
+  sessions: Running[]
+}
 
 /** A prompt of a turn; `from` marks one a person did not type. */
 export interface Prompt {
@@ -303,6 +355,12 @@ export interface StartDoc {
   dir: string
 }
 
+/** `jump --json`: the pane a tmux client of its server shows now, and that client. */
+export interface JumpDoc {
+  pane: Pane
+  client: string
+}
+
 /** `start --resume --json`: the pane where the agent's own picker of conversations shows. */
 export interface ResumeDoc {
   pane: PaneRef
@@ -362,6 +420,7 @@ export type Action =
       resume?: boolean
     }
   | { verb: 'keys'; target: string; screen: string; keys: Key[]; text?: string }
+  | { verb: 'jump'; target: string }
 
 /** The error document of tmag/http/v2 and of tmag/v2's refusals. */
 export interface ErrorDoc {

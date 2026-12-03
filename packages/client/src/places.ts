@@ -165,3 +165,13 @@ export function snippet(text: string, max = 280): string {
     .trim()
   return words.length > max ? shorten(words, max - 1) : words
 }
+
+// unprompted is a prompt without the first line tmag writes over an agent's
+// ("[tmag] From …"), which says who sent it and is no part of what it asks;
+// a prompt that is that line alone, as a notice of tmag's own, stays whole.
+// No prompt given to tmag starts with "[tmag]", so the line is tmag's.
+export function unprompted(text: string): string {
+  if (!text.startsWith('[tmag]')) return text
+  const rest = text.slice(text.indexOf('\n') + 1)
+  return text.includes('\n') && rest.trim() ? rest : text
+}
