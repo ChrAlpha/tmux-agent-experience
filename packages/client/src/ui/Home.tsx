@@ -235,16 +235,14 @@ function ProjectRows({ p, starts }: { p: Project; starts: boolean }) {
           </IconButton>
         )}
       </div>
-      {(p.rows.length > 0 || p.panes.length > 0) && (
-        <ul class="rows">
-          {p.rows.map(({ e, inset }) => (
-            <Row key={`${e.c.name}/${e.s.agent}/${e.s.id}`} e={e} in inset={inset} />
-          ))}
-          {p.panes.map((b) => (
-            <PaneRow key={`${b.c.name}/${b.p.server}/${b.p.id}`} b={b} in />
-          ))}
-        </ul>
-      )}
+      <ul class="rows">
+        {p.rows.map(({ e, inset }) => (
+          <Row key={`${e.c.name}/${e.s.agent}/${e.s.id}`} e={e} in inset={inset} />
+        ))}
+        {p.panes.map((b) => (
+          <PaneRow key={`${b.c.name}/${b.p.server}/${b.p.id}`} b={b} in />
+        ))}
+      </ul>
     </section>
   )
 }

@@ -189,7 +189,7 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
 function SessionMenu({ c, s, screen }: { c: Computer; s: S; screen: () => void }) {
   const items: MenuItem[] = []
   const pane = paneOf(c.view.value, s)
-  const tmux = showInTmux(c, pane)
+  const tmux = showInTmux(c, pane, s.id)
   if (tmux) items.push(tmux)
   if (s.cwd && c.can('start'))
     items.push({ label: 'New agent here', href: hash({ name: 'start', at: c.name, dir: s.cwd }) })
@@ -243,7 +243,7 @@ function Onward({ c, id }: { c: Computer; id: string }) {
 // whose ask its last turn answered and the one that started it, each a
 // link to it.
 function Ties({ c, s }: { c: Computer; s: S }) {
-  const all = ties(c.view.value, s, now.value)
+  const all = ties(c.view.value, s)
   if (!all.length) return null
   return (
     <div class="ties">

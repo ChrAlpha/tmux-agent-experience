@@ -374,8 +374,9 @@ describe('pulse', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(reads).toHaveLength(1)
     expect(c.pulse.value).toEqual({})
+    // It says what it is again, as a watch that starts anew asks it, and is
+    // read again at once, its session working all along.
     c.learn({ version: '0.9.0', instance: 'i1', operations: ['list', 'watch'] })
-    c.wake()
     await vi.waitFor(() => expect(reads).toHaveLength(2))
     c.forget()
   })
@@ -400,5 +401,24 @@ describe('left', () => {
     c.loadLeft('/r/.worktrees/a', '2026-12-03T11:00:00Z')
     await vi.waitFor(() => expect(asked).toHaveLength(2))
     expect(asked).toEqual(['?dir=%2Fr%2F.worktrees%2Fa', '?dir=%2Fr%2F.worktrees%2Fa'])
+  })
+
+  it('reads again a place whose read failed, but not one a tmag of before refused', async () => {
+    vi.useRealTimers()
+    let status = 502
+    const asked = vi.fn(async () =>
+      answer({ schema: 'tmag/v2', error: { code: 'usage', message: 'target is required' } }, status),
+    )
+    vi.stubGlobal('fetch', asked)
+    const c = new Computer({ name: '', credential }, hooks)
+    c.loadLeft('/r', 'at1')
+    await vi.waitFor(() => expect(c.leftOf('/r').value.error).toBeDefined())
+    status = 400
+    c.loadLeft('/r', 'at1')
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => expect(c.leftOf('/r').value.error).toMatchObject({ status: 400 }))
+    c.loadLeft('/r', 'at1')
+    await new Promise((r) => setTimeout(r, 50))
+    expect(asked).toHaveBeenCalledTimes(2)
   })
 })

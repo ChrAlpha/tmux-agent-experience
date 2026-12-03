@@ -4,7 +4,7 @@
 // it, and a panes document replaces the panes. tmag's end-to-end follower
 // (internal/e2e) keeps the same rules.
 
-import type { Event, Obligation, Pane, Running, Session, Turn, WatchDoc } from './contract'
+import type { Event, Pane, Running, Session, Turn, WatchDoc } from './contract'
 
 export interface View {
   /** Sessions by agent and id: two agents may share an id. */
@@ -250,31 +250,19 @@ export interface Tie {
   kind: 'final' | 'reply'
 }
 
-// How long a final ask whose prompt started no turn yet may still start
-// one: tmag's pending window, past which it is owed no more, though a list
-// or an event may report it until the session's next change.
-const pending = 15_000
-
-// owed says whether an obligation is still owed at now: every reply ask,
-// and a final one bound to its turn or still within the pending window.
-export const owed = (o: Obligation, now: number) =>
-  o.kind === 'reply' || !!o.turn || now - Date.parse(o.since) < pending
-
 // workingFor is whom a session owes answers: the sessions that asked it, by
-// what they asked for.
-export function workingFor(view: View, s: Session, now: number): Tie[] {
+// what they asked for, as tmag reports them.
+export function workingFor(view: View, s: Session): Tie[] {
   return s.owes.flatMap((o) => {
-    const asker = owed(o, now) && o.to.session && view.sessions.get(key(o.to.agent, o.to.session))
+    const asker = o.to.session && view.sessions.get(key(o.to.agent, o.to.session))
     return asker ? [{ s: asker, kind: o.kind }] : []
   })
 }
 
 // waitsFor is whom a session asked and waits on: the sessions that owe it.
-export function waitsFor(view: View, s: Session, now: number): Tie[] {
+export function waitsFor(view: View, s: Session): Tie[] {
   return [...view.sessions.values()].flatMap((other) =>
-    other.owes
-      .filter((o) => o.to.session === s.id && o.to.agent === s.agent && owed(o, now))
-      .map((o) => ({ s: other, kind: o.kind })),
+    other.owes.filter((o) => o.to.session === s.id && o.to.agent === s.agent).map((o) => ({ s: other, kind: o.kind })),
   )
 }
 
@@ -295,15 +283,15 @@ export type TieWords = 'working for' | 'owes a reply to' | 'waits for' | 'asked'
 // ties says, in a few words each, how a session works with others: for
 // whom, on whom it waits, whose ask its last turn answered, and who
 // started it.
-export function ties(view: View, s: Session, now: number): { text: TieWords; s: Session }[] {
+export function ties(view: View, s: Session): { text: TieWords; s: Session }[] {
   const by = starter(view, s)
   const to = answering(view, s)
   return [
-    ...workingFor(view, s, now).map((t) => ({
+    ...workingFor(view, s).map((t) => ({
       text: t.kind === 'final' ? ('working for' as const) : ('owes a reply to' as const),
       s: t.s,
     })),
-    ...waitsFor(view, s, now).map((t) => ({
+    ...waitsFor(view, s).map((t) => ({
       text: t.kind === 'final' ? ('waits for' as const) : ('asked' as const),
       s: t.s,
     })),
@@ -389,8 +377,9 @@ export function step(view: View, s: Session, pulse: Pulse | undefined, live: boo
   }
   if (s.subagents.length) return { text: helpers(s), kind: 'subagents', ms: 0 }
   if (!r || r.calls.length) return null
-  if (s.kind || !live || !paneOf(view, s) || waitsFor(view, s, now).some((t) => t.kind === 'final')) return null
-  const heard = Math.max(Date.parse(r.last_hook_at ?? '') || 0, Date.parse(r.since ?? '') || 0)
+  if (s.kind || !live || !paneOf(view, s) || waitsFor(view, s).some((t) => t.kind === 'final')) return null
+  // The latest word of it, the read's or one the watch reported since.
+  const heard = Math.max(...[r.last_hook_at, r.since, s.last_hook_at, s.since].map((t) => Date.parse(t ?? '') || 0))
   if (!heard || host - heard < quietAfter) return null
   return { text: `quiet ${span(host - heard)}`, kind: 'quiet', ms: host - heard }
 }

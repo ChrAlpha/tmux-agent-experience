@@ -13,7 +13,6 @@ import {
   kept,
   label,
   look,
-  owed,
   type Pulse,
   paneOf,
   type Sent,
@@ -265,8 +264,7 @@ describe('ties', () => {
         session('web', 'idle'),
       ],
     })
-    const names = (id: string) =>
-      ties(v, find(v, id) as Session, Date.parse('2026-11-13T10:00:05Z')).map((t) => `${t.text} ${t.s.id}`)
+    const names = (id: string) => ties(v, find(v, id) as Session).map((t) => `${t.text} ${t.s.id}`)
     expect(names('api')).toEqual(['working for web'])
     expect(names('docs')).toEqual(['owes a reply to web'])
     expect(names('web')).toEqual(['waits for api', 'asked docs'])
@@ -297,9 +295,7 @@ describe('ties of agents that share an id', () => {
       ],
     })
     const pi = [...v.sessions.values()].find((s) => s.agent === 'pi') as Session
-    expect(ties(v, pi, Date.parse('2026-11-13T10:00:05Z')).map((t) => `${t.text} ${t.s.agent}`)).toEqual([
-      'working for codex',
-    ])
+    expect(ties(v, pi).map((t) => `${t.text} ${t.s.agent}`)).toEqual(['working for codex'])
   })
 })
 
@@ -344,31 +340,6 @@ describe('status', () => {
   })
 })
 
-// A final ask whose prompt started no turn within tmag's pending window is
-// owed no more, though a list may still report it.
-describe('owed', () => {
-  const at = Date.parse('2026-11-13T10:00:00Z')
-  const o = { id: 'o', to: { agent: 'claude', session: 'a' }, depth: 1, since: '2026-11-13T10:00:00Z' }
-  it('keeps a reply ask, a bound final ask, and an unbound one for 15 s', () => {
-    expect(owed({ ...o, kind: 'reply' }, at + 3_600_000)).toBe(true)
-    expect(owed({ ...o, kind: 'final', turn: 't1' }, at + 3_600_000)).toBe(true)
-    expect(owed({ ...o, kind: 'final' }, at + 14_000)).toBe(true)
-    expect(owed({ ...o, kind: 'final' }, at + 15_000)).toBe(false)
-  })
-  it('ties no session by an ask tmag owes no more', () => {
-    const v = apply(empty, {
-      type: 'snapshot',
-      seq: 1,
-      sessions: [
-        session('lead', 'idle'),
-        session('w', 'idle', { owes: [{ ...o, to: { agent: 'claude', session: 'lead' }, kind: 'final' }] }),
-      ],
-    })
-    expect(ties(v, find(v, 'w') as Session, at + 20_000)).toEqual([])
-    expect(ties(v, find(v, 'lead') as Session, at + 20_000)).toEqual([])
-  })
-})
-
 describe('ties of a session an agent started, and of its answer', () => {
   it('names the session that started it, and the one its last turn answered while it is the last', () => {
     const lead = { agent: 'claude', session: 'lead' }
@@ -382,7 +353,7 @@ describe('ties of a session an agent started, and of its answer', () => {
         session('orphan', 'idle', { started_by: { agent: 'claude', session: 'gone' } }),
       ],
     })
-    const words = (id: string) => ties(v, find(v, id) as Session, 0).map((t) => `${t.text} ${t.s.id}`)
+    const words = (id: string) => ties(v, find(v, id) as Session).map((t) => `${t.text} ${t.s.id}`)
     expect(words('w')).toEqual(['answered lead', 'started by lead'])
     expect(words('w2')).toEqual(['started by lead'])
     expect(words('orphan'), 'a starter the page does not show').toEqual([])
@@ -478,6 +449,9 @@ describe('step', () => {
     const quiet = pulse({ last_hook_at: at(7 * 60_000), since: at(9 * 60_000) })
     expect(step(viewOf(s), s, quiet, true, received)).toEqual({ text: 'quiet 7m', kind: 'quiet', ms: 7 * 60_000 })
     expect(step(viewOf(s), s, pulse({ last_hook_at: at(4 * 60_000) }), true, received), 'under five minutes').toBeNull()
+    // The watch reported it since the read: a request that opened and closed.
+    const heard = working({ last_hook_at: at(-1_000), since: at(-1_000) })
+    expect(step(viewOf(heard), heard, quiet, true, received + 2_000), 'heard since the read').toBeNull()
     expect(step(viewOf(s), s, quiet, false, received), 'a computer that does not answer').toBeNull()
     const compacting = working({ kind: 'compacting' })
     expect(step(viewOf(compacting), compacting, quiet, true, received)).toBeNull()

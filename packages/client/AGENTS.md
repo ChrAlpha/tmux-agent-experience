@@ -28,10 +28,10 @@ and how to set it up.
   page offers there. What the page reads on demand (turns, a request, a
   screen) it reads again when an event reports that session; a session's
   last turn, for the lists, when its state or turn changes; where agents may
-  start, at each snapshot and once a session runs in a directory it did not
-  name; what the work tree of a place agents left changed, as the list
-  shows the place and again once tmag names a later time a session ran
-  there; and what changes unreported on its own: what a computer's sessions
+  start, at each snapshot, as a session ends, and once a session runs in a
+  directory it did not name; what the work tree of a place agents left
+  changed, as the list shows the place, again once tmag names a later time
+  a session ran there, and after a read that failed; and what changes unreported on its own: what a computer's sessions
   run and say they work on, with when tmag last heard from them, in one list
   every fifteen seconds while the page shows and one of them works, kept
   apart from what the watch rebuilds; while it shows, a screen, with its

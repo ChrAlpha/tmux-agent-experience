@@ -52,6 +52,7 @@ const refusals: Record<string, string | Partial<Record<Verb, string>>> = {
     answer: 'tmag cannot answer this request. Answer it in the terminal.',
   },
   ended: 'the session has ended.',
+  ambiguous: { jump: 'more than one pane shows it.' },
   // A start names no session: what it did not find, tmag's message says.
   // A jump finds no terminal attached to the pane's tmux server, or no pane.
   not_found: {

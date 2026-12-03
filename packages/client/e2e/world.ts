@@ -139,9 +139,12 @@ export const fresh = () => process.env.TMAG_E2E_FRESH === '1'
 // attach attaches a terminal to a computer's tmux server, as a person at
 // it has one, in a pseudo-terminal, and returns the way to detach it. It
 // types nothing: read-only, and its input held open, since an input that
-// ends would type an end of file into the pane it shows.
+// ends would type an end of file into the pane it shows. util-linux's
+// script takes the command as -c, macOS's after the file it writes.
 export function attach(at: At = ''): () => void {
-  const client = spawn('script', ['-qfc', `tmux -u -L ${at ? `e2e-${at}` : 'e2e'} attach -r -t main`, '/dev/null'], {
+  const tmux = ['tmux', '-u', '-L', at ? `e2e-${at}` : 'e2e', 'attach', '-r', '-t', 'main']
+  const args = process.platform === 'darwin' ? ['-q', '/dev/null', ...tmux] : ['-qfc', tmux.join(' '), '/dev/null']
+  const client = spawn('script', args, {
     env: { ...env(at), TERM: 'xterm-256color' },
     stdio: ['pipe', 'ignore', 'ignore'],
   })

@@ -80,7 +80,7 @@ export function PaneScreen({ c, pane }: { c: Computer; pane: string }) {
   const w = p?.cwd ? where(p.cwd, c.repoAt(p.cwd)) : undefined
   const project = w?.name ?? ''
   const label = p ? paneLabel({ c, p }) : ''
-  const tmux = gone ? null : showInTmux(c, p)
+  const tmux = gone ? null : showInTmux(c, p, pane)
   // What it is known to show: a session, or none yet, as tmag proves it.
   const state = gone ? (p?.session ? 'window closed' : 'no session') : session ? 'started' : 'no session yet'
   const open = session && hash({ name: 'session', at: c.name, id: session })

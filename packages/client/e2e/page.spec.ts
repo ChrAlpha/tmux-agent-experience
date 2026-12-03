@@ -3132,39 +3132,48 @@ test('keeps projects in their places, by name on each computer, whatever their a
   expect(here).toEqual([...here].sort((a, b) => a.localeCompare(b)))
   expect(here).toEqual(expect.arrayContaining(['api', 'docs', 'web']))
   expect(before.slice(before.indexOf('ops'))).toEqual(['ops'])
-  // One whose agent works keeps its place, as one that asks does.
+  // One whose agent works keeps its place. One whose only session asks
+  // has nothing to list under what waits on the person, and comes back to
+  // its place once it asks no more.
   person(`tmag send ${web.session} 'sleep on a long task'`)
   await expect(row(page, web)).toHaveClass(/working/, { timeout: 15_000 })
   person(`tmag send ${api.session} block`)
   await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
-  expect(await names()).toEqual(before)
+  expect(await names()).toEqual(before.filter((n) => n !== 'api'))
   await row(page, api).getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  await expect.poll(names).toEqual(before)
   tmux('send-keys', '-t', paneOf(web).id, '/end', 'Enter')
 })
 
 test('counts what waits in a project in the colour of asks only while something there asks', async ({ page }) => {
-  await paired(page)
-  await page.goto('/')
-  const project = page.getByRole('region', { name: 'api' })
-  const badge = project.locator('.project-head .badge')
-  const fill = () => badge.evaluate((e) => getComputedStyle(e).backgroundColor)
-  await expect(project.locator('li.row')).toHaveCount(1)
-  await expect(badge).toHaveCount(0)
-  // A turn that ended unseen counts in the accent, as the inbox counts it,
-  // its row among what waits on the person, its project's head kept.
-  person(`tmag send ${api.session} 'done while away'`)
-  await expect(badge).toHaveText('1', { timeout: 15_000 })
-  await expect.poll(fill).toBe('rgb(63, 81, 181)')
-  await expect(page.getByRole('region', { name: 'Needs you' }).locator(row(page, api))).toHaveCount(1)
-  await expect(project.locator('li.row')).toHaveCount(0)
-  // One that asks counts in pink.
-  person(`tmag send ${api.session} block`)
-  await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
-  await expect(badge).toHaveText('1')
-  await expect.poll(fill).toBe('rgb(216, 27, 96)')
-  await row(page, api).getByRole('button', { name: 'Allow' }).click()
-  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  // Another agent works in api's project, which keeps it listed while api waits.
+  const beside = await another('beside', '0f100000-0000-7000-8000-00000000001f', {}, session(api)?.cwd)
+  try {
+    await paired(page)
+    await page.goto('/')
+    const project = page.getByRole('region', { name: 'api' })
+    const badge = project.locator('.project-head .badge')
+    const fill = () => badge.evaluate((e) => getComputedStyle(e).backgroundColor)
+    await expect(project.locator('li.row')).toHaveCount(2)
+    await expect(badge).toHaveCount(0)
+    // A turn that ended unseen counts in the accent, as the inbox counts it,
+    // its row among what waits on the person.
+    person(`tmag send ${api.session} 'done while away'`)
+    await expect(badge).toHaveText('1', { timeout: 15_000 })
+    await expect.poll(fill).toBe('rgb(63, 81, 181)')
+    await expect(page.getByRole('region', { name: 'Needs you' }).locator(row(page, api))).toHaveCount(1)
+    await expect(project.locator('li.row')).toHaveCount(1)
+    // One that asks counts in pink.
+    person(`tmag send ${api.session} block`)
+    await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
+    await expect(badge).toHaveText('1')
+    await expect.poll(fill).toBe('rgb(216, 27, 96)')
+    await row(page, api).getByRole('button', { name: 'Allow' }).click()
+    await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  } finally {
+    beside.stop()
+  }
 })
 
 test('marks what waits and what works in their fills on a light page and in their inks on a dark one', async ({

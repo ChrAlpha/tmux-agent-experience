@@ -761,6 +761,35 @@ func TestAnAnsweredAskStaysWithTheTurnThatAnsweredIt(t *testing.T) {
 	}
 }
 
+// A reply ask binds the turn it starts from rest within the pending window,
+// from which a reply answers it; one that reaches a turn already running,
+// or comes long before the next, binds none.
+func TestAReplyAskBindsTheTurnItStarts(t *testing.T) {
+	asker := eventlog.Actor{Agent: proc.Codex, Session: "a1"}
+	idle := Record{Agent: proc.Claude, ID: "s1", Main: adapter.Idle, Turn: "p0", Since: t0}
+	rec := idle
+	rec.Owe(asker, eventlog.OweReply, 1, t0)
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0.Add(time.Second))
+	if len(rec.Owes) != 1 || rec.Owes[0].Turn != "p1" {
+		t.Fatalf("the turn a reply ask started is not bound: %+v", rec.Owes)
+	}
+	// The person's turn was running when the ask came.
+	rec = idle
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0)
+	rec.Owe(asker, eventlog.OweReply, 1, t0.Add(time.Second))
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p2"}, t0.Add(2*time.Second))
+	if len(rec.Owes) != 1 || rec.Owes[0].Turn != "" {
+		t.Fatalf("a running turn bound a reply ask: %+v", rec.Owes)
+	}
+	// The next turn began past the pending window: the person's.
+	rec = idle
+	rec.Owe(asker, eventlog.OweReply, 1, t0)
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0.Add(PendingWindow))
+	if len(rec.Owes) != 1 || rec.Owes[0].Turn != "" {
+		t.Fatalf("a later turn bound a reply ask: %+v", rec.Owes)
+	}
+}
+
 // A reply ask is answered by tmag reply, never by a turn that ends.
 func TestAReplyAskIsNotAnsweredByATurn(t *testing.T) {
 	rec := Record{Agent: proc.Claude, ID: "s1", Main: adapter.Idle, Turn: "p0", Since: t0}

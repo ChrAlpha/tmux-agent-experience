@@ -95,18 +95,29 @@ func TestAnAskIsOwedUntilItsReply(t *testing.T) {
 	if got := owes(t, h, sidB); got != nil {
 		t.Fatalf("B still owes %+v after its reply", got)
 	}
-	// The reply answered A's ask in the turn B sent it from.
-	if s, _ := h.sessionOf(sidB); s.Answered == nil || s.Answered.To != (eventlog.Actor{Agent: "claude", Session: sidA}) || s.Answered.Turn == "" || s.Answered.Turn != s.Turn {
-		t.Fatalf("B answered %+v in turn %s", s.Answered, s.Turn)
+	// The person typed the reply in a turn of their own, which the ask did
+	// not start: that turn is the person's to read.
+	if s, _ := h.sessionOf(sidB); s.Answered != nil {
+		t.Fatalf("B's own turn answered %+v", s.Answered)
 	}
 	if !slices.ContainsFunc(h.events(sidB), func(e eventlog.Event) bool {
-		return e.Event == eventlog.Owes && e.By != nil && e.By.Session == sidB && e.State != "" && e.Owes == nil && e.Answered != nil
+		return e.Event == eventlog.Owes && e.By != nil && e.By.Session == sidB && e.State != "" && e.Owes == nil
 	}) {
 		t.Fatalf("no Owes event reports the closed ask: %+v", h.events(sidB))
 	}
 	h.waitSession(sidA, "idle")
 	typed(t, h, b, sidB, "tmag reply "+sidA+" once more")
 	readEventually(t, outs[1], "tool 3 tmag reply: refused (unasked): "+sidA+" asked nothing of you that awaits a reply")
+
+	// A reply from the turn an ask started answered it in that turn.
+	typed(t, h, a, sidA, "tmag send "+sidB+" --reply -- tmag reply "+sidA+" from the turn you started")
+	h.eventually("B answers A from the turn A's ask started", func() bool {
+		s, _ := h.sessionOf(sidB)
+		return s.State == "idle" && s.Answered != nil && s.Answered.To == (eventlog.Actor{Agent: "claude", Session: sidA}) &&
+			s.Answered.Turn != "" && s.Answered.Turn == s.Turn
+	})
+	readEventually(t, outs[0], "inbox claude "+sidB[:8]+" via tmag")
+	h.waitSession(sidA, "idle")
 	f.agrees(h)
 }
 

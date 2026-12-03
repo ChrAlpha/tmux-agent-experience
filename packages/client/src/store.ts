@@ -335,7 +335,9 @@ const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base'
  * page works with them, by name; in each, its sessions that do not wait on
  * the person, those a session among them started right after it, then its
  * panes, by agent and where they run: they keep their places whatever the
- * agents do, which their edges and words say.
+ * agents do, which their edges and words say. A project all of whose
+ * sessions wait on the person, with no pane either, has nothing to list
+ * below them, which say where they run.
  */
 export const projects = computed<Project[]>(() => {
   const by = new Map<string, Project>()
@@ -374,9 +376,9 @@ export const projects = computed<Project[]>(() => {
     p.panes.sort((a, b) => order([agentName(a.p.agent ?? ''), a.p.id], [agentName(b.p.agent ?? ''), b.p.id]))
   }
   const paired = computers.value
-  return all.sort(
-    (a, b) => paired.indexOf(a.c) - paired.indexOf(b.c) || order([a.where.name, a.key], [b.where.name, b.key]),
-  )
+  return all
+    .filter((p) => p.rows.length || p.panes.length)
+    .sort((a, b) => paired.indexOf(a.c) - paired.indexOf(b.c) || order([a.where.name, a.key], [b.where.name, b.key]))
 })
 
 /** A place agents ran in lately that none runs in now, on a computer that starts agents there. */

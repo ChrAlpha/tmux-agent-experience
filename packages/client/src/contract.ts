@@ -48,12 +48,12 @@ export interface Obligation {
   /** final: what the turn it started ends with; reply: a `tmag reply`. */
   kind: 'final' | 'reply'
   depth: number
-  /** The turn a final ask started, once the session reported it. */
+  /** The turn the ask started, once the session reported it. */
   turn?: string
   since: string
 }
 
-/** The last ask a session answered: the session that asked, and the turn that answered it. */
+/** The last ask a session answered: the session that asked, and the turn that answered it, the one the ask started. */
 export interface Answered {
   to: Actor
   turn: string

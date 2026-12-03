@@ -74,7 +74,7 @@ export function Row({ e, in: inProject = false, inset = false }: { e: Entry; in?
   const name = label || (inProject ? agentName(s.agent) : (w?.name ?? s.id.slice(0, 8)))
   const view = c.view.value
   // An inset row stands under the session that started it, which says it.
-  const all = ties(view, s, now.value).filter((t) => !inset || t.text !== 'started by')
+  const all = ties(view, s).filter((t) => !inset || t.text !== 'started by')
   const tie = all[0]
   const alike = tie ? all.filter((t) => t.text === tie.text).length - 1 : 0
   const by = inset ? starter(view, s) : undefined

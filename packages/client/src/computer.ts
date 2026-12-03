@@ -315,7 +315,10 @@ export class Computer {
             batch(() => {
               if (doc.type === 'snapshot') this.loaded.value = true
               this.view.value = apply(this.view.value, doc)
-              if (doc.type !== 'panes') this.#placesFor(doc.type === 'snapshot')
+              if (doc.type !== 'panes')
+                this.#placesFor(
+                  doc.type === 'snapshot' || doc.event.event === 'SessionEnd' || doc.event.event === 'Exit',
+                )
               if (doc.type !== 'snapshot') return
               if (this.seen.value) this.#see(kept(this.seen.value, this.view.value))
               else this.#seenReady()
@@ -369,8 +372,10 @@ export class Computer {
   learn(info: InfoDoc) {
     if (this.#gone) return
     this.info.value = info
-    // It may have updated tmag: what its sessions run is asked again.
+    // It may have updated tmag: what its sessions run is asked again, now
+    // if one works.
     this.#pulseless = false
+    this.#pulseSoon()
     // A computer is the instance its info names: one that names none is no
     // computer the page works with, and shows nothing until it names one.
     if (!info.instance) {
@@ -852,11 +857,12 @@ export class Computer {
   }
 
   // loadLeft reads what the work tree of a place agents left changed, once
-  // for each time tmag names a session last ran there, whatever the read
-  // gave: a tmag that reads no directory but a session's refuses it each
-  // time alike.
+  // for each time tmag names a session last ran there, and again after a
+  // read that failed, but for one a tmag that reads no directory but a
+  // session's refused as asked wrongly, as it refuses each time alike.
   loadLeft(dir: string, at: string) {
-    if (this.#leftAt.get(dir) === at) return
+    const failed = this.leftOf(dir).value.error
+    if (this.#leftAt.get(dir) === at && (!failed || (failed instanceof api.Failure && failed.status === 400))) return
     this.#leftAt.set(dir, at)
     this.#read(this.leftOf(dir), async (t) => (await api.get<ChangesDoc>(this.base, t, 'changes', { dir })).changes)
   }
@@ -869,15 +875,16 @@ export class Computer {
     this.#read(this.dirOf(path), async (t) => (await api.get<DirDoc>(this.base, t, 'dirs', { dir: path })).dir)
   }
 
-  // placesFor reads where agents start with each snapshot, and once the
-  // watch shows a session in a directory no read of them asked about yet:
-  // the repository it is in decides its project.
-  #placesFor(snapshot: boolean) {
+  // placesFor reads where agents start with each snapshot and as a session
+  // ends, which leaves a place that says when an agent last ran there, and
+  // once the watch shows a session in a directory no read of them asked
+  // about yet: the repository it is in decides its project.
+  #placesFor(all: boolean) {
     if (!this.can('dirs')) return
     const fresh = [...this.view.value.sessions.values()].flatMap((s) =>
       s.cwd && !this.#placed.has(s.cwd) ? [s.cwd] : [],
     )
-    if (!snapshot && !fresh.length) return
+    if (!all && !fresh.length) return
     for (const dir of fresh) this.#placed.add(dir)
     this.loadPlaces()
   }
