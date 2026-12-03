@@ -870,10 +870,11 @@ export class Computer {
     const failed = this.leftOf(dir).value.error
     if (this.#leftAt.get(dir) === at && (!failed || (failed instanceof api.Failure && failed.status === 400))) return
     this.#leftAt.set(dir, at)
-    this.#read(this.leftOf(dir), async (t) => ({
-      at,
-      changes: (await api.get<ChangesDoc>(this.base, t, 'changes', { dir })).changes,
-    }))
+    // A read asked for while one runs runs after it, for the time asked last.
+    this.#read(this.leftOf(dir), async (t) => {
+      const asked = this.#leftAt.get(dir) ?? at
+      return { at: asked, changes: (await api.get<ChangesDoc>(this.base, t, 'changes', { dir })).changes }
+    })
   }
 
   loadPlaces() {

@@ -1352,8 +1352,12 @@ test('shows whom an agent works for and whom it waits on', async ({ page }) => {
 })
 
 // runsAs answers a read of what a computer's sessions run with what change
-// makes of each, given when tmag read them.
-async function runsAs(page: Page, change: (s: Record<string, unknown>, at: number) => Record<string, unknown>) {
+// makes of each, given when tmag read them, read later by later ms.
+async function runsAs(
+  page: Page,
+  change: (s: Record<string, unknown>, at: number) => Record<string, unknown>,
+  later = 0,
+) {
   await page.route(
     (url) => url.pathname === '/v2/list' && url.searchParams.get('calls') === '1',
     async (route) => {
@@ -1362,7 +1366,11 @@ async function runsAs(page: Page, change: (s: Record<string, unknown>, at: numbe
       const at = Date.parse(doc.at)
       await route.fulfill({
         response: res,
-        json: { ...doc, sessions: doc.sessions.map((s: Record<string, unknown>) => change(s, at)) },
+        json: {
+          ...doc,
+          at: new Date(at + later).toISOString(),
+          sessions: doc.sessions.map((s: Record<string, unknown>) => change(s, at)),
+        },
       })
     },
   )
@@ -1442,10 +1450,9 @@ test('says, as a guess it counts not, that a working agent tmag has heard nothin
   page,
 }) => {
   test.skip(!fresh() || !fakes('sleep'), 'tmag lists what sessions run after 0.8.0')
-  // What tmag reads of docs says it has heard nothing from it for seven minutes.
-  await runsAs(page, (s, at) =>
-    s.id === docs.session ? { ...s, calls: [], last_hook_at: ago(at, 7 * 60_000), since: ago(at, 8 * 60_000) } : s,
-  )
+  // tmag reads what docs runs seven minutes and a half after it last heard
+  // from it, by the watch or by the read, and no tool runs.
+  await runsAs(page, (s) => (s.id === docs.session ? { ...s, calls: [] } : s), 7.5 * 60_000)
   await paired(page)
   await page.goto('/')
   person(`tmag send ${docs.session} 'sleep without a word'`)
@@ -1502,6 +1509,34 @@ test('lists a worktree an agent left in a busy repository, with what it changed 
     await expect(place).toBeVisible({ timeout: 15_000 })
     await expect(place.locator('.folder-note')).toHaveText('1 changed file not committed')
     await expect(place.locator('.when')).toHaveText(/^(now|\dm ago)$/)
+    // Agents come back to it, with the page open: one commits what was
+    // left, the next leaves more; each time it is left, the row says what
+    // that agent left.
+    const row = page
+      .getByRole('region', { name: 'Recent' })
+      .getByRole('link', { name: /^lab: new agent in .*\/old, old/ })
+    const visit = async (sid: string, work: () => void) => {
+      const again = await another('lab-old', sid, {}, old)
+      await expect(row).toHaveCount(0, { timeout: 15_000 })
+      work()
+      tmux('send-keys', '-t', 'main:lab-old', '/quit', 'Enter')
+      await expect.poll(again.state, { timeout: 15_000 }).toBeUndefined()
+    }
+    await visit('2e000000-0000-7000-8000-00000000002e', () =>
+      execFileSync(
+        'git',
+        ['-C', old, '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'parse'],
+        {
+          stdio: 'ignore',
+        },
+      ),
+    )
+    await expect(row).toBeVisible({ timeout: 15_000 })
+    await expect(row.locator('.folder-note')).toHaveCount(0)
+    await visit('3e000000-0000-7000-8000-00000000003e', () =>
+      writeFileSync(join(old, 'parse.go'), 'package parse\n\nfunc Parse() {}\n\nfunc Again() {}\n'),
+    )
+    await expect(row.locator('.folder-note')).toHaveText('1 changed file not committed', { timeout: 15_000 })
     await place.click()
     await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
     await expect(picked(page)).toContainText(old)

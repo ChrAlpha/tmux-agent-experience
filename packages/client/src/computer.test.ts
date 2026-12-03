@@ -404,6 +404,17 @@ describe('left', () => {
     expect(asked).toEqual(['?dir=%2Fr%2F.worktrees%2Fa', '?dir=%2Fr%2F.worktrees%2Fa'])
   })
 
+  it('names a read asked for while another ran by the time asked last', async () => {
+    const { release } = held()
+    const c = new Computer({ name: '', credential }, hooks)
+    c.loadLeft('/r', 'at1')
+    c.loadLeft('/r', 'at2')
+    await release(null, { schema: 'tmag/v2', ...changes('main', ['a.go']) })
+    await release(null, { schema: 'tmag/v2', ...changes('main', ['a.go', 'b.go']) })
+    await vi.waitFor(() => expect(c.leftOf('/r').value.value?.changes.files).toHaveLength(2))
+    expect(c.leftOf('/r').value.value?.at).toBe('at2')
+  })
+
   it('reads again a place whose read failed, but not one a tmag of before refused', async () => {
     vi.useRealTimers()
     let status = 502
