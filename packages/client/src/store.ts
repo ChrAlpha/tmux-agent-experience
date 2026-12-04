@@ -1,16 +1,18 @@
 // What the page knows across the computers it works with, as signals the
-// screens read: the computers, the route and the way back, one inbox of
-// their sessions and the same sessions by project, and the clock. Each
-// computer keeps what it knows of itself (computer.ts); the page keeps the
-// computers, with their credentials, in this browser's storage.
+// screens read: the computers, the route and the way back, the inbox of
+// their sessions (what waits on the person, each project's sessions, and
+// the places agents left), and the clock. Each computer keeps what it knows
+// of itself (computer.ts); the page keeps the computers, with their
+// credentials, in this browser's storage.
 
 import { batch, computed, effect, signal } from '@preact/signals'
 import * as api from './api'
+import { type Followed, follow, left, type Need, needs, onward, treeOf, triage } from './attention'
 import { Computer, type Hooks, type Saved } from './computer'
-import type { InfoDoc, Pane, Session } from './contract'
+import type { InfoDoc, Pane, Place, Session } from './contract'
 import { type Where, where } from './places'
-import { type Home, hash, parse, type Route } from './route'
-import { agentName, done, sessions } from './view'
+import { hash, parse, type Route } from './route'
+import { agentName, label, windowLabel } from './view'
 
 const stored = 'tmag.computers'
 
@@ -151,11 +153,6 @@ export const named = (name: string) => computers.value.find((c) => c.name === na
 
 export const route = signal<Route>(parse(location.hash))
 
-const homeOf = (r: Route): Home | null => (r.name === 'inbox' || r.name === 'projects' ? r.name : null)
-
-/** The view of every computer's sessions the person last had open. */
-export const home = signal<Home>(homeOf(route.value) ?? 'inbox')
-
 /** Where a link to a computer the page does not work with went: it goes on there once the page does. */
 export const linked = signal<{ hash: string; name: string } | null>(null)
 
@@ -183,7 +180,8 @@ const stamp = () => history.replaceState({ ...(history.state ?? {}), ...mark }, 
 /** Which way the person went last: on to a new entry, back to one before, or in place of the one that showed. */
 export const going = signal<'forward' | 'back' | 'none'>('none')
 
-function follow() {
+// arrived follows the person to the entry the browser shows now.
+function arrived() {
   const known = markOf(history.state)
   const was = mark.depth
   if (known) {
@@ -198,7 +196,6 @@ function follow() {
   replacing = false
   address = here()
   route.value = parse(location.hash)
-  home.value = homeOf(route.value) ?? home.value
 }
 
 // go shows a route: in an entry of its own, or in place of the one that
@@ -218,7 +215,7 @@ export function go(r: Route, { replace = false } = {}) {
 // back returns to where the person came from, or to their sessions.
 export function back() {
   if (mark.depth > 0) history.back()
-  else go({ name: home.value }, { replace: true })
+  else go({ name: 'inbox' }, { replace: true })
 }
 
 // tabKept is a draft this tab keeps under key while it holds something.
@@ -245,28 +242,24 @@ export interface Entry {
   s: Session
 }
 
-const rank: Record<string, number> = { blocked: 0, working: 1, idle: 2 }
-const at = (s: Session) => (s.since ? Date.parse(s.since) : 0)
-
-/** Whether a session waits on the person: it asks something, or ended a turn they have not seen end. */
-export const needs = ({ c, s }: Entry) => {
-  const seen = c.seen.value
-  return s.state === 'blocked' || (!!seen && done(s, seen))
-}
-
-/**
- * Every computer's sessions, blocked, working then idle: what asks, the
- * longest waiting first, as tmag jump goes to it; the rest the latest first.
- */
-export const inbox = computed<Entry[]>(() =>
-  computers.value
-    .flatMap((c) => sessions(c.view.value).map((s) => ({ c, s })))
-    .sort(
-      (a, b) =>
-        (rank[a.s.state] ?? 3) - (rank[b.s.state] ?? 3) ||
-        (a.s.state === 'blocked' ? at(a.s) - at(b.s) : at(b.s) - at(a.s)),
-    ),
+/** Every computer's sessions. */
+export const entries = computed<Entry[]>(() =>
+  computers.value.flatMap((c) => [...c.view.value.sessions.values()].map((s) => ({ c, s }))),
 )
+
+/** Why a session waits on the person, if it does (attention.ts). */
+export const need = ({ c, s }: Entry): Need | null => needs(s, c.seen.value)
+
+/** What waits on the person, across computers, in the order tmag jump goes to it. */
+export const waits = computed<Entry[]>(() => triage(entries.value.filter((e) => need(e))))
+
+/** How many sessions wait on the person. */
+export const waiting = computed(() => waits.value.length)
+
+// nextAfter is the session that waits on the person after this one, in the
+// order the inbox shows them, from the first again after the last; the
+// first, from one that does not wait.
+export const nextAfter = (c: Computer, id: string): Entry | undefined => onward(waits.value, c, id)
 
 /** A pane of a computer whose agent shows no session yet. */
 export interface Bare {
@@ -286,38 +279,50 @@ export const bare = computed<Bare[]>(() =>
 /** Where a pane runs, as its session will: in the repository its computer said its directory is in. */
 export const paneWhere = ({ c, p }: Bare): Where | undefined => (p.cwd ? where(p.cwd, c.repoAt(p.cwd)) : undefined)
 
-/** The inbox in parts: what waits on the person, what works, and the rest. */
-export const sections = computed(() => {
-  const waits: Entry[] = []
-  const works: Entry[] = []
-  const rest: Entry[] = []
-  for (const e of inbox.value) (needs(e) ? waits : e.s.state === 'working' ? works : rest).push(e)
-  return { waits, works, rest }
-})
-
-/** How many sessions wait on the person. */
-export const waiting = computed(() => sections.value.waits.length)
-
-// nextAfter is the session that waits on the person after this one, in the
-// order the inbox shows them, from the first again after the last; the
-// first, from one that does not wait.
-export function nextAfter(c: Computer, id: string): Entry | undefined {
-  const waits = sections.value.waits
-  const at = waits.findIndex((e) => e.c === c && e.s.id === id)
-  const next = waits[(at + 1) % waits.length]
-  return next && next !== waits[at] ? next : undefined
-}
-
 // whereIs says where a session runs, in the repository its computer said
 // its directory is in.
 export const whereIs = ({ c, s }: Entry): Where | undefined => (s.cwd ? where(s.cwd, c.repoAt(s.cwd)) : undefined)
 
-/** A project of a computer: the sessions that run in it, and the panes whose agents show none yet. */
+// saidBy is what a place already says of what runs there: its project's
+// name, its branch and its directory's name.
+const saidBy = (w: Where | undefined, dir: string | undefined) => [w?.name, w?.branch, dir?.split('/').pop()]
+
+// labelOf is the name the person or a start gave the window that shows a
+// session, where it says more than its place does.
+export const labelOf = (e: Entry) => label(e.c.view.value, e.s, saidBy(whereIs(e), e.s.cwd))
+
+// paneLabel is the name the person or a start gave a pane's window, where it
+// says more than its place does.
+export const paneLabel = (b: Bare) => windowLabel(b.p, saidBy(paneWhere(b), b.p.cwd))
+
+// called names another session of computer c in what is said of it from
+// here: by its window's label; else, in the same project, by its branch
+// where that differs, or its agent where that does, or else its id; else
+// by its project, or its id; "an agent" when the page shows it not.
+export function called(c: Computer, other: Session | undefined, here?: Session): string {
+  if (!other) return 'an agent'
+  const w = whereIs({ c, s: other })
+  const name = labelOf({ c, s: other })
+  if (name) return name
+  const h = here && whereIs({ c, s: here })
+  if (w && h && w.root === h.root) {
+    if (w.branch && w.branch !== h.branch) return w.branch
+    return other.agent !== here?.agent ? agentName(other.agent) : other.id.slice(0, 8)
+  }
+  return w?.name ?? other.id.slice(0, 8)
+}
+
+/**
+ * A project of a computer: the sessions that run in it and do not wait on
+ * the person, each after the one that started it; those that wait, which
+ * the inbox lists first; and the panes whose agents show no session yet.
+ */
 export interface Project {
   key: string
   c: Computer
   where: Where
-  entries: Entry[]
+  rows: Followed<Entry>[]
+  waits: Entry[]
   panes: Bare[]
 }
 
@@ -327,9 +332,12 @@ const byName = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base'
 
 /**
  * The projects sessions and agents run in, each computer's in the order the
- * page works with them, by name, and in each its sessions, then its panes,
- * by agent and where they run: they keep their places whatever the agents
- * do, which their counts and edges say.
+ * page works with them, by name; in each, its sessions that do not wait on
+ * the person, those a session among them started right after it, then its
+ * panes, by agent and where they run: they keep their places whatever the
+ * agents do, which their edges and words say. A project all of whose
+ * sessions wait on the person, with no pane either, has nothing to list
+ * below them, which say where they run.
  */
 export const projects = computed<Project[]>(() => {
   const by = new Map<string, Project>()
@@ -340,31 +348,64 @@ export const projects = computed<Project[]>(() => {
       key,
       c,
       where: { ...at, branch: undefined, worktree: false, sub: '' },
-      entries: [],
+      rows: [],
+      waits: [],
       panes: [],
     }
     by.set(key, p)
     return p
   }
-  for (const e of inbox.value) into(e.c, whereIs(e), e.s.id).entries.push(e)
+  const waiting = new Set(waits.value)
+  const listed = new Map<Project, Entry[]>()
+  for (const e of entries.value) {
+    const p = into(e.c, whereIs(e), e.s.id)
+    if (waiting.has(e)) p.waits.push(e)
+    else listed.set(p, [...(listed.get(p) ?? []), e])
+  }
   for (const b of bare.value) into(b.c, paneWhere(b), b.p.id).panes.push(b)
   // A row is called by its agent, then where in its project it runs; names
   // are ordered by their first part, then the next.
   const called = (e: Entry) => {
     const w = whereIs(e)
-    return [agentName(e.s.agent), w?.branch ?? '', w?.sub ?? '', e.s.id]
+    return [labelOf(e) || agentName(e.s.agent), w?.branch ?? '', w?.sub ?? '', e.s.id]
   }
   const order = (a: string[], b: string[]) => a.reduce((n, x, i) => n || byName(x, b[i] ?? ''), 0)
   const all = [...by.values()]
   for (const p of all) {
-    p.entries.sort((a, b) => order(called(a), called(b)))
+    p.rows = follow(listed.get(p) ?? [], (a, b) => order(called(a), called(b)))
     p.panes.sort((a, b) => order([agentName(a.p.agent ?? ''), a.p.id], [agentName(b.p.agent ?? ''), b.p.id]))
   }
   const paired = computers.value
-  return all.sort(
-    (a, b) => paired.indexOf(a.c) - paired.indexOf(b.c) || order([a.where.name, a.key], [b.where.name, b.key]),
-  )
+  return all
+    .filter((p) => p.rows.length || p.panes.length)
+    .sort((a, b) => paired.indexOf(a.c) - paired.indexOf(b.c) || order([a.where.name, a.key], [b.where.name, b.key]))
 })
+
+/** A place agents ran in lately that none runs in now, on a computer that starts agents there. */
+export interface Left {
+  c: Computer
+  place: Place
+  w: Where
+}
+
+/**
+ * The places agents ran in lately that none runs in now, one per work tree,
+ * each computer's latest first: a worktree an agent left in a repository
+ * whose other work trees are busy too.
+ */
+export const recent = computed<Left[]>(() =>
+  computers.value.flatMap((c) => {
+    if (!c.can('start')) return []
+    const v = c.view.value
+    const dirs = [...[...v.sessions.values()].map((s) => s.cwd), ...v.panes.map((p) => (p.agent ? p.cwd : undefined))]
+    const occupied = new Set(dirs.flatMap((dir) => (dir ? [treeOf({ dir, repo: c.repoAt(dir) })] : [])))
+    return left(c.places.value.value?.recent ?? [], occupied).map((place) => ({
+      c,
+      place,
+      w: where(place.dir, place.repo),
+    }))
+  }),
+)
 
 // add pairs the page with a computer, by the code `tmag auth pair` printed
 // there, at the name it is proxied at ('' for the one that serves the page).
@@ -412,7 +453,7 @@ function wake() {
 // start follows the route, the watches and the clock while the page is open.
 export function start() {
   stamp()
-  addEventListener('hashchange', follow)
+  addEventListener('hashchange', arrived)
   document.addEventListener('visibilitychange', wake)
   addEventListener('online', wake)
   setInterval(() => {

@@ -1,6 +1,5 @@
 @layer screens {
-  /* Home: the inbox and the projects under the app's name, a choice
-     between them in the large light type of a pivot. */
+  /* Home: the inbox under the app's name. */
   /* How the computers answer, on the way to them: a small square, pink
      while one connects, red while one fails. */
   .health.wait::after,
@@ -21,29 +20,6 @@
   .health.bad::after {
     background: var(--danger-mark);
   }
-  .navigation {
-    display: block;
-    --navigation-indicator-color: var(--accent-ink);
-    --navigation-indicator-width: 3px;
-  }
-  .navigation ax-navigation-item {
-    margin: 0 var(--s6) 0 0;
-    padding: 0;
-  }
-  /* The count stands beside its word, outside what the indicator
-     measures, so the indicator spans the word alone. */
-  .pivot {
-    position: relative;
-    display: inline-flex;
-    align-items: flex-start;
-    padding-bottom: var(--s2);
-    color: var(--text-2);
-    font: var(--type-display);
-    transition: color var(--t-fade) linear;
-  }
-  .pivot[aria-current="page"] {
-    color: var(--text-1);
-  }
   /* A count: pink while something there asks, the accent while what waits
      only ended unseen. */
   .badge {
@@ -60,13 +36,20 @@
   .badge.ended {
     background: var(--accent);
   }
-  .pivot .badge {
-    position: absolute;
-    top: 6px;
-    left: calc(100% + 6px);
+  /* The inbox's name in the large light type of a pivot, with the count
+     of what waits on the person beside it. */
+  .inbox-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    padding-bottom: var(--s2);
   }
-  .home .navigation ax-navigation-item:first-child {
-    margin-right: calc(var(--s6) + 28px);
+  .inbox-head h1 {
+    color: var(--text-1);
+    font: var(--type-display);
+  }
+  .inbox-head .badge {
+    margin-top: 6px;
   }
   .clear {
     display: flex;
@@ -79,7 +62,7 @@
   .clear .icon {
     color: var(--text-2);
   }
-  /* The idle rows folded away: a row that ends in a chevron. */
+  /* The rows folded away: a row that ends in a chevron. */
   .more-rows {
     display: flex;
     align-items: center;
@@ -98,8 +81,9 @@
     background: var(--press);
   }
 
-  /* Projects: each with its sessions, a way to start another agent there;
-     then the places that run none now. */
+  /* Projects, after what waits on the person: each with its sessions, a
+     way to start another agent there; then the places that run none now. */
+  .section + .project,
   .project + .project,
   .project + .section {
     margin-top: var(--s8);
@@ -156,12 +140,22 @@
   .recent-places .folder-path {
     font: var(--type-mono-small);
   }
-  .recent-places .on {
+  .recent-places .when {
     flex: none;
     margin-left: auto;
     padding-left: var(--s2);
     color: var(--text-2);
     font: var(--type-caption);
+    font-variant-numeric: tabular-nums;
+  }
+  .recent-places .on {
+    flex: none;
+    color: var(--text-2);
+    font: var(--type-caption);
+  }
+  .recent-places .on::before {
+    content: "·";
+    margin-right: var(--s1);
   }
   .state.first {
     padding-top: 15vh;

@@ -110,6 +110,8 @@ func next(cmd, target string, err error) string {
 		return "tmag list shows the agents that run"
 	case errors.Is(err, query.ErrAmbiguous):
 		return "name it by a longer id or by its pane, as tmag list shows them"
+	case errors.Is(err, query.ErrNoRepository) && strings.HasPrefix(target, "--dir="):
+		return ""
 	case errors.Is(err, query.ErrNoRepository):
 		return "its directory is in no git repository: tmag read shows what its pane shows"
 	case errors.Is(err, query.ErrNoBase):

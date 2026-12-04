@@ -23,6 +23,17 @@ describe('explain', () => {
 })
 
 describe('outcome', () => {
+  it('says why tmag showed no pane in tmux', () => {
+    const none = new Failure(
+      422,
+      'not_found',
+      'no tmux client is attached to the tmux server at /tmp/tmux-1000/default',
+    )
+    expect(outcome(none, 'jump')).toBe('Not shown: no terminal is attached to tmux there, or its pane closed.')
+    const two = new Failure(422, 'ambiguous', 'ambiguous: 0a00 shows in %1 and %4')
+    expect(outcome(two, 'jump')).toBe('Not shown: more than one pane shows it.')
+  })
+
   it("says a refusal in the page's words, for the verb refused", () => {
     const busy = new Failure(
       409,

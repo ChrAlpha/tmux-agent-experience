@@ -7,7 +7,6 @@ describe('routes', () => {
   it('writes and reads every route', () => {
     const routes: Route[] = [
       { name: 'inbox' },
-      { name: 'projects' },
       { name: 'settings' },
       { name: 'add' },
       { name: 'session', at: '', id: '0a000000-0000-7000-8000-00000000000a' },
@@ -25,9 +24,11 @@ describe('routes', () => {
   })
 
   // The links tmag-notify sends, and those the page wrote before it had
-  // projects, open what they named.
+  // projects, open what they named; a link to the projects, which the inbox
+  // now holds, opens the inbox.
   it('reads the links it gave before', () => {
     expect(parse('#/s/abc')).toEqual({ name: 'session', at: '', id: 'abc' })
+    expect(parse('#/projects')).toEqual({ name: 'inbox' })
     expect(parse('#/mini/s/abc/r/r9')).toEqual({ name: 'session', at: 'mini', id: 'abc', request: 'r9' })
     expect(parse('#/mini/start')).toEqual({ name: 'start', at: 'mini' })
     expect(parse('#/p/%2512')).toEqual({ name: 'pane', at: '', pane: '%12' })
@@ -42,7 +43,6 @@ describe('routes', () => {
       at: 'settings',
       dir: '/x',
     })
-    expect(parse('#/projects')).toEqual({ name: 'projects' })
   })
 
   it('reads anything else as the inbox', () => {

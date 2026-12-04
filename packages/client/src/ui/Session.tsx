@@ -4,7 +4,7 @@ import { quitOf } from '../agents'
 import type { Computer } from '../computer'
 import type { Session as S } from '../contract'
 import { hash, type View } from '../route'
-import { computers, go, nextAfter, now, sections, title, whereIs } from '../store'
+import { called, computers, go, labelOf, nextAfter, now, title, waits, whereIs } from '../store'
 import { agentName, ago, asOf, find, helpers, paneOf, shared, ties } from '../view'
 import { Navigation } from './axiom'
 import { Changes } from './Changes'
@@ -22,6 +22,7 @@ import { join, word } from './Row'
 import { ScreenView } from './ScreenView'
 import { Scroller } from './Scroller'
 import { Turns } from './Turns'
+import { showInTmux } from './tmux'
 import { wide } from './wide'
 
 type Mode = 'turns' | View
@@ -92,7 +93,7 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
       header={
         <Header
           up={!wide.value}
-          title={w?.name ?? (s ? s.id.slice(0, 8) : 'Session')}
+          title={(s && labelOf({ c, s })) || w?.name || (s ? s.id.slice(0, 8) : 'Session')}
           // What it does first, a session that only rests too, so that the
           // line never starts with a bare time; then where in its project it
           // runs, since when, which agent, and where.
@@ -178,18 +179,20 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
 }
 
 // SessionMenu holds what the person does to a session less often than
-// prompting it: start another agent where it runs, or end it. Ending opens
-// its screen with the agent's own quit command in the line over its keys,
-// which the person sends with Enter once they see what the agent's prompt
-// holds, as they would at the computer: the page types nothing for them.
-// The command quits only at an idle prompt, so End waits while the session
-// works or asks something, and while its computer does not answer, when
-// what the page shows of it may be out of date.
+// prompting it: show it in tmux, start another agent where it runs, or end
+// it. Ending opens its screen with the agent's own quit command in the line
+// over its keys, which the person sends with Enter once they see what the
+// agent's prompt holds, as they would at the computer: the page types
+// nothing for them. The command quits only at an idle prompt, so End waits
+// while the session works or asks something, and while its computer does
+// not answer, when what the page shows of it may be out of date.
 function SessionMenu({ c, s, screen }: { c: Computer; s: S; screen: () => void }) {
   const items: MenuItem[] = []
+  const pane = paneOf(c.view.value, s)
+  const tmux = showInTmux(c, pane, s.id)
+  if (tmux) items.push(tmux)
   if (s.cwd && c.can('start'))
     items.push({ label: 'New agent here', href: hash({ name: 'start', at: c.name, dir: s.cwd }) })
-  const pane = paneOf(c.view.value, s)
   const quit = quitOf(s.agent)
   if (quit && pane && c.can('keys') && c.can('read')) {
     const line = c.lineOf(s.id).text
@@ -217,8 +220,8 @@ function SessionMenu({ c, s, screen }: { c: Computer; s: S; screen: () => void }
 function Onward({ c, id }: { c: Computer; id: string }) {
   const next = nextAfter(c, id)
   if (!next) return null
-  const more = sections.value.waits.filter((e) => e.c !== c || e.s.id !== id).length
-  const asks = sections.value.waits.some((e) => (e.c !== c || e.s.id !== id) && e.s.state === 'blocked')
+  const more = waits.value.filter((e) => e.c !== c || e.s.id !== id).length
+  const asks = waits.value.some((e) => (e.c !== c || e.s.id !== id) && e.s.state === 'blocked')
   return (
     <a
       class="onward"
@@ -236,7 +239,8 @@ function Onward({ c, id }: { c: Computer; id: string }) {
   )
 }
 
-// Ties are the sessions this one works for, and those it waits on, each a
+// Ties are the sessions this one works for, those it waits on, the one
+// whose ask its last turn answered and the one that started it, each a
 // link to it.
 function Ties({ c, s }: { c: Computer; s: S }) {
   const all = ties(c.view.value, s)
@@ -244,8 +248,8 @@ function Ties({ c, s }: { c: Computer; s: S }) {
   return (
     <div class="ties">
       {all.map((t) => (
-        <a key={`${t.text}/${t.s.id}`} href={hash({ name: 'session', at: c.name, id: t.s.id })}>
-          {t.text} {whereIs({ c, s: t.s })?.name ?? t.s.id.slice(0, 8)}
+        <a key={`${t.text}/${t.s.agent}/${t.s.id}`} href={hash({ name: 'session', at: c.name, id: t.s.id })}>
+          {t.text} {called(c, t.s, s)}
         </a>
       ))}
     </div>

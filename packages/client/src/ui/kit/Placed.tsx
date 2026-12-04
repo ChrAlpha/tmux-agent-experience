@@ -5,19 +5,22 @@ import { Place } from './Tag'
 
 // Placed is a place agents ran in, as a row of a list says it: a folder's
 // glyph, its project's name and where in the project, its branch first,
-// what else the list says of it at the end of that line, and its path from
-// ~, which keeps its end where it is cut, or where places name alike, the
-// part of it that tells it from the others (see aparts). The row around it
-// is the list's: what pressing it does.
+// what else the list says of it at the end of that line, its path from ~,
+// which keeps its end where it is cut, or where places name alike, the
+// part of it that tells it from the others (see aparts), and under it what
+// the list notes of the place's work. The row around it is the list's:
+// what pressing it does.
 export function Placed({
   w,
   path,
   apart,
+  note,
   children,
 }: {
   w: Where
   path: string
   apart?: string
+  note?: string
   children?: ComponentChildren
 }) {
   return (
@@ -36,6 +39,7 @@ export function Placed({
             <bdi>{path}</bdi>
           </span>
         )}
+        {note && <span class="folder-note">{note}</span>}
       </span>
     </>
   )

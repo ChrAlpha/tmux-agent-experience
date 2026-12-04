@@ -6,10 +6,11 @@ import type { Computer } from '../computer'
 import type { Pane } from '../contract'
 import { where } from '../places'
 import { hash } from '../route'
-import { computers, startText, title } from '../store'
+import { computers, paneLabel, startText, title } from '../store'
 import { agentName, find } from '../view'
 import { KeyBar } from './KeyBar'
 import { Button } from './kit/Button'
+import { Menu } from './kit/Menu'
 import { Notice } from './kit/Notice'
 import { Header, Screen } from './kit/Screen'
 import { say } from './kit/Snackbar'
@@ -17,6 +18,7 @@ import { State } from './kit/State'
 import { join } from './Row'
 import { ScreenView } from './ScreenView'
 import { Scroller } from './Scroller'
+import { showInTmux } from './tmux'
 import { wide } from './wide'
 
 // PaneScreen is what a pane shows that no session of tmag's does yet, as an
@@ -72,10 +74,13 @@ export function PaneScreen({ c, pane }: { c: Computer; pane: string }) {
     if (!startText.value.includes(text)) startText.value = startText.value ? `${startText.value}\n\n${text}` : text
     held.value = ''
   }
-  // It is named as its session will be: by the project its pane is in,
-  // the agent first on the line under it.
+  // It is named as its session will be: by the name its window was given,
+  // else by the project its pane is in, the agent first on the line under it.
   const agent = p ? agentName(p.agent || p.command || '') : ''
-  const project = p?.cwd ? where(p.cwd, c.repoAt(p.cwd)).name : ''
+  const w = p?.cwd ? where(p.cwd, c.repoAt(p.cwd)) : undefined
+  const project = w?.name ?? ''
+  const label = p ? paneLabel({ c, p }) : ''
+  const tmux = gone ? null : showInTmux(c, p, pane)
   // What it is known to show: a session, or none yet, as tmag proves it.
   const state = gone ? (p?.session ? 'window closed' : 'no session') : session ? 'started' : 'no session yet'
   const open = session && hash({ name: 'session', at: c.name, id: session })
@@ -102,8 +107,9 @@ export function PaneScreen({ c, pane }: { c: Computer; pane: string }) {
       header={
         <Header
           up={!wide.value}
-          title={project || agent || `Pane ${id}`}
-          meta={join([project && agent, state, computers.value.length > 1 && title(c)])}
+          title={label || project || agent || `Pane ${id}`}
+          meta={join([(label || project) && agent, state, computers.value.length > 1 && title(c)])}
+          actions={tmux && <Menu label="More" items={[tmux]} />}
         />
       }
       dock={

@@ -8,7 +8,7 @@
 // second address. Nothing touches the developer's tmux server or
 // credentials.
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -129,6 +129,27 @@ export const compares = () => process.env.TMAG_E2E_BASE === '1'
 
 /** Whether the first computer's tmag reads a pane with its agent's title. */
 export const titles = () => process.env.TMAG_E2E_TITLES === '1'
+
+/**
+ * Whether the first computer's tmag says which turn answered an agent, what
+ * each session runs and what a directory changed, which came together.
+ */
+export const fresh = () => process.env.TMAG_E2E_FRESH === '1'
+
+// attach attaches a terminal to a computer's tmux server, as a person at
+// it has one, in a pseudo-terminal, and returns the way to detach it. It
+// types nothing: read-only, and its input held open, since an input that
+// ends would type an end of file into the pane it shows. util-linux's
+// script takes the command as -c, macOS's after the file it writes.
+export function attach(at: At = ''): () => void {
+  const tmux = ['tmux', '-u', '-L', at ? `e2e-${at}` : 'e2e', 'attach', '-r', '-t', 'main']
+  const args = process.platform === 'darwin' ? ['-q', '/dev/null', ...tmux] : ['-qfc', tmux.join(' '), '/dev/null']
+  const client = spawn('script', args, {
+    env: { ...env(at), TERM: 'xterm-256color' },
+    stdio: ['pipe', 'ignore', 'ignore'],
+  })
+  return () => client.kill()
+}
 
 /** Whether the fake agent asks to approve a plan ("plan"), holds a turn on sleep ("sleep"), or quits on /quit ("quit"). */
 export const fakes = (what: 'plan' | 'sleep' | 'quit') => (process.env.TMAG_E2E_FAKE ?? '').split(',').includes(what)
@@ -310,6 +331,14 @@ export default async function setup() {
     encoding: 'utf8',
   })
   process.env.TMAG_E2E_TITLES = 'width' in JSON.parse(shot) ? '1' : ''
+  // Whether it lists what each session runs, which came with which turn
+  // answered an agent and with the changes of a directory.
+  try {
+    execFileSync('tmag', ['list', '--json', '--calls'], { env: env(), stdio: 'ignore' })
+    process.env.TMAG_E2E_FRESH = '1'
+  } catch {
+    process.env.TMAG_E2E_FRESH = ''
+  }
   // What the fake agent built from that source does that an older one did
   // not: ask to approve a plan, hold a turn that sleep starts until it is
   // ended, and quit on /quit.

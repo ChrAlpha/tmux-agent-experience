@@ -4,7 +4,7 @@
 // it, and a panes document replaces the panes. tmag's end-to-end follower
 // (internal/e2e) keeps the same rules.
 
-import type { Event, Pane, Session, Turn, WatchDoc } from './contract'
+import type { Event, Pane, Running, Session, Turn, WatchDoc } from './contract'
 
 export interface View {
   /** Sessions by agent and id: two agents may share an id. */
@@ -33,6 +33,9 @@ function session(s: Partial<Session> & Pick<Session, 'id' | 'agent' | 'state'>):
     requests: s.requests ?? [],
     subagents: s.subagents ?? [],
     owes: s.owes ?? [],
+    started_by: s.started_by,
+    answered: s.answered,
+    last_hook_at: s.last_hook_at,
   }
 }
 
@@ -78,8 +81,8 @@ function event(view: View, e: Event): View {
 
 const rank: Record<string, number> = { blocked: 0, working: 1, idle: 2 }
 
-// sessions lists what needs the person first: blocked, working, then idle,
-// the latest change first within each.
+// sessions lists blocked, working, then idle sessions, the latest change
+// first within each.
 export function sessions(view: View): Session[] {
   const at = (s: Session) => (s.since ? Date.parse(s.since) : 0)
   return [...view.sessions.values()].sort((a, b) => (rank[a.state] ?? 3) - (rank[b.state] ?? 3) || at(b) - at(a))
@@ -188,19 +191,21 @@ export function clock(at: number): string {
 // last heard, which is what it shows as of; none, when it never answered.
 export const asOf = (at: number): string => (at ? `as of ${clock(at)}` : 'not answering')
 
-// status says what a session is doing, in a few words.
+// status says what a session is doing, in a few words: what it asks is its
+// first request's, as a plan, which blocks it as a permission does, asks
+// to be approved.
 export function status(s: Session): string {
   switch (s.state) {
-    case 'blocked':
-      return s.kind === 'question'
-        ? 'asks a question'
-        : s.kind === 'plan'
-          ? 'asks to approve a plan'
-          : 'asks permission'
+    case 'blocked': {
+      const kind = s.requests[0]?.kind ?? s.kind
+      return kind === 'question' ? 'asks a question' : kind === 'plan' ? 'asks to approve a plan' : 'asks permission'
+    }
     case 'working':
       return s.kind === 'background' ? 'background tasks' : s.kind === 'compacting' ? 'compacting' : 'working'
     case 'idle':
       return s.kind === 'error' ? 'stopped by an error' : 'idle'
+    case 'unknown':
+      return 'no state yet'
     default:
       return s.state
   }
@@ -246,7 +251,7 @@ export interface Tie {
 }
 
 // workingFor is whom a session owes answers: the sessions that asked it, by
-// what they asked for.
+// what they asked for, as tmag reports them.
 export function workingFor(view: View, s: Session): Tie[] {
   return s.owes.flatMap((o) => {
     const asker = o.to.session && view.sessions.get(key(o.to.agent, o.to.session))
@@ -261,13 +266,122 @@ export function waitsFor(view: View, s: Session): Tie[] {
   )
 }
 
-// ties says, in a few words each, how a session works with others: for whom,
-// and on whom it waits.
-export function ties(view: View, s: Session): { text: string; s: Session }[] {
+// starter is the session that started a session, while the view shows it.
+export const starter = (view: View, s: Session) =>
+  s.started_by?.session ? view.sessions.get(key(s.started_by.agent, s.started_by.session)) : undefined
+
+// answering is the session whose ask the turn a session last ended
+// answered, while the view shows it: an agent collects that turn.
+export const answering = (view: View, s: Session) =>
+  s.answered && s.answered.turn === s.turn && s.answered.to.session
+    ? view.sessions.get(key(s.answered.to.agent, s.answered.to.session))
+    : undefined
+
+/** How a session is tied to another, in a few words. */
+export type TieWords = 'working for' | 'owes a reply to' | 'waits for' | 'asked' | 'started by' | 'answered'
+
+// ties says, in a few words each, how a session works with others: for
+// whom, on whom it waits, whose ask its last turn answered, and who
+// started it.
+export function ties(view: View, s: Session): { text: TieWords; s: Session }[] {
+  const by = starter(view, s)
+  const to = answering(view, s)
   return [
-    ...workingFor(view, s).map((t) => ({ text: t.kind === 'final' ? 'working for' : 'owes a reply to', s: t.s })),
-    ...waitsFor(view, s).map((t) => ({ text: t.kind === 'final' ? 'waits for' : 'asked', s: t.s })),
+    ...workingFor(view, s).map((t) => ({
+      text: t.kind === 'final' ? ('working for' as const) : ('owes a reply to' as const),
+      s: t.s,
+    })),
+    ...waitsFor(view, s).map((t) => ({
+      text: t.kind === 'final' ? ('waits for' as const) : ('asked' as const),
+      s: t.s,
+    })),
+    ...(to ? [{ text: 'answered' as const, s: to }] : []),
+    ...(by ? [{ text: 'started by' as const, s: by }] : []),
   ]
+}
+
+// windowLabel is the name of a pane's window, where the person or a start
+// gave it one that says more than where it runs: not what tmux named it
+// after the pane's command, nor a name its place already says, as its
+// project's, its branch or its directory's.
+export function windowLabel(p: Pane | undefined, said: readonly (string | undefined)[] = []): string {
+  const w = p?.window?.trim()
+  return w && w !== p?.command && !said.includes(w) ? w : ''
+}
+
+// label is the name the window that shows a session was given.
+export const label = (view: View, s: Session, said: readonly (string | undefined)[] = []) =>
+  windowLabel(paneOf(view, s), said)
+
+/**
+ * What a computer's sessions run, as its last read of them said: when tmag
+ * read them, by the computer's clock, and when the page had the read, by
+ * its own, so that how long a call has run is counted on one clock.
+ */
+export interface Pulse {
+  at: number
+  received: number
+  runs: ReadonlyMap<string, Running>
+}
+
+// run is what a pulse read of a session's turn, while it works: one of
+// another turn or state says nothing of this one.
+export function run(pulse: Pulse | undefined, s: Session): Running | undefined {
+  const r = pulse?.runs.get(key(s.agent, s.id))
+  return r && s.state === 'working' && r.state === 'working' && r.turn === s.turn ? r : undefined
+}
+
+// span is a duration in its largest unit, for one of a minute or more, as
+// a list's line says it, or in words.
+export function span(ms: number, words = false): string {
+  const m = Math.floor(ms / 60_000)
+  const [n, unit] = m < 60 ? [m, 'minute'] : m < 1440 ? [Math.floor(m / 60), 'hour'] : [Math.floor(m / 1440), 'day']
+  return words ? `${n} ${unit}${n === 1 ? '' : 's'}` : `${n}${unit[0]}`
+}
+
+// How long tmag hears nothing from a session that works, with no tool
+// running, before the page guesses it may wait on what tmag cannot see.
+export const quietAfter = 5 * 60_000
+
+// How old a pulse may be for its silence to say anything.
+const fresh = 30_000
+
+/**
+ * What a working session's line says of its progress: the call it runs, its
+ * subagents, or the guess that it is quiet, and for how long, in ms.
+ */
+export interface Step {
+  text: string
+  kind: 'call' | 'subagents' | 'quiet'
+  ms: number
+}
+
+// step is what a working session does now, by a pulse read of the last
+// half minute: its oldest running call, once it has run a minute, with how
+// many more of a minute or more run beside it; else its subagents; else,
+// as a guess, how long tmag heard nothing from it while no tool runs, from
+// five minutes on, where nothing else explains the silence: a session that
+// works on its own, in a pane, on a computer that answers, that no agent's
+// final answer keeps waiting.
+export function step(view: View, s: Session, pulse: Pulse | undefined, live: boolean, now: number): Step | null {
+  const r = pulse && now - pulse.received <= fresh ? run(pulse, s) : undefined
+  // The lists' clock ticks behind: a read it has not caught up with is as
+  // old as it came.
+  const host = pulse ? pulse.at + Math.max(0, now - pulse.received) : now
+  const long = (r?.calls ?? []).filter((c) => c.since && host - Date.parse(c.since) >= 60_000)
+  const first = long[0]
+  if (first?.since) {
+    const more = long.length - 1
+    const ms = host - Date.parse(first.since)
+    return { text: `${first.tool} ${span(ms)}${more ? ` +${more}` : ''}`, kind: 'call', ms }
+  }
+  if (s.subagents.length) return { text: helpers(s), kind: 'subagents', ms: 0 }
+  if (!r || r.calls.length) return null
+  if (s.kind || !live || !paneOf(view, s) || waitsFor(view, s).some((t) => t.kind === 'final')) return null
+  // The latest word of it, the read's or one the watch reported since.
+  const heard = Math.max(...[r.last_hook_at, r.since, s.last_hook_at, s.since].map((t) => Date.parse(t ?? '') || 0))
+  if (!heard || host - heard < quietAfter) return null
+  return { text: `quiet ${span(host - heard)}`, kind: 'quiet', ms: host - heard }
 }
 
 export { agentName } from './agents'

@@ -1,5 +1,5 @@
 // Where the page is, as its address's hash says: the inbox of every
-// computer's sessions or the same sessions by project, a session of one,
+// computer's sessions, a session of one,
 // its turns, its screen or its changes, or a request of it, the start sheet
 // of one, in a directory, a pane of one, the computers this device works
 // with, or pairing another. A computer is named in the hash by its name;
@@ -7,15 +7,11 @@
 
 export type Route =
   | { name: 'inbox' }
-  | { name: 'projects' }
   | { name: 'settings' }
   | { name: 'add' }
   | { name: 'session'; at: string; id: string; request?: string; view?: View }
   | { name: 'start'; at: string; dir?: string }
   | { name: 'pane'; at: string; pane: string }
-
-/** The two views of every computer's sessions the page opens on. */
-export type Home = 'inbox' | 'projects'
 
 /** What a session shows besides its turns, which it shows by default. */
 export type View = 'screen' | 'changes'
@@ -26,7 +22,11 @@ export const computerName = /^[a-z0-9-]{1,32}$/
 /** The words that follow a computer's name in a hash, which none may be named. */
 const words = new Set(['s', 'r', 'p', 'start'])
 
-/** The words a hash uses, which no computer may be named from now on. */
+/**
+ * The words a hash uses, which no computer may be named from now on:
+ * 'projects' named a view of the sessions the inbox now shows, which a
+ * link to it still opens.
+ */
 export const reserved = new Set([...words, 'add', 'projects', 'settings'])
 
 export const nameable = (name: string) => computerName.test(name) && !reserved.has(name)
@@ -48,7 +48,7 @@ export function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').map(decode)
   if (parts.some((p) => p === null)) return { name: 'inbox' }
   const all = parts as string[]
-  if (all.length === 1 && (all[0] === 'add' || all[0] === 'projects' || all[0] === 'settings')) return { name: all[0] }
+  if (all.length === 1 && (all[0] === 'add' || all[0] === 'settings')) return { name: all[0] }
   const at = named(all[0]) ? (all.shift() as string) : ''
   const [what, id, r, request, ...more] = all
   if (what === 's' && id) {
@@ -71,7 +71,6 @@ export function hash(r: Route): string {
   switch (r.name) {
     case 'inbox':
       return '#/'
-    case 'projects':
     case 'settings':
     case 'add':
       return `#/${r.name}`

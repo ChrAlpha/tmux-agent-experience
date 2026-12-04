@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Event, Session, Turn, WatchDoc } from './contract'
+import type { Event, Running, Session, Turn, WatchDoc } from './contract'
 import {
   ago,
   apply,
@@ -11,15 +11,22 @@ import {
   follows,
   helpers,
   kept,
+  label,
   look,
+  type Pulse,
   paneOf,
   type Sent,
   sessions,
   shared,
+  span,
+  status,
+  step,
   stoppable,
   ties,
   unread,
   unwritten,
+  type View,
+  windowLabel,
 } from './view'
 
 const session = (id: string, state: Session['state'], extra: Partial<Session> = {}): Partial<Session> => ({
@@ -301,5 +308,161 @@ describe('shared', () => {
     })
     expect(shared(v, 'same')).toBe(true)
     expect(shared(v, 'own')).toBe(false)
+  })
+})
+
+// A session keeps what tmag says of who started it, which ask it answered
+// and when tmag last heard from it, as any field of a report.
+describe('what a session reports of its ties and contact', () => {
+  it('keeps started_by, answered and last_hook_at from a snapshot and from an event', () => {
+    const tied = {
+      started_by: { agent: 'codex', session: 'lead' },
+      answered: { to: { agent: 'codex', session: 'lead' }, turn: 't1' },
+      last_hook_at: '2026-11-13T10:00:30Z',
+    }
+    let v = apply(empty, { type: 'snapshot', seq: 1, sessions: [session('w', 'idle', { turn: 't1', ...tied })] })
+    expect(find(v, 'w')).toMatchObject(tied)
+    v = apply(v, event(2, 'Stop', 'w', { state: 'idle', turn: 't1', ...tied }))
+    expect(find(v, 'w')).toMatchObject(tied)
+    v = apply(v, event(3, 'UserPromptSubmit', 'w', { state: 'working', turn: 't2' }))
+    expect(find(v, 'w')?.answered, 'an event reports a session in full').toBeUndefined()
+  })
+})
+
+describe('status', () => {
+  it('says what a session asks by its first request, a plan as one to approve', () => {
+    const blocked = (kind: string) =>
+      session('b', 'blocked', { kind: 'permission', requests: [{ id: 'r', kind }] }) as Session
+    expect(status(blocked('plan'))).toBe('asks to approve a plan')
+    expect(status(blocked('question'))).toBe('asks a question')
+    expect(status(blocked('permission'))).toBe('asks permission')
+    expect(status(session('u', 'unknown') as Session)).toBe('no state yet')
+  })
+})
+
+describe('ties of a session an agent started, and of its answer', () => {
+  it('names the session that started it, and the one its last turn answered while it is the last', () => {
+    const lead = { agent: 'claude', session: 'lead' }
+    const v = apply(empty, {
+      type: 'snapshot',
+      seq: 1,
+      sessions: [
+        session('lead', 'working'),
+        session('w', 'idle', { turn: 't2', started_by: lead, answered: { to: lead, turn: 't2' } }),
+        session('w2', 'idle', { turn: 't3', started_by: lead, answered: { to: lead, turn: 't2' } }),
+        session('orphan', 'idle', { started_by: { agent: 'claude', session: 'gone' } }),
+      ],
+    })
+    const words = (id: string) => ties(v, find(v, id) as Session).map((t) => `${t.text} ${t.s.id}`)
+    expect(words('w')).toEqual(['answered lead', 'started by lead'])
+    expect(words('w2')).toEqual(['started by lead'])
+    expect(words('orphan'), 'a starter the page does not show').toEqual([])
+  })
+})
+
+// A window's name labels its session where the person or a start gave it
+// one: what tmux named it after the pane's command, or a name its place
+// already says, labels nothing.
+describe('label', () => {
+  it('names a session by its window where its window was named', () => {
+    const pane = { server: 'x', id: '%1', command: 'claude', agent: 'claude', session: 'a' }
+    expect(windowLabel({ ...pane, window: 'reviewer-1' })).toBe('reviewer-1')
+    expect(windowLabel({ ...pane, window: 'claude' })).toBe('')
+    expect(windowLabel({ ...pane, window: 'api' }, ['api', undefined])).toBe('')
+    expect(windowLabel({ ...pane, window: '  ' })).toBe('')
+    expect(windowLabel(undefined)).toBe('')
+    const v = apply(empty, {
+      type: 'snapshot',
+      seq: 1,
+      sessions: [session('a', 'idle')],
+      panes: [{ ...pane, window: 'fix-auth' }],
+    })
+    expect(label(v, find(v, 'a') as Session, ['api', 'main', 'api'])).toBe('fix-auth')
+    expect(label(v, find(v, 'a') as Session, ['api', 'fix-auth']), 'a branch the place says').toBe('')
+  })
+})
+
+describe('span', () => {
+  it('says a duration in its largest unit, short or in words', () => {
+    expect(span(4 * 60_000 + 59_000)).toBe('4m')
+    expect(span(61 * 60_000)).toBe('1h')
+    expect(span(26 * 3_600_000, true)).toBe('1 day')
+    expect(span(60_000, true)).toBe('1 minute')
+    expect(span(7 * 60_000, true)).toBe('7 minutes')
+  })
+})
+
+// What a working session's line says it does, by what tmag read of what it
+// runs, on the computer's clock.
+describe('step', () => {
+  const host = Date.parse('2026-11-13T10:10:00Z')
+  // The page's clock runs a minute behind the computer's.
+  const received = host - 60_000
+  const working = (extra: Partial<Session> = {}) =>
+    find(
+      apply(empty, { type: 'snapshot', seq: 1, sessions: [session('w', 'working', { turn: 't1', ...extra })] }),
+      'w',
+    ) as Session
+  const pane = { server: 'x', id: '%1', command: 'claude', agent: 'claude', session: 'w' }
+  const viewOf = (s: Session, others: Partial<Session>[] = []): View =>
+    apply(empty, { type: 'snapshot', seq: 1, sessions: [s, ...others], panes: [pane] })
+  const pulse = (r: Partial<Running>): Pulse => ({
+    at: host,
+    received,
+    runs: new Map([['claude/w', { id: 'w', agent: 'claude', state: 'working', turn: 't1', calls: [], ...r }]]),
+  })
+  const at = (ago: number) => new Date(host - ago).toISOString()
+
+  it('says the oldest call that ran a minute, and how many more did', () => {
+    const s = working()
+    const p = pulse({
+      calls: [
+        { tool: 'Bash', since: at(4 * 60_000) },
+        { tool: 'Read', since: at(30_000) },
+        { tool: 'Task', since: at(2 * 60_000), agent: 'sub' },
+      ],
+    })
+    expect(step(viewOf(s), s, p, true, received)).toEqual({ text: 'Bash 4m +1', kind: 'call', ms: 4 * 60_000 })
+    // Twenty seconds later by the page, on the computer's clock.
+    expect(step(viewOf(s), s, p, true, received + 20_000)?.text).toBe('Bash 4m +1')
+    // A clock that ticks behind the read counts from the read.
+    expect(step(viewOf(s), s, p, true, received - 14_000)?.text).toBe('Bash 4m +1')
+    expect(step(viewOf(s), s, pulse({ calls: [{ tool: 'Read', since: at(30_000) }] }), true, received)).toBeNull()
+  })
+
+  it('says nothing of another turn, of a read past half a minute, or without one', () => {
+    const s = working()
+    const p = pulse({ calls: [{ tool: 'Bash', since: at(4 * 60_000) }], turn: 't0' })
+    expect(step(viewOf(s), s, p, true, received)).toBeNull()
+    const fresh = pulse({ calls: [{ tool: 'Bash', since: at(4 * 60_000) }] })
+    expect(step(viewOf(s), s, fresh, true, received + 31_000)).toBeNull()
+    expect(step(viewOf(s), s, undefined, true, received)).toBeNull()
+  })
+
+  it('says its subagents where no call ran a minute', () => {
+    const s = working({ subagents: ['a', 'b'] })
+    expect(step(viewOf(s), s, pulse({}), true, received)).toEqual({ text: '2 subagents', kind: 'subagents', ms: 0 })
+  })
+
+  it('guesses it is quiet where tmag heard nothing from it for five minutes and nothing explains it', () => {
+    const s = working()
+    const quiet = pulse({ last_hook_at: at(7 * 60_000), since: at(9 * 60_000) })
+    expect(step(viewOf(s), s, quiet, true, received)).toEqual({ text: 'quiet 7m', kind: 'quiet', ms: 7 * 60_000 })
+    expect(step(viewOf(s), s, pulse({ last_hook_at: at(4 * 60_000) }), true, received), 'under five minutes').toBeNull()
+    // The watch reported it since the read: a request that opened and closed.
+    const heard = working({ last_hook_at: at(-1_000), since: at(-1_000) })
+    expect(step(viewOf(heard), heard, quiet, true, received + 2_000), 'heard since the read').toBeNull()
+    expect(step(viewOf(s), s, quiet, false, received), 'a computer that does not answer').toBeNull()
+    const compacting = working({ kind: 'compacting' })
+    expect(step(viewOf(compacting), compacting, quiet, true, received)).toBeNull()
+    const unshown = apply(empty, { type: 'snapshot', seq: 1, sessions: [s] })
+    expect(step(unshown, s, quiet, true, received), 'no pane shows it').toBeNull()
+    // It waits on an agent that owes it a final answer: its silence is that.
+    const owing = session('peer', 'working', {
+      owes: [
+        { id: 'o', to: { agent: 'claude', session: 'w' }, kind: 'final', depth: 1, turn: 'p1', since: at(600_000) },
+      ],
+    })
+    expect(step(viewOf(s, [owing]), s, quiet, true, received)).toBeNull()
   })
 })

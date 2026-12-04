@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { apart, expand, inside, snippet, tilde, where } from './places'
+import { apart, expand, inside, snippet, tilde, unprompted, where } from './places'
 
 describe('where', () => {
   // A directory tmag names no repository for is a project of its own.
@@ -166,5 +166,20 @@ describe('snippet', () => {
   })
   it('cuts inside a word that is all there is', () => {
     expect(snippet('https://example.com/a/very/long/path', 13)).toBe('https://exam…')
+  })
+})
+
+// tmag writes who sent an agent's prompt in its first line, which no prompt
+// given to tmag may start with: what the prompt asks is the rest.
+describe('unprompted', () => {
+  it('drops the line tmag writes over an agent prompt', () => {
+    expect(unprompted('[tmag] From claude 0a000000 (api):\nreview the diff')).toBe('review the diff')
+    expect(unprompted('[tmag] Reply from codex 0b000000, to your prompt:\n\nlooks good\n')).toBe('\nlooks good\n')
+  })
+  it('keeps a notice of tmag that is its line alone, and any other prompt', () => {
+    const notice = '[tmag] Notice: codex 01a1e902 ended without answering your prompt. No answer needed.'
+    expect(unprompted(notice)).toBe(notice)
+    expect(unprompted(`${notice}\n  `)).toBe(`${notice}\n  `)
+    expect(unprompted('fix the parser\n[tmag] is a word here')).toBe('fix the parser\n[tmag] is a word here')
   })
 })

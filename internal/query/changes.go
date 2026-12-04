@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -113,6 +114,32 @@ func ListChanges(ctx context.Context, v View, target string, base *string) (Chan
 		return Changes{}, err
 	}
 	return changesIn(ctx, dir, base)
+}
+
+// ChangesIn lists what the work tree of directory dir changed, as
+// ListChanges does for an agent's, whether or not a session runs there.
+func ChangesIn(ctx context.Context, dir string, base *string) (Changes, error) {
+	if err := placed(dir); err != nil {
+		return Changes{}, err
+	}
+	return changesIn(ctx, dir, base)
+}
+
+// placed checks that dir is an absolute path in its shortest form that names
+// a directory: a path with . or .. elements may name another directory than
+// its shortest form does, through a link, and tmag reads none it would not
+// start in.
+func placed(dir string) error {
+	if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return fmt.Errorf("%w: %q is no absolute path in its shortest form", errUsage, dir)
+	}
+	switch fi, err := os.Stat(dir); {
+	case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOTDIR), err == nil && !fi.IsDir():
+		return fmt.Errorf("%s is %w", dir, ErrNotDir)
+	case err != nil:
+		return err
+	}
+	return nil
 }
 
 // changesIn lists what the work tree of dir changed, as ListChanges does.
@@ -374,6 +401,20 @@ func Diff(ctx context.Context, v View, target, file string, base *string) (patch
 	if err != nil {
 		return "", "", err
 	}
+	return diffIn(ctx, dir, file, base)
+}
+
+// DiffIn is the patch of file in directory dir, as Diff gives an agent's,
+// whether or not a session runs there.
+func DiffIn(ctx context.Context, dir, file string, base *string) (patch, commit string, err error) {
+	if err := placed(dir); err != nil {
+		return "", "", err
+	}
+	return diffIn(ctx, dir, file, base)
+}
+
+// diffIn is the patch of file in dir, as Diff gives it.
+func diffIn(ctx context.Context, dir, file string, base *string) (patch, commit string, err error) {
 	g, err := openView(ctx, dir)
 	if err != nil {
 		return "", "", err

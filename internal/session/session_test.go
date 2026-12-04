@@ -728,9 +728,49 @@ func TestFinalAskClosesWithTheTurnItStarted(t *testing.T) {
 	if len(rec.Owes) != 1 {
 		t.Fatalf("a bound ask lapsed: %+v", rec.Owes)
 	}
+	if rec.Answered != nil {
+		t.Fatalf("answered before the turn ended: %+v", rec.Answered)
+	}
 	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Idle, Turn: "p1"}, t0.Add(2*time.Minute))
 	if rec.Owes != nil {
 		t.Fatalf("the turn ended and the ask is still owed: %+v", rec.Owes)
+	}
+	if want := (eventlog.Answered{To: asker, Turn: "p1"}); rec.Answered == nil || *rec.Answered != want {
+		t.Fatalf("answered = %+v, want %+v", rec.Answered, want)
+	}
+}
+
+// What a session answered stays until it answers another: the turns after
+// the one that answered say it is not about them.
+func TestAnAnsweredAskStaysWithTheTurnThatAnsweredIt(t *testing.T) {
+	first, second := eventlog.Actor{Agent: proc.Codex, Session: "a1"}, eventlog.Actor{Agent: proc.Pi, Session: "a2"}
+	rec := Record{Agent: proc.Claude, ID: "s1", Main: adapter.Idle, Turn: "p0", Since: t0}
+	rec.Owe(first, eventlog.OweFinal, 1, t0)
+	rec.Owe(second, eventlog.OweFinal, 1, t0)
+	rec.Sent = t0
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0.Add(time.Second))
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Idle, Kind: adapter.KindError, Reason: "rate_limit", Turn: "p1"}, t0.Add(time.Minute))
+	// A failed turn answered both asks too; the oldest names them.
+	if want := (eventlog.Answered{To: first, Turn: "p1"}); rec.Answered == nil || *rec.Answered != want || rec.Owes != nil {
+		t.Fatalf("answered = %+v, owes %+v", rec.Answered, rec.Owes)
+	}
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p2"}, t0.Add(2*time.Minute))
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Idle, Turn: "p2"}, t0.Add(3*time.Minute))
+	if rec.Answered == nil || rec.Answered.Turn != "p1" {
+		t.Fatalf("the person's turn changed what was answered: %+v", rec.Answered)
+	}
+}
+
+// A reply ask is answered by tmag reply, never by a turn that ends, and
+// binds no turn: a reply may come from any, the person's too.
+func TestAReplyAskIsNotAnsweredByATurn(t *testing.T) {
+	rec := Record{Agent: proc.Claude, ID: "s1", Main: adapter.Idle, Turn: "p0", Since: t0}
+	rec.Owe(eventlog.Actor{Agent: proc.Codex, Session: "a1"}, eventlog.OweReply, 1, t0)
+	rec.Queued = t0
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: "p1"}, t0.Add(time.Second))
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Idle, Turn: "p1"}, t0.Add(time.Minute))
+	if rec.Answered != nil || len(rec.Owes) != 1 || rec.Owes[0].Turn != "" {
+		t.Fatalf("a turn answered a reply ask: %+v, owes %+v", rec.Answered, rec.Owes)
 	}
 }
 
@@ -833,6 +873,15 @@ func TestEventsReportWhatASessionOwes(t *testing.T) {
 	rec.Report(&ev)
 	if len(ev.Owes) != 1 || ev.Owes[0] != rec.Owes[0] {
 		t.Fatalf("event owes = %+v", ev.Owes)
+	}
+	bound := rec.Reports()
+	rec.Answered = &eventlog.Answered{To: eventlog.Actor{Agent: proc.Codex, Session: "a1"}, Turn: "p1"}
+	if rec.Reports() == bound {
+		t.Fatal("answering an ask changes nothing an event reports")
+	}
+	rec.Report(&ev)
+	if ev.Answered == nil || *ev.Answered != *rec.Answered || ev.Answered == rec.Answered {
+		t.Fatalf("event answered = %+v", ev.Answered)
 	}
 }
 

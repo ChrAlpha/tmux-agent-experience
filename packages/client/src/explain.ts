@@ -24,6 +24,7 @@ const not: Record<Verb, string> = {
   answer: 'Not answered',
   start: 'Not started',
   keys: 'Not typed',
+  jump: 'Not shown',
 }
 
 const gone = 'tmag no longer knows this session.'
@@ -51,8 +52,16 @@ const refusals: Record<string, string | Partial<Record<Verb, string>>> = {
     answer: 'tmag cannot answer this request. Answer it in the terminal.',
   },
   ended: 'the session has ended.',
+  ambiguous: { jump: 'more than one pane shows it.' },
   // A start names no session: what it did not find, tmag's message says.
-  not_found: { send: gone, interrupt: gone, answer: gone, keys: gone },
+  // A jump finds no terminal attached to the pane's tmux server, or no pane.
+  not_found: {
+    send: gone,
+    interrupt: gone,
+    answer: gone,
+    keys: gone,
+    jump: 'no terminal is attached to tmux there, or its pane closed.',
+  },
 }
 
 // lost says whether the request failed without saying how the action ended.

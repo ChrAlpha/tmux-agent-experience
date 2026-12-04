@@ -1038,6 +1038,11 @@
   .folder-path.apart {
     direction: ltr;
   }
+  /* What a list notes of a place's work, in the ink of the person's act. */
+  .folder-note {
+    color: var(--accent-ink);
+    font: var(--type-caption);
+  }
 
   /* Bones of what is still to come. */
   .bone {

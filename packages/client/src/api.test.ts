@@ -141,6 +141,32 @@ describe('act', () => {
     expect(fetch).toHaveBeenCalledOnce()
   })
 
+  // A jump changes no session and logs nothing: its receipt is the pane it
+  // shows and the client that shows it, with no seq; no other verb's is.
+  it('takes the receipt of a jump, and no other verb', async () => {
+    const jumped = { schema: 'tmag/v2', pane: terminal, client: '/dev/pts/3' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json(jumped)),
+    )
+    await expect(act('', 't', { verb: 'jump', target: 'default:%1' })).resolves.toEqual(jumped)
+    await expect(act('', 't', send)).rejects.toMatchObject({ code: 'receipt' })
+    for (const body of [
+      { ...jumped, client: 3 },
+      { ...jumped, pane: null },
+      { ...jumped, schema: 'tmag/http/v2' },
+      delivery,
+    ]) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json(body)),
+      )
+      await expect(act('', 't', { verb: 'jump', target: 'default:%1' }), JSON.stringify(body)).rejects.toMatchObject({
+        code: 'receipt',
+      })
+    }
+  })
+
   it("fails with tmag's refusal, or says that nothing answered", async () => {
     const fetch = vi.fn<typeof globalThis.fetch>()
     vi.stubGlobal('fetch', fetch)

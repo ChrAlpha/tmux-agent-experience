@@ -37,8 +37,8 @@ export function Requests({
   open: () => void
 }) {
   const [shown, setShown] = useState(false)
-  const done = c.answered.value
-  const open = s.state === 'blocked' ? s.requests.filter((r) => !done.has(r.id)) : []
+  const decided = c.decided.value
+  const open = s.state === 'blocked' ? s.requests.filter((r) => !decided.has(r.id)) : []
   const gone = !!focus && !open.some((r) => r.id === focus)
   // The request a link named stays in view as the cards before it read
   // what they ask and grow, until the person scrolls them.
