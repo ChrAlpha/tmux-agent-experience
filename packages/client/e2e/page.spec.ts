@@ -1025,7 +1025,8 @@ test('ends a row that shows more in a chevron at its right edge, and a word in o
 test('stops a turn, and shows the screen of its pane', async ({ page }) => {
   await paired(page)
   await open(page, api)
-  await prompt(page, 'a long task')
+  // A turn that runs until it is stopped, whatever the time a step takes.
+  await prompt(page, 'sleep on a long task')
   await expect(page.locator('.running .word')).toHaveText('working')
   await expect(page.locator('.running .running-time')).toHaveText(/ · \d+s$/)
   await page.getByRole('button', { name: 'Stop' }).click()
