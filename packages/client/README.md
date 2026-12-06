@@ -24,7 +24,9 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
     what it asks or what it answered. A permission to run a short command,
     given as one string and nothing else, shows it whole, with Allow and
     Deny right there; a turn whose reply shows there is marked Seen there;
-    anything else opens where you answer it. The title counts what needs you.
+    anything else opens where you answer it. The title counts what needs you,
+    and the page's icon carries a mark while something asks, another while
+    turns only ended, as a tab or a window kept open beside others shows it.
   - Then each **project** the other sessions run in, the main worktree of
     their repository (every worktree and directory of a repository is one
     project), with a way to start another agent there: its sessions, each
@@ -48,17 +50,18 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
   starts to wait on you.
 - **A session**: its last 20 turns, each the prompts it was given (including
   those from other agents and background tasks) and its reply, rendered as
-  Markdown, with a way to copy it. tmag shows at most 16 KiB of a reply, and
-  Copy takes one it cut whole only while it is the latest the session
-  finished; else it copies what shows, and says it is cut. While a turn
-  runs, what the agent says it works on, as it titles its pane, for how
-  long, the tool it has run for a minute or more, and the last rows of its
-  screen. Its header goes on to the next session that needs you, and names
-  the sessions it is tied to; its menu shows it in tmux, on a tablet or a
-  computer, switching the terminal you used last at the computer to its
-  pane, starts another agent where it runs, or ends this one: its Screen opens with the agent's own `/quit` in the line
-  over the keys, which you send with Enter once you see what its prompt
-  holds (a line of your own there stays, and End waits for it). Below them:
+  Markdown, with a way to copy it. tmag shows at most 16 KiB of a reply:
+  Show all unfolds the rest of one it cut under where you read, and Copy
+  takes it whole. While a turn runs, what the agent says it works on, as it
+  titles its pane, for how long, the tool it has run for a minute or more,
+  and the last rows of its screen. Its header goes on to the next session
+  that needs you, and names the sessions it is tied to; on a tablet or a
+  computer, it shows the session in tmux, switching the terminal you used
+  last at the computer to its pane. Its menu starts another agent where it
+  runs, or ends this one: its Screen opens with the agent's own `/quit` in
+  the line over the keys, which you send with Enter once you see what its
+  prompt holds (a line of your own there stays, and End waits for it). Below
+  them:
   - a box to prompt it, and Stop while a turn runs;
   - a card for each request it waits on: a permission (Allow, or Deny with a
     reason), a question (pick an option or write your own answer), a plan
@@ -79,7 +82,15 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
 
   Screen and Changes are part of the page's address, so a reload or a link
   keeps them. On a tablet or a computer, the sessions stay beside what you
-  open.
+  open, and a screen is read every two seconds while its window has the
+  focus, every six while it shows beside the one you work in.
+- **Keys**: with a keyboard, `n` goes on to the next session that needs
+  you; `j` and `k` go down and up the sessions the list shows, opening each
+  beside it, or on a phone to each row, which Enter opens; on a session,
+  `1`, `2` and `3` show its Turns, Screen and Changes, `g` shows it in tmux,
+  and `/` goes to the box to prompt it, which Escape leaves. None of them
+  while you type in a field, while a menu or a confirmation is open, or
+  with Ctrl, Alt or ⌘.
 - **New agent**: one of the agents the computer has (Claude Code, Codex, Pi
   or oh-my-pi, those on the `PATH` tmag runs with), or a template you set
   as `@tmag-start-NAME` in tmux, in a directory you choose from where agents
@@ -101,11 +112,14 @@ directories, repositories and templates the page offers, changes since a
 branch, the devices, the agents a computer has, resuming a conversation, a
 running agent's title and whether a computer sends alerts, which turn
 answered an agent, who started a session, windows' names, the tool a
-session runs, what a place left was not committed and showing a session in
-tmux, one newer than 0.8.0. On an older one the page leaves them out,
-counts every turn you have not seen as waiting on you, compares with HEAD,
-takes a directory as a path, among those its sessions run in, offers every
-agent, and leaves devices to `tmag auth` on the computer.
+session runs, what a place left was not committed, showing a session in
+tmux and reading a turn whole, one newer than 0.8.0. On an older one the
+page leaves them out, counts every turn you have not seen as waiting on
+you, compares with HEAD, takes a directory as a path, among those its
+sessions run in, offers every agent, leaves devices to `tmag auth` on the
+computer, and shows all of a reply it cut, or copies it whole, only while
+its turn is the latest the session finished; else Copy copies what shows,
+and says it is cut.
 
 ## Set up with Tailscale
 

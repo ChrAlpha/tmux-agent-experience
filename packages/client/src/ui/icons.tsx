@@ -85,6 +85,11 @@ export const Copy = () => (
     <path d="M8.5 8.5h11v11h-11zM15.5 8.5v-4h-11v11h4" />
   </Icon>
 )
+export const Shell = () => (
+  <Icon>
+    <path d="M3.5 5.5h17v13h-17zM7.5 9.5l2.5 2.5-2.5 2.5M12.5 15h4" />
+  </Icon>
+)
 export const More = () => (
   <Icon>
     <path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="2.5" stroke-linecap="round" />

@@ -1,8 +1,9 @@
-// What waits on the person, and in what order; how the sessions of a
-// project follow those that started them; and the places agents left,
-// where the person may start again. It reads only what the watch and the
-// places tmag lists say, and what the person saw, so that what it counts
-// is right the moment an event arrives, and the same after a reload.
+// What waits on the person, in what order, and the icon that says so; how
+// the sessions of a project follow those that started them; and the places
+// agents left, where the person may start again. It reads only what the
+// watch and the places tmag lists say, and what the person saw, so that
+// what it counts is right the moment an event arrives, and the same after
+// a reload.
 
 import type { Place, Session } from './contract'
 import type { Seen } from './view'
@@ -34,6 +35,14 @@ const since = (s: Session) => (s.since ? Date.parse(s.since) : 0)
 export function triage<E extends { s: Session }>(waits: readonly E[]): E[] {
   const asks = (e: E) => (e.s.state === 'blocked' ? 0 : 1)
   return [...waits].sort((a, b) => asks(a) - asks(b) || since(a.s) - since(b.s))
+}
+
+// iconOf is the page's icon, as the badges colour what waits on the person:
+// with a mark in the colour of asks while something asks, in the accent
+// while what waits only ended, and none while nothing does.
+export function iconOf(waits: readonly { s: Session }[]): string {
+  if (waits.some((e) => e.s.state === 'blocked')) return '/favicon-blocked.svg'
+  return waits.length ? '/favicon-waiting.svg' : '/favicon.svg'
 }
 
 // onward is what waits on the person after the session id of computer c, in

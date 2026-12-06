@@ -15,6 +15,12 @@
      directory's top, a row for each file that opens its patch, and what the
      person says of the patch's lines, which waits over the dock to go into
      the message. */
+  /* Code wants more columns than prose: beside the list, they run on past
+     the reading measure to the right, from the keyline of the bar's title,
+     as far as a patch of some 120 columns takes. */
+  .app.wide .screen.changes-view > .scroll {
+    --gutter-end: max(var(--margin-end), 100% - var(--gutter) - 960px);
+  }
   .changes .muted {
     color: var(--text-2);
     font: var(--type-caption);

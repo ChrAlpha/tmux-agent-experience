@@ -6,11 +6,13 @@ import { holding, instanceOf } from '../store'
 import { can, follows, stoppable } from '../view'
 import { reveals } from './axiom'
 import { Send, Stop } from './icons'
+import { useKeys } from './keys'
 import { useGrow } from './kit/grow'
 import type { Say } from './kit/Snackbar'
 
 // Composer is where the person prompts a session, and stops the turn it
-// runs. What they write is a draft the tab keeps until it is sent.
+// runs. What they write is a draft the tab keeps until it is sent. / goes
+// to it from a keyboard, and Escape leaves it.
 export function Composer({
   c,
   id,
@@ -39,6 +41,7 @@ export function Composer({
     draft.value = value
   }
   const prompts = !s || (can(s, 'send') && c.can('send'))
+  useKeys({ '/': prompts && (() => box.current?.focus()) })
   // A prompt is told from the same text sent before by what the turns held
   // as it went: it waits for the first read of them.
   const read = c.turnsOf(id).value
@@ -109,6 +112,10 @@ export function Composer({
             value={text}
             onInput={(e) => edit(e.currentTarget.value)}
             onKeyDown={(e) => {
+              if (e.key === 'Escape' && !e.isComposing) {
+                e.currentTarget.blur()
+                return
+              }
               // With a keyboard of its own, Enter sends and Shift+Enter starts a
               // line; a phone's Enter starts a line, and Send sends.
               const sends = e.metaKey || e.ctrlKey || (reveals && !e.shiftKey && !e.isComposing)

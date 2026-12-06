@@ -3,11 +3,12 @@ import type { VNode } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { treeOf } from '../attention'
 import { aparts, tilde } from '../places'
-import { hash } from '../route'
+import { hash, parse } from '../route'
 import {
   bare,
   computers,
   entries,
+  go,
   type Left,
   now,
   type Project,
@@ -19,12 +20,14 @@ import {
 } from '../store'
 import { ago } from '../view'
 import { Check, Computers, Down, Plus } from './icons'
+import { along, useKeys } from './keys'
 import { Button, IconButton } from './kit/Button'
 import { cls } from './kit/cls'
 import { Placed } from './kit/Placed'
 import { Masthead, Screen, useEdges } from './kit/Screen'
 import { State } from './kit/State'
 import { PaneRow, Row } from './Row'
+import { wide } from './wide'
 
 // Home is every computer's sessions, as one inbox: first what waits on the
 // person, in the order it came; then each project's other sessions, each
@@ -36,6 +39,21 @@ import { PaneRow, Row } from './Row'
 // Where the person scrolled the inbox to, for as long as the page is open.
 let scrolled = 0
 
+// step goes down or up the rows of sessions and panes the list shows, as
+// they show: beside what the person opened, to the next row's screen in its
+// place, which back then skips, as the way on does; on a phone, to the next
+// row, which Enter opens. The row it goes to takes the focus, which brings
+// it into sight.
+function step(list: HTMLElement | null, by: 1 | -1) {
+  const rows = [...(list?.querySelectorAll<HTMLAnchorElement>('li.row a.row-link') ?? [])]
+  const opened = rows.findIndex((a) => a.getAttribute('aria-current') === 'page')
+  const from = wide.value && opened >= 0 ? opened : rows.indexOf(document.activeElement as HTMLAnchorElement)
+  const to = rows[along(rows.length, from, by)]
+  if (!to) return
+  to.focus()
+  if (wide.value) go(parse(to.getAttribute('href') ?? ''), { replace: opened >= 0 })
+}
+
 export function Home() {
   // Coming back to the inbox, the person finds it where they left it.
   const main = useRef<HTMLElement>(null)
@@ -43,6 +61,7 @@ export function Home() {
   useLayoutEffect(() => {
     if (main.current) main.current.scrollTop = scrolled
   }, [])
+  useKeys({ j: () => step(main.current, 1), k: () => step(main.current, -1) })
   const all = computers.value
   const loaded = all.every((c) => c.loaded.value)
   // Until each computer answers or says why not, the sessions are still to come.

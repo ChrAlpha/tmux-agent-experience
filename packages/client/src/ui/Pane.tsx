@@ -9,16 +9,17 @@ import { hash } from '../route'
 import { computers, paneLabel, startText, title } from '../store'
 import { agentName, find } from '../view'
 import { KeyBar } from './KeyBar'
+import { useKeys } from './keys'
 import { Button } from './kit/Button'
-import { Menu } from './kit/Menu'
 import { Notice } from './kit/Notice'
+import { useRereads } from './kit/pace'
 import { Header, Screen } from './kit/Screen'
 import { say } from './kit/Snackbar'
 import { State } from './kit/State'
 import { join } from './Row'
 import { ScreenView } from './ScreenView'
 import { Scroller } from './Scroller'
-import { showInTmux } from './tmux'
+import { jumpOf, ShowInTmux } from './tmux'
 import { wide } from './wide'
 
 // PaneScreen is what a pane shows that no session of tmag's does yet, as an
@@ -51,14 +52,12 @@ export function PaneScreen({ c, pane }: { c: Computer; pane: string }) {
   const [moved, setMoved] = useState(false)
   const read = c.screenOf(pane).value
   const gone = read.error instanceof Failure && read.error.code === 'not_found'
-  // A pane changes with nothing to report: it is read every two seconds
-  // while its window is open.
+  // A pane changes with nothing to report: it is read again while its
+  // window is open, as often as the page's window's focus says.
   useEffect(() => {
-    if (!reads || gone) return
-    c.loadScreen(pane)
-    const again = setInterval(() => document.hidden || c.loadScreen(pane), 2000)
-    return () => clearInterval(again)
+    if (reads && !gone) c.loadScreen(pane)
   }, [c, pane, reads, gone])
+  useRereads(() => c.loadScreen(pane), reads && !gone)
   useEffect(() => {
     if (!session || !held.value) return
     const into = c.draftOf(session)
@@ -80,7 +79,8 @@ export function PaneScreen({ c, pane }: { c: Computer; pane: string }) {
   const w = p?.cwd ? where(p.cwd, c.repoAt(p.cwd)) : undefined
   const project = w?.name ?? ''
   const label = p ? paneLabel({ c, p }) : ''
-  const tmux = gone ? null : showInTmux(c, p, pane)
+  const jump = gone ? null : jumpOf(c, p, pane)
+  useKeys({ g: jump && !jump.unless && jump.show })
   // What it is known to show: a session, or none yet, as tmag proves it.
   const state = gone ? (p?.session ? 'window closed' : 'no session') : session ? 'started' : 'no session yet'
   const open = session && hash({ name: 'session', at: c.name, id: session })
@@ -109,7 +109,7 @@ export function PaneScreen({ c, pane }: { c: Computer; pane: string }) {
           up={!wide.value}
           title={label || project || agent || `Pane ${id}`}
           meta={join([(label || project) && agent, state, computers.value.length > 1 && title(c)])}
-          actions={tmux && <Menu label="More" items={[tmux]} />}
+          actions={jump && <ShowInTmux jump={jump} />}
         />
       }
       dock={

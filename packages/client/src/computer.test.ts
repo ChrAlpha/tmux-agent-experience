@@ -122,6 +122,51 @@ describe('reply', () => {
   })
 })
 
+// A turn tmag cut is read whole by its id, where tmag reads one so; a tmag
+// of 0.8.0 or before refuses as asked wrongly, and is asked no more until
+// it says what it is again, as it may have been updated meanwhile.
+describe('wholeTurn', () => {
+  const usage = {
+    schema: 'tmag/v2',
+    error: { code: 'usage', message: 'read needs last=1, lines=1..2000 or turns=1..20' },
+  }
+
+  it('reads one turn whole by its id', async () => {
+    const turn = { id: 'p1', prompts: [{ text: 'say it' }], reply: 'x'.repeat(20_000) }
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => answer({ schema: 'tmag/v2', turns: [turn] }))
+    vi.stubGlobal('fetch', fetch)
+    const c = new Computer({ name: 'two', credential }, hooks)
+    await expect(c.wholeTurn('s1', 'p1')).resolves.toEqual(turn)
+    expect(fetch).toHaveBeenLastCalledWith('/two/v2/read?target=s1&turn=p1', expect.anything())
+    expect(c.wholes.value).toBe(true)
+  })
+
+  it('asks a tmag that refused as asked wrongly no more, until it says what it is again', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => answer(usage, 400))
+    vi.stubGlobal('fetch', fetch)
+    const c = new Computer({ name: '', credential }, hooks)
+    await expect(c.wholeTurn('s1', 'p1')).resolves.toBeUndefined()
+    expect(c.wholes.value).toBe(false)
+    await expect(c.wholeTurn('s1', 'p2')).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    c.learn({ version: '0.8.0', instance: 'i1', operations: ['read'] })
+    expect(c.wholes.value).toBe(true)
+    await expect(c.wholeTurn('s1', 'p2')).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('fails as tmag says for a turn it no longer has, and keeps asking', async () => {
+    const gone = { schema: 'tmag/v2', error: { code: 'not_found', message: 'no turn p0 among the last 20' } }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async () => answer(gone, 404)),
+    )
+    const c = new Computer({ name: '', credential }, hooks)
+    await expect(c.wholeTurn('s1', 'p0')).rejects.toMatchObject({ code: 'not_found' })
+    expect(c.wholes.value).toBe(true)
+  })
+})
+
 describe('revoke', () => {
   it('takes only a receipt for the credential it revoked, and calls anything else an unknown outcome', async () => {
     for (const [doc, code] of [

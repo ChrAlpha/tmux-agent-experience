@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collected, follow, left, needs, onward, treeOf, triage } from './attention'
+import { collected, follow, iconOf, left, needs, onward, treeOf, triage } from './attention'
 import type { Place, Session } from './contract'
 
 const session = (id: string, state: Session['state'], extra: Partial<Session> = {}): Session => ({
@@ -15,6 +15,21 @@ const session = (id: string, state: Session['state'], extra: Partial<Session> = 
 })
 
 const asker = { agent: 'claude', session: 'lead' }
+
+// The page's icon says what its badges say: whether something asks, else
+// whether something waits, as the person's tab or window shows it.
+describe('iconOf', () => {
+  it('marks the icon in the colour of asks while something asks, in the accent while turns only ended', () => {
+    const asks = { s: session('a', 'blocked', { requests: [{ id: 'r', kind: 'permission' }] }) }
+    const ended = { s: session('b', 'idle', { turn: 't2' }) }
+    const failed = { s: session('c', 'idle', { turn: 't3', kind: 'error' }) }
+    expect(iconOf([])).toBe('/favicon.svg')
+    expect(iconOf([ended])).toBe('/favicon-waiting.svg')
+    expect(iconOf([ended, failed])).toBe('/favicon-waiting.svg')
+    expect(iconOf([ended, asks])).toBe('/favicon-blocked.svg')
+    expect(iconOf([asks])).toBe('/favicon-blocked.svg')
+  })
+})
 
 // What waits on the person is what asks, and a turn that ended for them:
 // one an agent's ask started and collects does not, unless it failed.
