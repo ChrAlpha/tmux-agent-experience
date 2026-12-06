@@ -697,6 +697,9 @@ func (f *streamFollower) intact() {
 func TestServeSharesItsWatch(t *testing.T) {
 	h := start(t)
 	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1"}, filepath.Join(bin, "claude"))
+	// A name of its own turns tmux's automatic-rename off, which would
+	// otherwise rename the window between the two snapshots compared below.
+	h.tmux("rename-window", "-t", pane, "work")
 	h.waitPane(pane, "idle", "process")
 	// A turn of a session no pane shows, as a daemon's hooks report it.
 	turn := func(prompt string) {
