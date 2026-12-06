@@ -162,7 +162,7 @@ run '~/.tmux/plugins/tpm/tpm'</code></pre>
       <div class="practice-text">
         <h4><span class="n">02</span> 让提醒来找你</h4>
         <p>Agent 在你没在看的 pane 中进入 blocked 或完成任务时，会响起所在 window 的 bell。<span class="keys"><kbd>prefix</kbd> <kbd>A</kbd></span> 带你去等待最久的 agent，blocked 优先；tmux 自带的 <span class="keys"><kbd>prefix</kbd> <kbd>M-n</kbd></span> 和 <kbd>M-p</kbd> 在带标记的 windows 之间跳转。</p>
-        <p>离开终端时，<code>@tmag-notify</code> 会运行你自己的命令，提醒内容放在 <code>TMAG_*</code> 变量中；如果你最近一分钟在显示该 agent 的 server 上有过输入，则不运行。<code>tmag notify</code> 发送一条测试提醒。</p>
+        <p>离开终端时，<code>@tmag-notify</code> 会运行你自己的命令，提醒内容放在 <code>TMAG_*</code> 变量中；如果你最近一分钟在显示该 agent 的 server 上有过输入，则不运行。<code>tmag notify</code> 发送一条测试提醒。为另一个 agent 的 <code>tmag send --wait</code> 作答且未失败的 turn 由那个 agent 读取：它不响 bell、不运行 <code>@tmag-notify</code>，<span class="keys"><kbd>prefix</kbd> <kbd>A</kbd></span> 也会跳过它。</p>
       </div>
       <div class="snippet">
         <pre><code><span class="c"># Linux 桌面</span>

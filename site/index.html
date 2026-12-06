@@ -161,7 +161,7 @@ run '~/.tmux/plugins/tpm/tpm'</code></pre>
       <div class="practice-text">
         <h4><span class="n">02</span> Let alerts come to you</h4>
         <p>An agent that blocks or finishes in a pane you are not looking at rings its window's bell. <span class="keys"><kbd>prefix</kbd> <kbd>A</kbd></span> takes you to the agent waiting longest, blocked ones first; tmux's <span class="keys"><kbd>prefix</kbd> <kbd>M-n</kbd></span> and <kbd>M-p</kbd> visit flagged windows.</p>
-        <p>Away from the terminal, <code>@tmag-notify</code> runs your own command with the alert in <code>TMAG_*</code> variables, unless you typed on a server showing that agent in the last minute. <code>tmag notify</code> sends a test alert.</p>
+        <p>Away from the terminal, <code>@tmag-notify</code> runs your own command with the alert in <code>TMAG_*</code> variables, unless you typed on a server showing that agent in the last minute. <code>tmag notify</code> sends a test alert. A turn that answered another agent's <code>tmag send --wait</code> without failing is that agent's to read: it rings no bell, runs no <code>@tmag-notify</code>, and <span class="keys"><kbd>prefix</kbd> <kbd>A</kbd></span> passes it over.</p>
       </div>
       <div class="snippet">
         <pre><code><span class="c"># Linux desktop</span>

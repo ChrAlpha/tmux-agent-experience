@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -613,4 +614,115 @@ func TestAnAgentRunsManyPeers(t *testing.T) {
 		t.Errorf("a hook failed: %s", line)
 	}
 	t.Logf("%d agents, %d slow hooks", n+2, slow)
+}
+
+// tmag's alerts and jump pass over a turn an agent collects: one that
+// answered its send --wait ask and did not fail. What the worker asks in
+// such a turn, a failed one, and turns the person or a --reply ask started
+// still ring the bell of its window, run @tmag-notify and are where jump
+// goes.
+func TestAlertsPassOverTurnsAgentsCollect(t *testing.T) {
+	h := start(t)
+	sent := filepath.Join(h.dir, "notified")
+	h.tmux("set-option", "-g", "@tmag-alert", "blocked,finished")
+	h.tmux("set-option", "-g", "@tmag-notify", `echo "$TMAG_ALERT|$TMAG_SESSION|$TMAG_KIND" >> `+sent)
+	panes, _ := team(t, h, sidA, sidB)
+	a, b := panes[0], panes[1]
+	sock := h.tmux("display-message", "-p", "#{socket_path}")
+	worker := h.tmux("display-message", "-p", "-t", b, "#{pane_pid}")
+
+	// alerts are those @tmag-notify ran for the worker, as ALERT|KIND.
+	alerts := func() []string {
+		data, _ := os.ReadFile(sent)
+		var out []string
+		for _, line := range strings.Split(string(data), "\n") {
+			if alert, kind, ok := strings.Cut(line, "|"+sidB+"|"); ok {
+				out = append(out, alert+"|"+kind)
+			}
+		}
+		return out
+	}
+	t.Cleanup(func() {
+		if t.Failed() {
+			failures, _ := os.ReadFile(filepath.Join(h.state, "hook.log"))
+			t.Logf("the worker's alerts: %q; hook failures: %s; its events: %s", alerts(), failures, h.eventNames(sidB))
+		}
+	})
+	bell := func() string { return h.tmux("display-message", "-p", "-t", b, "#{window_bell_flag}") }
+	// quiet clears the bell of the worker's window, as a visit does.
+	quiet := func() {
+		t.Helper()
+		h.tmux("select-window", "-t", a)
+		h.tmux("select-window", "-t", b)
+		if got := bell(); got != "0" {
+			t.Fatalf("the bell flag after a visit is %s", got)
+		}
+	}
+	jump := func() result { return h.tmag("", "jump", "--server", sock, "--from", a) }
+	var want []string
+	// alerted checks that the worker alerted the person of alert, and that
+	// jump from the asker goes to it.
+	alerted := func(alert string) {
+		t.Helper()
+		want = append(want, alert)
+		h.eventually("alerts "+strings.Join(want, ", "), func() bool { return slices.Equal(alerts(), want) })
+		h.eventually("the worker's bell", func() bool { return bell() == "1" })
+		if r := jump(); r.code != 0 || strings.TrimSpace(r.out) != sock+":"+b {
+			t.Fatalf("jump = %d %q, want the worker's pane %s", r.code, r.out, b)
+		}
+	}
+	// passed checks that the worker's last turn, which an agent collected,
+	// rang no bell once the hooks that ended it exited, and that jump passes
+	// it over. Its @tmag-notify would run before the next alert's.
+	passed := func() {
+		t.Helper()
+		s, _ := h.sessionOf(sidB)
+		if s.State != "idle" || s.Answered == nil || s.Answered.Turn != s.Turn {
+			t.Fatalf("the worker is %s in turn %s, having answered %+v", s.State, s.Turn, s.Answered)
+		}
+		h.eventually("the worker's hooks to exit", func() bool {
+			children, _ := exec.Command("pgrep", "-P", worker).Output()
+			return strings.TrimSpace(string(children)) == ""
+		})
+		if got := bell(); got != "0" {
+			t.Fatalf("a turn an agent collected rang the bell: %s", got)
+		}
+		if r := jump(); r.code == 0 || !strings.Contains(r.out, "no agent is waiting for you") {
+			t.Fatalf("jump past a turn an agent collected = %d %q", r.code, r.out)
+		}
+	}
+
+	// A turn that answers the asker's final ask.
+	typed(t, h, a, sidA, "tmag send "+sidB+" --wait -- check the parser")
+	passed()
+
+	// A request in such a turn, then the turn's end once it was answered.
+	h.tmux("send-keys", "-t", a, "tmag send "+sidB+" --wait -- sleep", "Enter")
+	turn := h.waitSession(sidB, "working").Turn
+	h.externalHook(map[string]any{"hook_event_name": "PermissionRequest", "session_id": sidB, "prompt_id": turn, "tool_name": "Bash"})
+	alerted("blocked|permission")
+	quiet()
+	h.externalHook(map[string]any{"hook_event_name": "PostToolUse", "session_id": sidB, "prompt_id": turn, "tool_name": "Bash"})
+	h.waitSession(sidB, "working")
+	h.tmux("send-keys", "-t", b, "/end", "Enter")
+	h.waitSession(sidA, "idle")
+	passed()
+
+	// Such a turn that fails is the person's to see to.
+	h.tmux("send-keys", "-t", a, "tmag send "+sidB+" --wait -- sleep", "Enter")
+	turn = h.waitSession(sidB, "working").Turn
+	h.externalHook(map[string]any{"hook_event_name": "StopFailure", "session_id": sidB, "prompt_id": turn, "error": "rate_limit"})
+	alerted("finished|error")
+	h.waitSession(sidA, "idle")
+	quiet()
+	h.tmux("send-keys", "-t", b, "/end", "Enter") // the fake's turn, which failed for tmag
+
+	// The person's turn after it.
+	typed(t, h, b, sidB, "hello")
+	alerted("finished|")
+
+	// A turn a --reply ask started, which its reply answers, from any turn.
+	quiet()
+	typed(t, h, a, sidA, "tmag send "+sidB+" --reply -- review the diff")
+	alerted("finished|")
 }

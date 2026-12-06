@@ -21,23 +21,45 @@ import (
 )
 
 // Alert raises only kinds notify knows, which @tmag-alert names and info's
-// notify counts.
+// notify counts. A turn that ends for an agent that asked for it raises none,
+// unless it failed; what the session asks raises one whoever asked.
 func TestAlert(t *testing.T) {
-	for _, c := range []struct{ prev, next, want string }{
-		{"working", "blocked", "blocked"},
-		{"", "blocked", "blocked"},
-		{"blocked", "blocked", ""},
-		{"working", "idle", "finished"},
-		{"blocked", "working", ""},
-		{"idle", "idle", ""},
-		{"", "idle", ""},
+	// in is a session in state, in turn p1, that answered an ask in turn
+	// answered ("" for none) and whose main agent's kind is kind.
+	in := func(state, answered, kind string) session.Record {
+		r := session.Record{Agent: proc.Claude, ID: "s1", Turn: "p1", MainKind: kind}
+		switch state {
+		case adapter.Blocked:
+			r.Main, r.Requests = adapter.Working, []session.Request{{ID: "q1", Prompt: adapter.Prompt{Tool: "Bash"}}}
+		case adapter.Working, adapter.Idle:
+			r.Main = state
+		}
+		if answered != "" {
+			r.Answered = &eventlog.Answered{To: eventlog.Actor{Agent: proc.Codex, Session: "a1"}, Turn: answered}
+		}
+		return r
+	}
+	for _, c := range []struct {
+		name, prev, next, answered, kind, want string
+	}{
+		{"a request", "working", "blocked", "", "", "blocked"},
+		{"a first request", "", "blocked", "", "", "blocked"},
+		{"a request still open", "blocked", "blocked", "", "", ""},
+		{"a turn that ends", "working", "idle", "", "", "finished"},
+		{"a request answered", "blocked", "working", "", "", ""},
+		{"an idle report", "idle", "idle", "", "", ""},
+		{"a first idle report", "", "idle", "", "", ""},
+		{"a turn an agent collects", "working", "idle", "p1", "", ""},
+		{"a turn an agent asked for that failed", "working", "idle", "p1", adapter.KindError, "finished"},
+		{"a turn after one an agent collected", "working", "idle", "p0", "", "finished"},
+		{"a request after a turn an agent collected", "working", "blocked", "p1", "", "blocked"},
 	} {
-		got := Alert(c.prev, c.next)
+		got := Alert(in(c.prev, "", ""), in(c.next, c.answered, c.kind))
 		if got != c.want {
-			t.Errorf("Alert(%q, %q) = %q, want %q", c.prev, c.next, got, c.want)
+			t.Errorf("%s: Alert = %q, want %q", c.name, got, c.want)
 		}
 		if got != "" && !slices.Contains(notify.Kinds, got) {
-			t.Errorf("Alert(%q, %q) = %q, which is not one of notify.Kinds", c.prev, c.next, got)
+			t.Errorf("%s: Alert = %q, which is not one of notify.Kinds", c.name, got)
 		}
 	}
 }

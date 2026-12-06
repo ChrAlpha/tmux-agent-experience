@@ -761,6 +761,60 @@ func TestAnAnsweredAskStaysWithTheTurnThatAnsweredIt(t *testing.T) {
 	}
 }
 
+// An agent collects the turn that answered its final ask, background work
+// that outlives the turn included, unless the turn failed; the turns after
+// it are the person's, a turn a reply ask started too.
+func TestATurnAnAgentCollects(t *testing.T) {
+	asker := eventlog.Actor{Agent: proc.Codex, Session: "a1"}
+	rec := Record{Agent: proc.Claude, ID: "s1", Main: adapter.Idle, Turn: "p0", Since: t0}
+	at := t0
+	apply := func(tr adapter.Transition) {
+		at = at.Add(time.Second)
+		rec, _ = Apply(rec, tr, at)
+	}
+	set := func(state, kind, turn string) {
+		apply(adapter.Transition{Action: adapter.Set, State: state, Kind: kind, Turn: turn})
+	}
+	collected := func() bool { return Collected(rec.Answered, rec.Turn, rec.Kind()) }
+
+	rec.Owe(asker, eventlog.OweFinal, 1, at)
+	rec.Sent = at
+	set(adapter.Working, "", "p1")
+	if collected() {
+		t.Fatal("a turn that runs is collected")
+	}
+	apply(adapter.Transition{Action: adapter.Set, State: adapter.Idle, Turn: "p1", Background: &[]string{"task"}})
+	if rec.State() != adapter.Working || !collected() {
+		t.Fatalf("the turn that answered, its background still running: %s, collected %v", rec.State(), collected())
+	}
+	apply(adapter.Transition{Action: adapter.Reap, Call: adapter.Call{Agent: "task"}})
+	if rec.State() != adapter.Idle || !collected() {
+		t.Fatalf("the turn that answered, its background over: %s, collected %v", rec.State(), collected())
+	}
+
+	set(adapter.Working, "", "p2")
+	set(adapter.Idle, "", "p2")
+	if collected() {
+		t.Fatal("the person's turn after it is collected")
+	}
+
+	rec.Owe(asker, eventlog.OweFinal, 1, at)
+	rec.Sent = at
+	set(adapter.Working, "", "p3")
+	set(adapter.Idle, adapter.KindError, "p3")
+	if rec.Answered == nil || rec.Answered.Turn != "p3" || collected() {
+		t.Fatalf("a failed turn answered %+v, collected %v", rec.Answered, collected())
+	}
+
+	rec.Owe(asker, eventlog.OweReply, 1, at)
+	rec.Queued = at
+	set(adapter.Working, "", "p4")
+	set(adapter.Idle, "", "p4")
+	if collected() {
+		t.Fatal("a turn a reply ask started is collected")
+	}
+}
+
 // A reply ask is answered by tmag reply, never by a turn that ends, and
 // binds no turn: a reply may come from any, the person's too.
 func TestAReplyAskIsNotAnsweredByATurn(t *testing.T) {

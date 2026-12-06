@@ -211,7 +211,7 @@ func Run(parent context.Context, in Input) error {
 	if attach.ProjectionOf(prev) == attach.ProjectionOf(rec) {
 		return nil // no tmux process at all
 	}
-	ring := Alert(prev.State(), rec.State())
+	ring := Alert(prev, rec)
 	var options []string
 	if ring != "" {
 		options = []string{notify.Option, notify.AlertOption}
@@ -412,7 +412,7 @@ func prove(ctx context.Context, env attach.Env, in Input, p adapter.Payload, pre
 		}
 		shown = append(shown, s.Client.Pane)
 	}
-	ring := Alert(prev.State(), rec.State())
+	ring := Alert(prev, rec)
 	for _, pane := range shown {
 		alert(ctx, tmux.Server{Socket: pane.Server}, pane, ring)
 	}
@@ -437,14 +437,16 @@ func reconcileEvent(event string) bool {
 	return false
 }
 
-// Alert names the change worth a bell, one of notify.Kinds, or "":
-// notify.Blocked when an agent starts waiting for the user,
-// notify.Finished when a turn ends.
-func Alert(prev, next string) string {
+// Alert names the change of a session from prev to next worth a bell, one
+// of notify.Kinds, or "": notify.Blocked when an agent starts waiting for
+// the user, notify.Finished when a turn ends, unless an agent collects it
+// (session.Collected): the agent that asked for it reads its answer.
+func Alert(prev, next session.Record) string {
+	from, to := prev.State(), next.State()
 	switch {
-	case next == adapter.Blocked && prev != adapter.Blocked:
+	case to == adapter.Blocked && from != adapter.Blocked:
 		return notify.Blocked
-	case next == adapter.Idle && prev == adapter.Working:
+	case to == adapter.Idle && from == adapter.Working && !session.Collected(next.Answered, next.Turn, next.Kind()):
 		return notify.Finished
 	}
 	return ""

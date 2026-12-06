@@ -548,6 +548,15 @@ func Waiting(o eventlog.Obligation, now time.Time) bool {
 	return o.Kind == eventlog.OweFinal && (o.Turn != "" || now.Sub(o.Since) < PendingWindow)
 }
 
+// Collected reports whether an agent collects the turn a session last ended,
+// as an idle session's report says: that turn answered the agent's final
+// ask, and did not fail, which a quota, a login or a rate limit makes the
+// person's to fix. A session that works or asks something says by its kind
+// nothing of how that turn ended.
+func Collected(answered *eventlog.Answered, turn, kind string) bool {
+	return answered != nil && answered.Turn == turn && kind != adapter.KindError
+}
+
 // State is the session's state as tmag reports it: blocked while a prompt is
 // open, working during a turn or while background work runs, otherwise the
 // main agent's state.
