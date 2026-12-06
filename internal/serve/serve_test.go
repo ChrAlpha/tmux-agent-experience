@@ -1372,4 +1372,7 @@ func TestJoiningDocumentsAreTheWatchsOwn(t *testing.T) {
 	if want := encode(map[string]any{"type": "panes", "panes": panes}); derived.sse != "event: doc\ndata: "+want+"\n\n" {
 		t.Fatalf("panes %q, want %s", derived.sse, want)
 	}
+	if _, derived := read([]byte(encode(map[string]any{"type": "snapshot", "seq": 42, "sessions": sessions}))); derived.sse != "" {
+		t.Fatalf("panes %q from a snapshot without panes", derived.sse)
+	}
 }

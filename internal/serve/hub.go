@@ -215,7 +215,9 @@ func read(doc []byte) (f, panes frame) {
 	switch d.Type {
 	case "snapshot":
 		f.seq = d.Seq
-		panes = frame{typ: "panes", sse: sse("", document(map[string]any{"schema": d.Schema, "type": "panes", "panes": d.Panes}))}
+		if len(d.Panes) > 0 {
+			panes = frame{typ: "panes", sse: sse("", document(map[string]any{"schema": d.Schema, "type": "panes", "panes": d.Panes}))}
+		}
 	case "event":
 		f.seq = d.Event.Seq
 	default:
