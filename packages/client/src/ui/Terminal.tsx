@@ -28,11 +28,11 @@ function Span({ r }: { r: Run }) {
   let fg = s.fg === undefined ? undefined : css(s.fg)
   let bg = s.bg === undefined ? undefined : css(s.bg)
   if (s.reverse) [fg, bg] = [bg ?? 'var(--term-bg)', fg ?? 'var(--term-fg)']
-  const plain = !fg && !bg && !s.bold && !s.dim && !s.italic && !s.underline
+  const plain = !fg && !bg && !s.bold && !s.dim && !s.italic && !s.underline && !s.strikethrough
   if (plain) return <>{r.text}</>
   return (
     <span
-      class={cls(s.bold && 'b', s.dim && 'd', s.italic && 'i', s.underline && 'u')}
+      class={cls(s.bold && 'b', s.dim && 'd', s.italic && 'i', s.underline && 'u', s.strikethrough && 's')}
       style={{ color: fg, backgroundColor: bg }}
     >
       {r.text}

@@ -42,6 +42,12 @@
   .terminal .u {
     text-decoration: underline;
   }
+  .terminal .s {
+    text-decoration: line-through;
+  }
+  .terminal .u.s {
+    text-decoration: underline line-through;
+  }
   /* A glance: the last rows in the page's small mono type, each line cut
      at the right with an ellipsis. */
   .glance .terminal {

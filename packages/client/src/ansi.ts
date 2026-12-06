@@ -10,6 +10,7 @@ export interface Style {
   dim?: boolean
   italic?: boolean
   underline?: boolean
+  strikethrough?: boolean
   reverse?: boolean
 }
 
@@ -21,39 +22,65 @@ export interface Run {
   style: Style
 }
 
-const hex = (n: number) => n.toString(16).padStart(2, '0')
+const hex = (n: number) => Math.min(255, n).toString(16).padStart(2, '0')
 
-// sgr applies one Select Graphic Rendition sequence's parameters to a style.
-function sgr(style: Style, params: number[]): Style {
+// colour reads the arguments of an extended colour, after its 38, 48 or 58:
+// 5 and one of the 256, or 2 and its red, green and blue, none of them empty.
+function colour([mode, ...args]: (number | undefined)[]): Colour | undefined {
+  const given = args.filter((a) => a !== undefined)
+  if (given.length < args.length) return undefined
+  if (mode === 5 && given.length === 1) return Math.min(255, given[0] ?? 0)
+  if (mode === 2 && given.length === 3) return `#${given.map(hex).join('')}`
+  return undefined
+}
+
+// sgr applies one Select Graphic Rendition sequence's parameters to a style,
+// each with the subparameters `:` joins to it (ITU T.416). Those belong to
+// their parameter alone: one this does not read is passed over whole. An
+// empty parameter is 0; an empty argument names nothing, so what it is an
+// argument of is not read.
+function sgr(style: Style, params: (number | undefined)[][]): Style {
   let s = { ...style }
   for (let i = 0; i < params.length; i++) {
-    const p = params[i] ?? 0
-    if (p === 0) s = {}
+    const [p = 0, ...sub] = params[i] ?? []
+    if (sub.length) {
+      const [kind] = sub
+      // An underline in any of its styles is one underline; 0 is none.
+      if (p === 4 && sub.length === 1 && kind !== undefined && kind <= 5) s.underline = kind ? true : undefined
+      else if (p === 38 || p === 48) {
+        // 2 may name a colour space before its red, green and blue.
+        const c = colour(kind === 2 && sub.length >= 5 ? [2, ...sub.slice(2, 5)] : sub)
+        if (c !== undefined) s[p === 38 ? 'fg' : 'bg'] = c
+      }
+    } else if (p === 0) s = {}
     else if (p === 1) s.bold = true
     else if (p === 2) s.dim = true
     else if (p === 3) s.italic = true
     else if (p === 4) s.underline = true
     else if (p === 7) s.reverse = true
+    else if (p === 9) s.strikethrough = true
     else if (p === 22) s.bold = s.dim = undefined
     else if (p === 23) s.italic = undefined
     else if (p === 24) s.underline = undefined
     else if (p === 27) s.reverse = undefined
+    else if (p === 29) s.strikethrough = undefined
     else if (p >= 30 && p <= 37) s.fg = p - 30
     else if (p >= 90 && p <= 97) s.fg = p - 90 + 8
     else if (p === 39) s.fg = undefined
     else if (p >= 40 && p <= 47) s.bg = p - 40
     else if (p >= 100 && p <= 107) s.bg = p - 100 + 8
     else if (p === 49) s.bg = undefined
-    else if (p === 38 || p === 48) {
-      const which = p === 38 ? 'fg' : 'bg'
-      if (params[i + 1] === 5 && i + 2 < params.length) {
-        s[which] = Math.min(255, params[i + 2] ?? 0)
-        i += 2
-      } else if (params[i + 1] === 2 && i + 4 < params.length) {
-        const [r, g, b] = params.slice(i + 2, i + 5).map((c) => Math.min(255, c))
-        s[which] = `#${hex(r ?? 0)}${hex(g ?? 0)}${hex(b ?? 0)}`
-        i += 4
-      } else break
+    else if (p === 38 || p === 48 || p === 58) {
+      // Its arguments follow as parameters of their own; where they are not
+      // a colour, what follows them cannot be read either. An underline's
+      // colour (58, and 59 that ends it) is read past: underlines take the
+      // text's.
+      const n = params[i + 1]?.[0] === 5 ? 2 : 4
+      const args = params.slice(i + 1, i + 1 + n)
+      const c = args.every((a) => a.length === 1) ? colour(args.flat()) : undefined
+      if (c === undefined) break
+      if (p !== 58) s[p === 38 ? 'fg' : 'bg'] = c
+      i += n
     }
   }
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined)) as Style
@@ -87,7 +114,7 @@ export function runs(ansi: string): Run[][] {
       if (m[2] === 'm' && /^[0-9;:]*$/.test(m[1] ?? ''))
         style = sgr(
           style,
-          (m[1] || '0').split(/[;:]/).map((n) => Number(n) || 0),
+          (m[1] || '0').split(';').map((p) => p.split(':').map((n) => (n === '' ? undefined : Number(n)))),
         )
     }
     push(line.slice(at))
