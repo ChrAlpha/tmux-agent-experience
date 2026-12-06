@@ -199,3 +199,42 @@ func TestHookCanceledWithinAPayloadChangesNothing(t *testing.T) {
 	}
 	unchanged(t, root)
 }
+
+// lateReader delivers data with io.EOF in one read and cancels ctx as it
+// returns, exercising the boundary where decoding ends after the budget did.
+type lateReader struct {
+	data   []byte
+	cancel context.CancelFunc
+}
+
+func (r *lateReader) Read(p []byte) (int, error) {
+	n := copy(p, r.data)
+	r.data = r.data[n:]
+	r.cancel()
+	return n, io.EOF
+}
+
+// A payload decoded after the budget ends changes nothing, while a payload
+// DecodeReader already refused reports that refusal rather than a timeout.
+func TestHookDecodeErrorAndBudgetPrecedence(t *testing.T) {
+	t.Run("valid payload past budget", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r := &lateReader{data: []byte(`{"session_id":"late","hook_event_name":"Stop"}`), cancel: cancel}
+		root, err := stopHook(t, ctx, r)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("valid payload past budget: %v", err)
+		}
+		unchanged(t, root)
+	})
+	t.Run("refused payload past budget", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		r := &lateReader{data: []byte(`{`), cancel: cancel}
+		root, err := stopHook(t, ctx, r)
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("refused payload past budget: %v", err)
+		}
+		unchanged(t, root)
+	})
+}

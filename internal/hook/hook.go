@@ -162,11 +162,11 @@ func Run(parent context.Context, in Input) error {
 		return fmt.Errorf("unknown agent %q", in.Agent)
 	}
 	p, err := adapter.DecodeReader(in.Payload, maxPayload)
-	if err := ctx.Err(); err != nil {
-		return err // input that outlived the budget changes nothing
-	}
 	if err != nil {
 		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err // input that outlived the budget changes nothing
 	}
 	tr := adapter.Map(in.Agent, p)
 	if tr.Action == adapter.Ignore {
