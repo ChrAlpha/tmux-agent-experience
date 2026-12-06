@@ -1172,6 +1172,55 @@ test("fits a pane's columns to the room inside its window's margins", async ({ p
   }
 })
 
+test("shows a screen's colours, underlines and strikethrough as its escapes name them, light and dark", async ({
+  page,
+}) => {
+  test.skip(!serves('keys'), "tmag reads a screen's colours after 0.7.0")
+  const session = '1c000000-0000-7000-8000-00000000001c'
+  const styled = await another('styled', session)
+  try {
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    const terminal = page.locator('pre.terminal')
+    await expect(terminal).toContainText('ready')
+    // The agent styles words as modern TUIs do, with subparameters joined
+    // by colons (a curly underline, an underline's colour, a true colour
+    // in a colour space), which tmux keeps or rewrites as it reads the
+    // screen.
+    const tty = tmux('display-message', '-p', '-t', 'main:styled', '#{pane_tty}').trim()
+    appendFileSync(
+      tty,
+      '\r\n\x1b[38:2::255:128:0mtrue\x1b[0m \x1b[4:3mcurly\x1b[4:0m \x1b[1;4;58:2::255:0:0mcoloured\x1b[0m ' +
+        '\x1b[9mstruck\x1b[29m plain \x1b[4;9mboth\x1b[0m\r\n',
+    )
+    await expect(terminal).toContainText('true curly coloured struck plain both')
+    const look = (word: string) =>
+      terminal.locator('span', { hasText: new RegExp(`^${word}$`) }).evaluate((e) => {
+        const s = getComputedStyle(e)
+        return {
+          color: s.color,
+          line: s.textDecorationLine,
+          style: s.fontStyle,
+          weight: s.fontWeight,
+          opacity: s.opacity,
+        }
+      })
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      const fg = await terminal.evaluate((e) => getComputedStyle(e).color)
+      const plain = { color: fg, line: 'none', style: 'normal', weight: '400', opacity: '1' }
+      expect(await look('true')).toEqual({ ...plain, color: 'rgb(255, 128, 0)' })
+      expect(await look('curly')).toEqual({ ...plain, line: 'underline' })
+      expect(await look('coloured')).toEqual({ ...plain, line: 'underline', weight: '600' })
+      expect(await look('struck')).toEqual({ ...plain, line: 'line-through' })
+      expect(await look('both')).toEqual({ ...plain, line: 'underline line-through' })
+      await expect(terminal.locator('span', { hasText: 'plain' })).toHaveCount(0)
+    }
+  } finally {
+    styled.stop()
+  }
+})
+
 test('lays both rows of keys on one grid, each key over the one under it', async ({ page }) => {
   test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   await paired(page)

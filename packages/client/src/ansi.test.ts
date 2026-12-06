@@ -31,5 +31,98 @@ describe('runs', () => {
   })
   it('stops at a colour it cannot read', () => {
     expect(runs('\x1b[38;5mx')).toEqual([[{ text: 'x', style: {} }]])
+    // What came before it stays; nothing after it is read.
+    for (const p of ['48;2;1;2', '38;5;', '38;2;1;2;', '58;5;', '58;2;1;2;', '38;5:1;3'])
+      expect(runs(`\x1b[31m\x1b[1;${p}mx`)).toEqual([[{ text: 'x', style: { fg: 1, bold: true } }]])
+  })
+  it('reads an empty parameter as 0', () => {
+    expect(runs('\x1b[1mx\x1b[;3my\x1b[1;;4mz\x1b[mw')).toEqual([
+      [
+        { text: 'x', style: { bold: true } },
+        { text: 'y', style: { italic: true } },
+        { text: 'z', style: { underline: true } },
+        { text: 'w', style: {} },
+      ],
+    ])
+  })
+  it('reads a strikethrough and its end, beside an underline', () => {
+    const [line] = runs('\x1b[9mstruck\x1b[29m plain \x1b[4;9mboth\x1b[24m struck\x1b[0m plain')
+    expect(line).toEqual([
+      { text: 'struck', style: { strikethrough: true } },
+      { text: ' plain ', style: {} },
+      { text: 'both', style: { underline: true, strikethrough: true } },
+      { text: ' struck', style: { strikethrough: true } },
+      { text: ' plain', style: {} },
+    ])
+    expect(runs('\x1b[4:3;9mx')).toEqual([[{ text: 'x', style: { underline: true, strikethrough: true } }]])
+  })
+  it('reads an underline in any of its styles as one underline, and 4:0 as its end alone', () => {
+    for (const n of [1, 2, 3, 4, 5])
+      expect(runs(`\x1b[4:${n}mx`)).toEqual([[{ text: 'x', style: { underline: true } }]])
+    expect(runs('\x1b[1;4:3mcurly\x1b[4:0m bold')).toEqual([
+      [
+        { text: 'curly', style: { bold: true, underline: true } },
+        { text: ' bold', style: { bold: true } },
+      ],
+    ])
+    expect(runs('\x1b[4m\x1b[4:;3mx')).toEqual([[{ text: 'x', style: { underline: true, italic: true } }]])
+  })
+  it('reads colours whose arguments are subparameters, with a colour space or without', () => {
+    const [line] = runs(
+      '\x1b[38:5:208ma\x1b[48:5:17mb\x1b[0;38:2:255:128:0mc\x1b[38:2::1:2:3;48:2::10:20:30md\x1b[38:2:0:4:5:6me',
+    )
+    expect(line).toEqual([
+      { text: 'a', style: { fg: 208 } },
+      { text: 'b', style: { fg: 208, bg: 17 } },
+      { text: 'c', style: { fg: '#ff8000' } },
+      { text: 'd', style: { fg: '#010203', bg: '#0a141e' } },
+      { text: 'e', style: { fg: '#040506', bg: '#0a141e' } },
+    ])
+    expect(runs('\x1b[38:5:999;48:2::300:0:256mx')).toEqual([[{ text: 'x', style: { fg: 255, bg: '#ff00ff' } }]])
+  })
+  it("reads past an underline's colour in either form, and its end", () => {
+    expect(runs('\x1b[58:2::255:0:0;1mx')).toEqual([[{ text: 'x', style: { bold: true } }]])
+    expect(runs('\x1b[4;58:5:196;3mx')).toEqual([[{ text: 'x', style: { underline: true, italic: true } }]])
+    expect(runs('\x1b[58;5;196;7mx')).toEqual([[{ text: 'x', style: { reverse: true } }]])
+    expect(runs('\x1b[4m\x1b[58;2;255;0;0mx\x1b[59;9my')).toEqual([
+      [
+        { text: 'x', style: { underline: true } },
+        { text: 'y', style: { underline: true, strikethrough: true } },
+      ],
+    ])
+  })
+  it('passes over a parameter whose subparameters it cannot read, and reads the rest', () => {
+    for (const p of [
+      '1:2',
+      '38:2:1:2',
+      '38:5',
+      '38:5:',
+      '48:5:',
+      '38:2::1:2:',
+      '38:2:1::3',
+      '4:3:9',
+      '4:99',
+      ':5',
+      '22:1',
+    ])
+      expect(runs(`\x1b[3;31m\x1b[${p};9mx`)).toEqual([
+        [{ text: 'x', style: { italic: true, fg: 1, strikethrough: true } }],
+      ])
+  })
+  it('reads what tmux prints of styled underlines, their colours and strikethrough', () => {
+    // capture-pane -e as tmux 3.8 prints `\e[4:3;58:2::255:0:0;9m`, then
+    // `\e[4;58:5:196m` and `\e[59m`, then `\e[38:2::255:128:0m`.
+    expect(
+      runs(
+        '\x1b[9;4:3m\x1b[58;2;255;0;0mall\n\x1b[0m\x1b[4m\x1b[58;5;196mx\x1b[0;4my\n\x1b[0m\x1b[38;2;255;128;0mtc\x1b[39m',
+      ),
+    ).toEqual([
+      [{ text: 'all', style: { strikethrough: true, underline: true } }],
+      [
+        { text: 'x', style: { underline: true } },
+        { text: 'y', style: { underline: true } },
+      ],
+      [{ text: 'tc', style: { fg: '#ff8000' } }],
+    ])
   })
 })
