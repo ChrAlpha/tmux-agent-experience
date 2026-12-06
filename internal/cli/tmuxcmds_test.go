@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/version"
 )
@@ -41,6 +42,15 @@ func TestSummary(t *testing.T) {
 	}
 }
 
+// pick is the pane jump goes to from pane from, "" for none.
+func pick(v query.View, from string) string {
+	p, ok := Waiting(v, from)
+	if !ok {
+		return ""
+	}
+	return p.ID
+}
+
 func TestWaiting(t *testing.T) {
 	var v query.View
 	shownIn(&v, "%1", "idle", time.Hour)
@@ -49,13 +59,6 @@ func TestWaiting(t *testing.T) {
 	shownIn(&v, "%4", "working", 2*time.Hour)
 	shownIn(&v, "", "blocked", 3*time.Hour) // no pane to jump to
 	v.Panes = append(v.Panes, query.Pane{ID: "%5", Agent: "codex"})
-	pick := func(v query.View, from string) string {
-		p, ok := Waiting(v, from)
-		if !ok {
-			return ""
-		}
-		return p.ID
-	}
 	if got := pick(v, ""); got != "%3" {
 		t.Fatalf("picked %s, want the longest-blocked %%3", got)
 	}
@@ -70,6 +73,37 @@ func TestWaiting(t *testing.T) {
 	}
 	if got := pick(idle, "%1"); got != "" {
 		t.Fatal("picked the pane the user is in")
+	}
+}
+
+// jump passes over an idle session whose last turn an agent collected: the
+// turn answered its ask and did not fail. A later turn of the person's, a
+// failed one and what a session asks after such a turn wait on the person.
+func TestWaitingPassesOverTurnsAgentsCollect(t *testing.T) {
+	// answered is a session in pane, in state of kind, in turn, whose turn
+	// p1 answered an agent's ask, that has been in that state for waited.
+	answered := func(v *query.View, pane, state, kind, turn string, waited time.Duration) {
+		shownIn(v, pane, state, waited)
+		s := &v.Sessions[len(v.Sessions)-1]
+		s.Kind, s.Turn = kind, turn
+		s.Answered = &eventlog.Answered{To: eventlog.Actor{Agent: "codex", Session: "a1"}, Turn: "p1"}
+	}
+	var v query.View
+	answered(&v, "%1", "idle", "", "p1", 3*time.Hour)
+	if got := pick(v, ""); got != "" {
+		t.Fatalf("picked %s, whose turn an agent collected", got)
+	}
+	answered(&v, "%2", "idle", "", "p2", time.Hour)
+	if got := pick(v, ""); got != "%2" {
+		t.Fatalf("picked %q, not the person's later turn %%2", got)
+	}
+	answered(&v, "%3", "idle", "error", "p1", 2*time.Hour)
+	if got := pick(v, ""); got != "%3" {
+		t.Fatalf("picked %q, not the longest-waiting failed turn %%3", got)
+	}
+	answered(&v, "%4", "blocked", "permission", "p1", time.Minute)
+	if got := pick(v, ""); got != "%4" {
+		t.Fatalf("picked %q, not %%4, which asks", got)
 	}
 }
 

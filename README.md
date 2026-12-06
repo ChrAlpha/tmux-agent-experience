@@ -11,8 +11,9 @@ between them.
 
 ## Your agents, at a glance
 
-- **Know when you are needed.** Blocked and finished agents flag their tmux
-  windows with a bell. Use tmux's `prefix + M-n` / `M-p` to visit them.
+- **Know when you are needed.** Agents that block, or finish a turn for you
+  rather than for another agent's `tmag send --wait`, flag their tmux windows
+  with a bell. Use tmux's `prefix + M-n` / `M-p` to visit them.
 - **Jump straight to the next agent.** `prefix + A` takes you to the agent
   waiting longest, with blocked agents first. `prefix + a` opens the agent tree.
 - **See progress where you work.** Add `#{tmag_status}` to your status line

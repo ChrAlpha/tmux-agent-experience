@@ -13,6 +13,7 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 )
 
@@ -170,8 +171,9 @@ func (a *app) cmdJump(args []string) int {
 }
 
 // Waiting picks the pane of the session that has waited longest for the
-// user: blocked sessions first, then idle ones, oldest first, skipping the
-// pane the user is in.
+// user: blocked sessions first, then idle ones whose last turn no agent
+// collects (session.Collected), oldest first, skipping the pane the user is
+// in.
 func Waiting(v query.View, fromPane string) (query.Pane, bool) {
 	type candidate struct {
 		pane    query.Pane
@@ -181,7 +183,8 @@ func Waiting(v query.View, fromPane string) (query.Pane, bool) {
 	var pool []candidate
 	for _, p := range v.Panes {
 		s, ok := v.Session(p.Agent, p.Session)
-		if !ok || p.ID == fromPane || (s.State != adapter.Blocked && s.State != adapter.Idle) {
+		finished := s.State == adapter.Idle && !session.Collected(s.Answered, s.Turn, s.Kind)
+		if !ok || p.ID == fromPane || s.State != adapter.Blocked && !finished {
 			continue
 		}
 		c := candidate{pane: p, blocked: s.State == adapter.Blocked}

@@ -167,10 +167,14 @@ between sessions.
   session keeps it as `answered`, the asker and that turn, in every report
   of it, until it answers another. A client compares the turn with the
   session's to tell a turn another agent reads from one the person does,
-  without reading the transcript. A `reply` obligation marks no turn: its
-  reply may come from any turn, one the person prompted while the ask
-  waited too, and tmag cannot tell which turn an ask that `send` delivers
-  now started.
+  without reading the transcript, and so do tmag's alerts: a turn that
+  answered an ask and did not fail, which a quota, a login or a rate limit
+  makes the person's to fix, rings no bell, runs no `@tmag-notify` and is
+  not where `tmag jump` goes. What the session asks meanwhile, and the turns
+  after it, alert the person as any other. A `reply` obligation marks no
+  turn: its reply may come from any turn, one the person prompted while the
+  ask waited too, and tmag cannot tell which turn an ask that `send`
+  delivers now started.
 - **A reply is invited.** A message tmag queued for an agent holds off the
   next one until the agent reaches its next step (ADR 0001); a reply or a
   notice is not held off by it, since the asker invited it and its
