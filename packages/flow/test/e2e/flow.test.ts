@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, it } from 'node:test'
 import { plan, skip, World, waitFor } from './world.ts'
@@ -519,6 +519,170 @@ describe('tmag-flow over tmag', { skip: why }, () => {
     assert.equal(result.review.round, 1)
     assert.equal(result.review.passed, false)
     assert.match(result.review.revision, revisionAt('feat/review'))
+  })
+
+  // worker is a template whose agent, started in a unit's worktree, commits
+  // a file named after the unit as a worker would, and clash.txt too for a
+  // unit whose name starts with clash; on any other branch it does nothing.
+  // The fake agent writes its transcript in its directory, as no real agent
+  // does: the repository ignores it.
+  const worker = () => {
+    w.git('config', 'user.name', 't')
+    w.git('config', 'user.email', 't@example.com')
+    appendFileSync(join(w.repo, '.git', 'info', 'exclude'), '*.jsonl\n')
+    const dir = join(w.dir, 'worker')
+    mkdirSync(dir)
+    writeFileSync(
+      join(dir, 'pi'),
+      `#!/bin/sh
+b=$(git symbolic-ref --short -q HEAD)
+case $b in *--*)
+  u=\${b##*--}
+  echo "$u" > "$u.txt"
+  case $u in clash*) echo "$u" > clash.txt;; esac
+  git add -A && git commit -qm "unit $u"
+esac
+exec ${join(w.bin, 'agents', 'pi')} "$@"
+`,
+      { mode: 0o755 },
+    )
+    w.tmux('set-option', '-g', '@tmag-start-worker', join(dir, 'pi'))
+  }
+  const unitsFile = (units: object[]) => {
+    const path = join(w.dir, 'units.json')
+    writeFileSync(path, JSON.stringify({ units }))
+    return path
+  }
+  const dirOf = (run: string, role: string) => records(run, 'role.bound').find((r) => r.role === role)?.dir as string
+  // until waits up to 30s for the branch ref to be there.
+  const until = (ref: string) =>
+    `i=0; until git rev-parse --quiet --verify refs/heads/${ref} >/dev/null; do i=$((i+1)); [ $i -lt 300 ] || exit 1; sleep .1; done`
+
+  it('runs units with deps at once, each in a worktree of its own made once what it builds on is merged', async () => {
+    w = new World()
+    worker()
+    const spec = unitsFile([
+      // a passes only once b started, and b only once c started: c starts
+      // as soon as a is merged, while b has yet to pass.
+      { name: 'a', task: 'Do a.', accept: ['test -f a.txt', until('feat/parser--b')], deps: [] },
+      { name: 'b', task: 'Do b.', accept: ['test -f b.txt', until('feat/parser--c')], deps: [] },
+      { name: 'c', task: 'Do c.', accept: ['test -f a.txt && test -f c.txt'], deps: ['a'] },
+      {
+        name: 'd',
+        task: 'Do d.',
+        accept: ['test -f a.txt && test -f b.txt && test -f c.txt && test -f d.txt'],
+        deps: ['b', 'c'],
+      },
+    ])
+    const run = await w.person(
+      `tmag-flow start units --run g1 --arg units=${spec} --arg implementer=worker --arg branch=feat/parser --arg reviewers=sol,astra --arg rounds=1 --json`,
+      120_000,
+    )
+    assert.equal(run.code, 0, run.out)
+    const { result } = JSON.parse(run.out.trim().split('\n').at(-1) as string) as {
+      result: {
+        units: { unit: string; result: string; tries: number }[]
+        integration: { branch: string; passed: boolean; revision: string }
+        review: { passed: boolean; round: number; revision: string }
+      }
+    }
+    assert.deepEqual(
+      result.units.map((u) => [u.unit, u.result, u.tries]),
+      [
+        ['a', 'passed', 1],
+        ['b', 'passed', 1],
+        ['c', 'passed', 1],
+        ['d', 'passed', 1],
+      ],
+    )
+    assert.equal(result.integration.branch, 'feat/parser')
+    assert.equal(result.integration.passed, true)
+    assert.match(result.integration.revision, revisionAt('feat/parser'))
+    assert.deepEqual([result.review.round, result.review.passed], [1, false])
+    assert.match(result.review.revision, revisionAt('feat/parser'))
+
+    const into = dirOf('g1', 'impl')
+    assert.match(into, /\/\.worktrees\/feat\/parser$/)
+    const roles = ['u1-a', 'u2-b', 'u3-c', 'u4-d']
+    for (const [i, unit] of ['a', 'b', 'c', 'd'].entries()) {
+      const role = roles[i] as string
+      assert.equal(dirOf('g1', role), `${into}--${unit}`)
+      assert.equal(
+        execFileSync('git', ['-C', dirOf('g1', role), 'symbolic-ref', '--short', 'HEAD'], { encoding: 'utf8' }).trim(),
+        `feat/parser--${unit}`,
+      )
+      const [session] = bound('g1', role)
+      assert.equal(sends(session as string), 1, `${unit} was asked once`)
+    }
+    // What a unit builds on is in its branch; the branch has every unit.
+    // git exits 1, and w.git throws, when a is no ancestor of b.
+    const ancestor = (a: string, b: string) => w.git('merge-base', '--is-ancestor', a, b)
+    ancestor('feat/parser--a', 'feat/parser--c')
+    for (const dep of ['b', 'c']) ancestor(`feat/parser--${dep}`, 'feat/parser--d')
+    assert.equal(w.git('log', '--merges', '--format=%s', 'feat/parser').split('\n').length, 4)
+    assert.deepEqual(w.git('ls-tree', '--name-only', 'feat/parser').split('\n'), ['a.txt', 'b.txt', 'c.txt', 'd.txt'])
+    for (const reviewer of ['sol', 'astra']) {
+      const spec = records('g1', 'role.intent').find((r) => r.role === reviewer)?.spec as { dir: string }
+      assert.equal(spec.dir, into, reviewer)
+    }
+  })
+
+  it('undoes a merge that conflicts and halts, then merges the unit once its conflicts are resolved', async () => {
+    w = new World()
+    worker()
+    const spec = unitsFile([
+      { name: 'clash-a', task: 'Do a.', accept: ['test -f clash.txt'], deps: [] },
+      { name: 'clash-b', task: 'Do b.', accept: ['test -f clash.txt'], deps: [] },
+    ])
+    const first = await w.person(
+      `tmag-flow start units --run k1 --arg units=${spec} --arg implementer=worker --arg branch=feat/k --json`,
+      120_000,
+    )
+    assert.equal(first.code, 5, first.out)
+    const halted = JSON.parse(first.out.trim().split('\n').at(-1) as string) as {
+      halts: { key: string; question: string; choices: string[] }[]
+    }
+    assert.equal(halted.halts.length, 1)
+    const [halt] = halted.halts as [{ key: string; question: string; choices: string[] }]
+    const [, unit, other] = /^(clash-([ab]))\/merge-1\/failed$/.exec(halt.key) ?? []
+    assert.ok(unit, halt.key)
+    const merged = other === 'a' ? 'clash-b' : 'clash-a'
+    const into = dirOf('k1', 'impl')
+    const own = `${into}--${unit}`
+    assert.equal(
+      halt.question,
+      `merging feat/k--${unit} into feat/k conflicts in clash.txt, and was undone. Merge feat/k into feat/k--${unit} in ${own}, resolve the conflicts and commit, then retry; or skip it, or stop.`,
+    )
+    assert.deepEqual(halt.choices, ['retry', 'skip', 'stop'])
+    assert.equal(execFileSync('git', ['-C', into, 'status', '--porcelain'], { encoding: 'utf8' }), '')
+    assert.notEqual(spawnSync('git', ['-C', into, 'rev-parse', '--quiet', '--verify', 'MERGE_HEAD']).status, 0)
+    assert.equal(w.git('show', 'feat/k:clash.txt'), merged)
+
+    // The person resolves it on the unit's branch.
+    assert.equal(spawnSync('git', ['-C', own, 'merge', '-q', 'feat/k']).status, 1)
+    writeFileSync(join(own, 'clash.txt'), 'clash-a\nclash-b\n')
+    execFileSync('git', ['-C', own, 'commit', '-qam', 'resolve'])
+    assert.equal((await w.person(`tmag-flow decide k1 ${halt.key} retry`)).code, 0)
+    const done = await w.person('tmag-flow resume k1 --json', 120_000)
+    assert.equal(done.code, 0, done.out)
+    const { result } = JSON.parse(done.out.trim().split('\n').at(-1) as string) as {
+      result: { units: { unit: string; result: string }[]; integration: { passed: boolean } }
+    }
+    assert.deepEqual(
+      result.units.map((u) => [u.unit, u.result]),
+      [
+        ['clash-a', 'passed'],
+        ['clash-b', 'passed'],
+      ],
+    )
+    assert.equal(result.integration.passed, true)
+    assert.equal(w.git('show', 'feat/k:clash.txt'), 'clash-a\nclash-b')
+    // The resume replayed what was done: one merge of the unit merged first,
+    // each prompt given once, and the unit that conflicted merged again.
+    const dones = (key: string) => records('k1', 'done').filter((r) => r.key === key)
+    assert.equal(dones(`${merged}/merge-1`).length, 1)
+    assert.equal((dones(`${unit}/merge-2`)[0]?.result as { ok?: boolean } | undefined)?.ok, true)
+    for (const role of ['u1-clash-a', 'u2-clash-b']) assert.equal(sends(bound('k1', role)[0] as string), 1, role)
   })
 
   it('is the agent whose tool runs it', async () => {

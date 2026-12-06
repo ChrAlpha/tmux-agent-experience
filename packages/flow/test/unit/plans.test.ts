@@ -31,6 +31,16 @@ class Scripted {
   readonly revisions = new Map<string, string>()
   readonly prompts = new Map<string, string>()
   readonly roles = new Map<string, RoleSpec>()
+  // What each gate and exec ran, and where; an exec succeeds unless scripted.
+  readonly commands = new Map<string, { command: string; cwd: string | undefined }>()
+  readonly execResults = new Map<string, CommandResult>()
+  // With turns, each ask and exec takes a turn of the event loop, and most
+  // is how many ran at once.
+  turns = false
+  // Where bind says a role runs.
+  tree = '/tree'
+  readonly most = { ask: 0, exec: 0 }
+  readonly #running = { ask: 0, exec: 0 }
   readonly args: Record<string, string>
   readonly answer: (key: string) => string
   readonly gate: (key: string, command: string) => boolean
@@ -68,13 +78,22 @@ class Scripted {
       project,
       args: this.args,
       role: (name: string, spec: RoleSpec): Role => {
+        const known = this.roles.get(name)
+        if (known && JSON.stringify(known) !== JSON.stringify(spec)) {
+          throw new Error(`role ${name} is declared twice, differently`)
+        }
         this.roles.set(name, spec)
         return { name, spec }
       },
-      bind: async (role: Role) => ({ session: `s-${role.name}`, agent: role.spec.agent, dir: `/tree/${role.name}` }),
+      bind: async (role: Role) => ({
+        session: `s-${role.name}`,
+        agent: role.spec.agent,
+        dir: `${this.tree}/${role.name}`,
+      }),
       ask: async (key, role, prompt, options): Promise<Answer> => {
         record(key, `ask ${key} ${role.name}`)
         this.prompts.set(key, prompt)
+        await this.#turn('ask')
         const text = this.answer(key)
         const report = /^Write your (?:full )?report.* to (\/\S+)\.$/m.exec(prompt)?.[1]
         if (report && !this.unwritten.has(key)) {
@@ -85,6 +104,7 @@ class Scripted {
       },
       gate: async (key, command, options): Promise<CommandResult> => {
         record(key, `gate ${key}`)
+        this.commands.set(key, { command, cwd: options?.cwd })
         const recorded = this.gateResults.get(key)
         if (recorded) return recorded
         const ok = key.endsWith('/report')
@@ -92,9 +112,11 @@ class Scripted {
           : this.gate(key, command)
         return { ok, code: ok ? 0 : 1, output: ok ? '' : `${command} failed`, ...evidence(key, options?.revision) }
       },
-      exec: async (key) => {
+      exec: async (key, command, options): Promise<CommandResult> => {
         record(key, `exec ${key}`)
-        throw new Error('no exec in these plans')
+        this.commands.set(key, { command, cwd: options?.cwd })
+        await this.#turn('exec')
+        return this.execResults.get(key) ?? { ok: true, code: 0, output: '' }
       },
       decide: async (key: string, question: string) => {
         record(key, `decide ${key}`)
@@ -113,6 +135,13 @@ class Scripted {
       },
       log: () => {},
     }
+  }
+
+  async #turn(kind: 'ask' | 'exec'): Promise<void> {
+    if (!this.turns) return
+    this.most[kind] = Math.max(this.most[kind], ++this.#running[kind])
+    await new Promise((done) => setImmediate(done))
+    this.#running[kind]--
   }
 }
 
@@ -666,6 +695,479 @@ describe('the units plan', () => {
       () => parseUnits('{"units":[{"name":"a","task":"t","accept":["x"]},{"name":"a","task":"t","accept":["x"]}]}'),
       /named twice/,
     )
+  })
+})
+
+const dag = (list: object[]) => JSON.stringify({ units: list })
+const diamond = dag([
+  { name: 'a', task: 'Write a.', accept: ['test a'], deps: [] },
+  { name: 'b', task: 'Write b.', accept: ['test b'], deps: ['a'] },
+  { name: 'c', task: 'Write c.', accept: ['test c'], deps: ['a'] },
+  { name: 'd', task: 'Write d.', accept: ['test d'], deps: ['b', 'c'] },
+])
+
+describe('the units plan, with deps', () => {
+  const args = { units: 'u.json', implementer: 'pi', branch: 'feat/x' }
+  const committed = (unit: string) =>
+    `test "$(git symbolic-ref -q HEAD)" = 'refs/heads/feat/x--${unit}' && test -z "$(git status --porcelain)" || { git status --short --branch; exit 1; }`
+
+  it('reads a units file as before when no unit names deps', () => {
+    assert.deepEqual(parseUnits(spec), [
+      { name: 'parser', task: 'Write the parser.', accept: ['test parser'] },
+      { name: 'printer', task: 'Write the printer.', accept: ['test printer', 'lint'] },
+    ])
+    assert.equal(parseUnits(dag([{ name: 'v1.', task: 't', accept: ['x'] }]))[0]?.name, 'v1.')
+    assert.deepEqual(
+      parseUnits(
+        dag([
+          { name: 'A', task: 't', accept: ['x'] },
+          { name: 'a', task: 't', accept: ['x'] },
+        ]),
+      ).map((u) => u.name),
+      ['A', 'a'],
+    )
+  })
+
+  it('reads deps, and says what is wrong with them', () => {
+    assert.deepEqual(
+      parseUnits(diamond).map((u) => [u.name, u.deps]),
+      [
+        ['a', []],
+        ['b', ['a']],
+        ['c', ['a']],
+        ['d', ['b', 'c']],
+      ],
+    )
+    const first = (deps: unknown, name = 'a') =>
+      dag([
+        { name, task: 't', accept: ['x'], deps },
+        { name: 'b', task: 't', accept: ['x'] },
+      ])
+    assert.throws(() => parseUnits(first('b')), /unit a needs "deps", a list of unit names/)
+    assert.throws(() => parseUnits(first(['b', 1])), /unit a needs "deps", a list of unit names/)
+    assert.throws(() => parseUnits(first(['x'])), /unit a depends on x, which is no unit of the file/)
+    assert.throws(() => parseUnits(first(['a'])), /unit a depends on itself/)
+    assert.throws(() => parseUnits(first(['b', 'b'])), /unit a names b in "deps" twice/)
+    for (const name of ['v1.', 'a..b', 'db.lock']) {
+      assert.throws(() => parseUnits(first([], name)), /makes no git branch name/, name)
+    }
+    assert.throws(
+      () => parseUnits(first([], 'B')),
+      /units B and b differ only in case: run in parallel, their branches and worktrees would be one where case is ignored, as on macOS/,
+    )
+  })
+
+  it('names the cycle its deps make, the first one in the file', () => {
+    const cycle =
+      (...units: [string, string[]][]) =>
+      () =>
+        parseUnits(dag(units.map(([name, deps]) => ({ name, task: 't', accept: ['x'], deps }))))
+    assert.throws(cycle(['a', ['b']], ['b', ['a']]), /units depend on each other in a cycle: a -> b -> a$/)
+    assert.throws(cycle(['a', ['b']], ['b', ['c']], ['c', ['a']]), /cycle: a -> b -> c -> a$/)
+    assert.throws(cycle(['root', []], ['x', ['root', 'y']], ['y', ['z']], ['z', ['x']]), /cycle: x -> y -> z -> x$/)
+  })
+
+  it('runs each unit in a worktree of its own once what it builds on is merged, then checks the branch', async () => {
+    const s = new Scripted(
+      { ...args, reviewers: 'sol' },
+      (key) => (key.startsWith('review/') ? 'VERDICT: pass' : 'done'),
+      (key) => key !== 'b/try-1/accept-2',
+      never,
+      { 'u.json': diamond },
+    )
+    s.turns = true
+    for (const i of [1, 2, 3, 4]) s.revisions.set(`review/accept-0/try-1/accept-${i}`, revisionA)
+    const out = await units(s.flow())
+    const at = (step: string) => {
+      assert.ok(s.steps.includes(step), step)
+      return s.steps.indexOf(step)
+    }
+    for (const [unit, deps] of [
+      ['b', ['a']],
+      ['c', ['a']],
+      ['d', ['b', 'c']],
+    ] as const) {
+      for (const dep of deps)
+        assert.ok(at(`exec ${unit}/worktree-1`) > at(`exec ${dep}/merge-1`), `${unit} after ${dep}`)
+    }
+    // c starts once a is merged, while b still fixes its work: no waves.
+    assert.ok(at('exec c/worktree-1') < at('ask b/fix-1 u2-b'))
+    assert.ok(at('ask c/task u3-c') < at('exec b/merge-1'))
+    assert.equal(s.most.exec, 1, 'one git command at a time in the branch')
+    assert.deepEqual(s.roles.get('impl'), { agent: 'pi', worktree: 'feat/x' })
+    assert.deepEqual(s.roles.get('u3-c'), { agent: 'pi', dir: '/tree/impl--c' })
+    assert.deepEqual(s.commands.get('c/worktree-1'), {
+      command: `test "$(git -C '/tree/impl--c' symbolic-ref -q HEAD 2>/dev/null)" = 'refs/heads/feat/x--c' && exit 0\ngit worktree add -b 'feat/x--c' '/tree/impl--c' HEAD 2>/dev/null || git worktree add '/tree/impl--c' 'feat/x--c'`,
+      cwd: '/tree/impl',
+    })
+    assert.deepEqual(s.commands.get('c/try-1/accept-1'), { command: committed('c'), cwd: '/tree/impl--c' })
+    assert.deepEqual(s.commands.get('c/try-1/accept-2'), { command: 'test c', cwd: '/tree/impl--c' })
+    assert.equal(s.commands.get('c/merge-1')?.cwd, '/tree/impl')
+    assert.match(s.commands.get('c/merge-1')?.command ?? '', /^git merge --no-ff --no-edit 'feat\/x--c' && exit 0\n/)
+    assert.equal(
+      s.prompts.get('c/task'),
+      [
+        'Unit 3 of 4: c.',
+        'Write c.',
+        '',
+        'Commit your work on branch feat/x--c before you end your turn: what is committed there is what is merged into feat/x.',
+        'When you are done, these acceptance commands check your work in your directory. Do not change them, or what they check:',
+        '  $ test c',
+        'End your reply with a short summary of what you changed.',
+      ].join('\n'),
+    )
+    assert.match(
+      s.prompts.get('b/fix-1') as string,
+      /^The acceptance commands of unit b failed\.[\s\S]*\$ test b {2}\(exit 1/,
+    )
+    assert.deepEqual(
+      [1, 2, 3, 4].map((i) => s.commands.get(`review/accept-0/try-1/accept-${i}`)),
+      ['a', 'b', 'c', 'd'].map((u) => ({ command: `test ${u}`, cwd: '/tree/impl' })),
+    )
+    assert.equal(s.roles.get('sol')?.dir, '/tree/impl')
+    assert.deepEqual(
+      out.units.map((u) => [u.unit, u.result, u.tries]),
+      [
+        ['a', 'passed', 1],
+        ['b', 'passed', 2],
+        ['c', 'passed', 1],
+        ['d', 'passed', 1],
+      ],
+    )
+    assert.deepEqual(out.integration, { branch: 'feat/x', passed: true, tries: 1, revision: revisionA })
+    assert.equal(out.review?.passed, true)
+  })
+
+  it('has the unit fix work it left uncommitted', async () => {
+    const one = dag([{ name: 'a', task: 'Write a.', accept: ['test a'], deps: [] }])
+    const s = new Scripted(
+      args,
+      () => 'done',
+      () => true,
+      never,
+      { 'u.json': one },
+    )
+    s.gateResults.set('a/try-1/accept-1', { ok: false, code: 1, output: '## feat/x--a\n M a.txt', revision: revisionB })
+    const out = await units(s.flow())
+    assert.equal(out.units[0]?.tries, 2)
+    assert.equal(
+      s.prompts.get('a/fix-1'),
+      [
+        'The acceptance commands of unit a failed. Fix your work, not the commands:',
+        '',
+        `$ ${committed('a')}  (exit 1; ${revisionB})`,
+        '## feat/x--a\n M a.txt',
+        '',
+        'End your reply with what you changed.',
+      ].join('\n'),
+    )
+    assert.ok(s.steps.includes('ask a/fix-1 u1-a'))
+  })
+
+  it('undoes a merge that conflicts and halts, then merges again once decided', async () => {
+    const two = dag([
+      { name: 'a', task: 'A.', accept: ['true'], deps: [] },
+      { name: 'b', task: 'B.', accept: ['true'] },
+    ])
+    const s = new Scripted(
+      args,
+      () => 'done',
+      () => true,
+      (key, question) => {
+        assert.equal(key, 'b/merge-1/failed')
+        assert.equal(
+          question,
+          'merging feat/x--b into feat/x conflicts in clash.txt, x/y.txt, and was undone. Merge feat/x into feat/x--b in /tree/impl--b, resolve the conflicts and commit, then retry; or skip it, or stop.',
+        )
+        return 'retry'
+      },
+      { 'u.json': two },
+    )
+    s.execResults.set('b/merge-1', {
+      ok: false,
+      code: 1,
+      output:
+        'Auto-merging clash.txt\nCONFLICT (content): Merge conflict in clash.txt\nconflicts: clash.txt x/y.txt \n',
+    })
+    const out = await units(s.flow())
+    assert.deepEqual(
+      out.units.map((u) => [u.unit, u.result]),
+      [
+        ['a', 'passed'],
+        ['b', 'passed'],
+      ],
+    )
+    assert.ok(s.steps.includes('exec b/merge-2'))
+    assert.equal(out.integration?.passed, true)
+  })
+
+  it('says why a merge or a worktree failed that conflicts with nothing', async () => {
+    const one = dag([{ name: 'a', task: 'A.', accept: ['true'], deps: [] }])
+    const questions: string[] = []
+    const s = new Scripted(
+      args,
+      () => 'done',
+      () => true,
+      (key, question) => {
+        questions.push(`${key}: ${question}`)
+        return 'retry'
+      },
+      { 'u.json': one },
+    )
+    s.execResults.set('a/worktree-1', {
+      ok: false,
+      code: 128,
+      output: "fatal: 'feat/x--a' is already used by worktree at '/y'\n",
+    })
+    s.execResults.set('a/merge-1', {
+      ok: false,
+      code: 1,
+      output: 'error: Your local changes would be overwritten by merge\nAborting\n',
+    })
+    await units(s.flow())
+    assert.deepEqual(questions, [
+      "a/worktree-1/failed: git could not add /tree/impl--a on feat/x--a: fatal: 'feat/x--a' is already used by worktree at '/y'. Fix it, then retry; or skip it, or stop.",
+      'a/merge-1/failed: merging feat/x--a into feat/x failed: Aborting. Fix it, then retry; or skip it, or stop.',
+    ])
+    assert.ok(s.steps.includes('exec a/worktree-2'))
+    assert.ok(s.steps.includes('exec a/merge-2'))
+  })
+
+  it('leaves out of the branch a unit skipped, and runs the units that build on it', async () => {
+    const three = dag([
+      { name: 'a', task: 'A.', accept: ['test a'], deps: [] },
+      { name: 'b', task: 'B.', accept: ['test b'], deps: ['a'] },
+      { name: 'c', task: 'C.', accept: ['test c'] },
+    ])
+    const s = new Scripted(
+      args,
+      () => 'done',
+      () => true,
+      (key) => (key === 'a/merge-1/failed' ? 'skip' : never(key)),
+      { 'u.json': three },
+    )
+    s.execResults.set('a/merge-1', { ok: false, code: 1, output: 'conflicts: a.txt' })
+    const out = await units(s.flow())
+    assert.deepEqual(
+      out.units.map((u) => [u.unit, u.result]),
+      [
+        ['a', 'skipped'],
+        ['b', 'passed'],
+        ['c', 'passed'],
+      ],
+    )
+    assert.deepEqual(
+      [1, 2, 3].map((i) => s.commands.get(`review/accept-0/try-1/accept-${i}`)?.command),
+      ['test b', 'test c', undefined],
+    )
+  })
+
+  it('runs no unit that builds on a unit stopped, nor the checks of the branch, and lets the others finish', async () => {
+    const three = dag([
+      { name: 'a', task: 'A.', accept: ['test a'], deps: [] },
+      { name: 'b', task: 'B.', accept: ['test b'], deps: ['a'] },
+      { name: 'c', task: 'C.', accept: ['test c'] },
+    ])
+    const s = new Scripted(
+      { ...args, reviewers: 'sol' },
+      () => 'done',
+      (_key, command) => command !== 'test a',
+      (key) => (key === 'a/after-2' ? 'stop' : never(key)),
+      { 'u.json': three },
+    )
+    s.revisions.set('a/try-2/accept-2', revisionB)
+    const out = await units(s.flow())
+    assert.deepEqual(out, {
+      stopped: 'a',
+      revision: `mixed (revision unavailable; ${revisionB})`,
+      units: [{ unit: 'c', result: 'passed', tries: 1, revision: 'revision unavailable' }],
+    })
+    assert.ok(!s.steps.some((step) => step.includes(' b/')), 'b never starts')
+    assert.ok(!s.steps.some((step) => step.includes('review/')), 'the branch is not checked')
+  })
+
+  it('has the implementer fix the branch when the merged units fail together', async () => {
+    const two = dag([
+      { name: 'a', task: 'A.', accept: ['test a'], deps: [] },
+      { name: 'b', task: 'B.', accept: ['test b'] },
+    ])
+    const s = new Scripted(
+      { ...args, reviewers: 'sol' },
+      () => 'done',
+      (key) => !key.startsWith('review/accept-0/') || !key.endsWith('/accept-2'),
+      (key, question) => {
+        assert.equal(key, 'review/accept-0/after-2')
+        assert.equal(
+          question,
+          'branch feat/x failed its acceptance commands 2 times (test b). Fix it or narrow it, then retry; or stop.',
+        )
+        return 'stop'
+      },
+      { 'u.json': two },
+    )
+    const out = await units(s.flow())
+    assert.deepEqual(out.integration, { branch: 'feat/x', passed: false, tries: 2, revision: 'revision unavailable' })
+    assert.equal(out.review, undefined)
+    assert.ok(s.steps.includes('ask review/accept-0/fix-1 impl'))
+    assert.match(
+      s.prompts.get('review/accept-0/fix-1') as string,
+      /^The acceptance commands of branch feat\/x failed\./,
+    )
+    assert.ok(!s.steps.some((step) => step.startsWith('ask review/sol/')))
+  })
+
+  it('keeps the keys of a unit named review apart from those of the review', async () => {
+    const one = dag([{ name: 'review', task: 'R.', accept: ['test r'], deps: [] }])
+    let round = 0
+    const s = new Scripted(
+      { ...args, reviewers: 'sol' },
+      (key) => (key.startsWith('review/sol/') ? (++round > 1 ? 'VERDICT: pass' : 'VERDICT: fail') : 'done'),
+      (key) => key !== 'review/try-1/accept-2',
+      never,
+      { 'u.json': one },
+    )
+    const out = await units(s.flow())
+    assert.equal(out.units[0]?.tries, 2)
+    assert.equal(out.review?.passed, true)
+    assert.ok(s.steps.includes('ask review/fix-1 u1-review'))
+    assert.ok(s.steps.includes('ask review/final-fix-1 impl'))
+  })
+
+  it('names roles as a role may be named, whatever the unit', async () => {
+    const odd = dag([
+      { name: 'Parser.V2', task: 'P.', accept: ['true'], deps: [] },
+      { name: '9-lives_and-a-very-long-name-indeed', task: 'L.', accept: ['true'] },
+    ])
+    const s = new Scripted(
+      args,
+      () => 'done',
+      () => true,
+      never,
+      { 'u.json': odd },
+    )
+    await units(s.flow())
+    assert.deepEqual([...s.roles.keys()], ['impl', 'u1-parser-v2', 'u2-9-lives_and-a-very-lo'])
+  })
+
+  it('gives a unit a role no reviewer plays', async () => {
+    const one = dag([{ name: 'a', task: 'A.', accept: ['true'], deps: [] }])
+    const s = new Scripted(
+      { ...args, reviewers: 'u1-a' },
+      (key) => (key.startsWith('review/') ? 'VERDICT: pass' : 'done'),
+      () => true,
+      never,
+      { 'u.json': one },
+    )
+    const out = await units(s.flow())
+    assert.deepEqual(Object.fromEntries(s.roles), {
+      impl: { agent: 'pi', worktree: 'feat/x' },
+      'u1-a-2': { agent: 'pi', dir: '/tree/impl--a' },
+      'u1-a': { agent: 'u1-a', dir: '/tree/impl' },
+    })
+    assert.ok(s.steps.includes('ask a/task u1-a-2'))
+    assert.ok(s.steps.includes('ask review/u1-a/round-1 u1-a'))
+    assert.deepEqual(
+      out.units.map((u) => [u.unit, u.result]),
+      [['a', 'passed']],
+    )
+    assert.equal(out.review?.passed, true)
+
+    const long = dag([{ name: 'abcdefghijklmnopqrstuvwxyz', task: 'L.', accept: ['true'], deps: [] }])
+    const t = new Scripted(
+      { ...args, reviewers: 'u1-abcdefghijklmnopqrstu,u1-abcdefghijklmnopqrs-2' },
+      (key) => (key.startsWith('review/') ? 'VERDICT: pass' : 'done'),
+      () => true,
+      never,
+      { 'u.json': long },
+    )
+    await units(t.flow())
+    assert.equal(t.roles.get('u1-abcdefghijklmnopqrs-3')?.dir, '/tree/impl--abcdefghijklmnopqrstuvwxyz')
+  })
+
+  it('fails before any work when two reviewers would play one role, or one the implementer plays', async () => {
+    for (const [names, error] of [
+      ['sol,Sol', /^Error: reviewer Sol is named twice$/],
+      ['sol,IMPL', /^Error: reviewer IMPL would play role impl, the implementer's$/],
+    ] as const) {
+      for (const file of [diamond, spec]) {
+        const s = new Scripted(
+          { ...args, reviewers: names },
+          () => 'done',
+          () => true,
+          never,
+          { 'u.json': file },
+        )
+        await assert.rejects(units(s.flow()), error)
+        assert.deepEqual(s.steps, ['freeze units'], names)
+      }
+    }
+  })
+
+  it('adds a worktree once, checks what is committed, and undoes a merge that conflicts, as git runs them', async () => {
+    const tree = mkdtempSync(join(tmpdir(), 'tmag-flow-git-'))
+    made.push(tree)
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: 't',
+      GIT_AUTHOR_EMAIL: 't@example.com',
+      GIT_COMMITTER_NAME: 't',
+      GIT_COMMITTER_EMAIL: 't@example.com',
+    }
+    const sh = (command: string, cwd: string) => spawnSync('/bin/sh', ['-c', command], { cwd, env, encoding: 'utf8' })
+    const git = (cwd: string, ...a: string[]) => {
+      const r = spawnSync('git', a, { cwd, env, encoding: 'utf8' })
+      assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`)
+      return r.stdout.trim()
+    }
+    const repo = join(tree, 'repo')
+    const into = join(tree, 'impl')
+    mkdirSync(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat/x', into)
+
+    const two = dag([
+      { name: 'a', task: 'A.', accept: ['true'], deps: [] },
+      { name: 'b', task: 'B.', accept: ['true'] },
+    ])
+    const s = new Scripted(
+      args,
+      () => 'done',
+      () => true,
+      never,
+      { 'u.json': two },
+    )
+    s.tree = tree
+    await units(s.flow())
+    const command = (key: string) => s.commands.get(key)?.command as string
+
+    for (const unit of ['a', 'b']) {
+      const dir = `${into}--${unit}`
+      assert.equal(sh(command(`${unit}/worktree-1`), into).status, 0)
+      assert.equal(sh(command(`${unit}/worktree-1`), into).status, 0, 'a worktree there is the one')
+      assert.equal(git(dir, 'symbolic-ref', 'HEAD'), `refs/heads/feat/x--${unit}`)
+      writeFileSync(join(dir, 'clash.txt'), unit)
+      const dirty = sh(command(`${unit}/try-1/accept-1`), dir)
+      assert.equal(dirty.status, 1)
+      assert.match(dirty.stdout, /^## feat\/x--\w\n\?\? clash\.txt\n$/)
+      git(dir, 'add', '-A')
+      git(dir, 'commit', '-q', '-m', unit)
+      assert.equal(sh(command(`${unit}/try-1/accept-1`), dir).status, 0)
+    }
+    git(`${into}--a`, 'switch', '-q', '-c', 'elsewhere')
+    assert.equal(sh(command('a/try-1/accept-1'), `${into}--a`).status, 1, 'work on another branch is not merged')
+    git(`${into}--a`, 'switch', '-q', 'feat/x--a')
+    git(repo, 'worktree', 'remove', `${into}--a`)
+    assert.equal(sh(command('a/worktree-1'), into).status, 0, 'a branch there is checked out again')
+
+    assert.equal(sh(command('a/merge-1'), into).status, 0)
+    assert.equal(git(into, 'show', 'HEAD:clash.txt'), 'a')
+    const conflict = sh(command('b/merge-1'), into)
+    assert.equal(conflict.status, 1)
+    assert.equal((conflict.stdout + conflict.stderr).trim().split('\n').at(-1), 'conflicts: clash.txt')
+    assert.equal(git(into, 'status', '--porcelain'), '')
+    assert.equal(spawnSync('git', ['rev-parse', '--quiet', '--verify', 'MERGE_HEAD'], { cwd: into }).status, 1)
+    assert.equal(git(into, 'show', 'HEAD:clash.txt'), 'a')
   })
 })
 

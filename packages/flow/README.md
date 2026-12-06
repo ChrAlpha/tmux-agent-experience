@@ -108,6 +108,39 @@ back; a unit that keeps failing halts for you. Once all pass, the reviewers
 check the worktree, the implementer fixes what they find, the acceptance
 commands run again, and those who found something check again.
 
+Units that name what they build on run in parallel instead:
+
+```json
+{
+  "units": [
+    { "name": "lexer", "task": "Implement the lexer.", "accept": ["pnpm test lexer"], "deps": [] },
+    { "name": "printer", "task": "Implement the printer.", "accept": ["pnpm test printer"], "deps": [] },
+    { "name": "parser", "task": "Implement the parser on the lexer.", "accept": ["pnpm test parser"], "deps": ["lexer"] }
+  ]
+}
+```
+
+Once any unit has `deps`, even `[]`, each unit starts as soon as every unit
+it depends on is done, within `--concurrency` and `--agents`. `deps` name
+units of the file, each once, no unit may depend on itself, directly or
+through others, and no two units' names may differ only in case: a run
+whose units file does otherwise fails as it starts. A unit's own
+implementer works in a worktree beside `feat/parser`'s, on
+`feat/parser--NAME`, made from `feat/parser` with the units it depends on
+merged (a branch or worktree of that name that exists is reused), and
+commits its work there. Its acceptance commands run there, after a check
+that the worktree is on that branch with nothing uncommitted; once they
+pass, tmag-flow merges the unit into `feat/parser`, one merge at a time. A
+merge that conflicts is undone and halts: resolve it on the unit's branch,
+then `retry`; or `skip` or `stop`. A unit you skip stays out of
+`feat/parser`, on its own branch, and the units that depend on it still
+run; one you stop leaves out every unit that depends on it, and the run
+ends once the others are done, without checking `feat/parser`. When every
+unit is done, `feat/parser`'s worktree runs the acceptance commands of
+every unit merged into it, sending failures to the implementer there, and
+the result's `integration` says how they went; then the reviewers check
+that worktree.
+
 Immediately before each acceptance command, including on a retry, the runner
 samples the command's working directory. A passed or skipped unit's `revision`
 summarizes all commands in its final attempt using the same rules as a review.
