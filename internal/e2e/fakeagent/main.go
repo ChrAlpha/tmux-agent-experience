@@ -53,8 +53,8 @@
 // permission prompt; in Pi (an extension's dialog) and oh-my-pi (a tool
 // approval) it starts a turn the next line ends, answering it in the
 // terminal ("yes" or anything else). The prompt "sleep", alone or followed by
-// words, starts a turn that lasts a minute unless "/end" or an interrupt ends
-// it first.
+// words, or one whose last line is, starts a turn that lasts a minute unless
+// "/end" or an interrupt ends it first.
 // A line "/end" typed while a turn runs ends it at once, as its time running
 // out would; outside a turn it is a slash command like the others. A line
 // "/quit" typed while no turn runs ends the agent and its session, as the
@@ -546,7 +546,7 @@ func main() {
 			hook(ev.ask, call)
 		case line == "block":
 			hook("PermissionRequest", map[string]any{turnKey: fmt.Sprintf("t%d", n), "tool_name": "Bash"})
-		case line == "sleep" || strings.HasPrefix(line, "sleep "):
+		case sleeps(line):
 			// Lasts a minute unless "/end" or an interrupt ends it.
 			begin(line)
 			ends = time.After(time.Minute)
@@ -641,7 +641,7 @@ loop:
 				n++
 				begin(m.text)
 				ends = time.After(time.Duration(turnMS) * time.Millisecond)
-				if m.text == "sleep" || strings.HasPrefix(m.text, "sleep ") {
+				if sleeps(m.text) {
 					// As typed: a minute unless "/end" or an interrupt ends it.
 					ends = time.After(time.Minute)
 				}
@@ -790,6 +790,13 @@ func argvPrompt(args []string) string {
 
 // lastLine is a prompt's last line.
 func lastLine(prompt string) string { return prompt[strings.LastIndex(prompt, "\n")+1:] }
+
+// sleeps reports whether prompt asks for a held turn, alone or under tmag's
+// first line.
+func sleeps(prompt string) bool {
+	last := lastLine(prompt)
+	return last == "sleep" || strings.HasPrefix(last, "sleep ")
+}
 
 func tool(agent, session string, args []string) (int, string) {
 	cmd := exec.Command(os.Getenv("TMAG_BIN"), args...)
