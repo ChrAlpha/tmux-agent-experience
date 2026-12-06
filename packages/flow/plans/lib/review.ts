@@ -43,8 +43,9 @@ export function list(value: string | undefined): string[] {
     .filter(Boolean)
 }
 
-// reviewers declares a role for each agent or template named, reviewing dir.
-export function reviewers(flow: Flow, names: string[], dir: string): Reviewer[] {
+// reviewerRoles names the role each agent or template named plays as a
+// reviewer, one role each.
+export function reviewerRoles(names: string[]): string[] {
   const seen = new Set<string>()
   return names.map((name) => {
     const role =
@@ -54,8 +55,14 @@ export function reviewers(flow: Flow, names: string[], dir: string): Reviewer[] 
         .replace(/^[^a-z]+/, '') || 'reviewer'
     if (seen.has(role)) throw new Error(`reviewer ${name} is named twice`)
     seen.add(role)
-    return { name, role: flow.role(role, { agent: name, dir }) }
+    return role
   })
+}
+
+// reviewers declares a role for each agent or template named, reviewing dir.
+export function reviewers(flow: Flow, names: string[], dir: string): Reviewer[] {
+  const roles = reviewerRoles(names)
+  return names.map((name, i) => ({ name, role: flow.role(roles[i] as string, { agent: name, dir }) }))
 }
 
 const verdictLine =
@@ -131,6 +138,6 @@ export async function round(
 }
 
 // quote is s as one word of a shell command.
-function quote(s: string): string {
+export function quote(s: string): string {
   return `'${s.replaceAll("'", `'\\''`)}'`
 }

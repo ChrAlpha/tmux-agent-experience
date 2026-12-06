@@ -97,6 +97,14 @@ does within the ask's timeout. Tell the user; never answer it yourself.
   branch=NAME`, and optionally `--arg reviewers=A,B`, `--arg brief=PATH`,
   `--arg attempts=N`, `--arg rounds=N`. The units file is
   `{"units": [{"name": "...", "task": "...", "accept": ["command", ...]}]}`.
+  When units name what they build on, as `"deps": ["name", ...]` (even
+  `[]`), they run in parallel: each as soon as its deps are done, by an
+  implementer of its own on branch `BRANCH--NAME` in a worktree of its own,
+  which must commit its work there; the runner merges each unit that passes
+  into the branch, and checks the branch with every merged unit's
+  acceptance commands before the reviewers do. A merge that conflicts is
+  undone and halts: resolve it on the unit's branch, then `retry`; or
+  `skip` or `stop`.
 
 An agent is `claude`, `codex`, `pi` or `omp`, or a template the user set in
 tmux as `@tmag-start-NAME`; use the user's templates when they name them.
