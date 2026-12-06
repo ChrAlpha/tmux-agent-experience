@@ -1063,6 +1063,9 @@ func TestCodexDaemonSessions(t *testing.T) {
 	if r := h.tmag("", "send", h.target(byID), "--json", "hello"); r.code != 0 || !strings.Contains(r.out, `"via":"service"`) {
 		t.Fatalf("send while the pane shows a subagent: %d %s", r.code, r.out)
 	}
+	h.eventually("the daemon's turn", func() bool {
+		return strings.HasSuffix(h.eventNames(sidB), "Send: UserPromptSubmit:working Stop:idle")
+	})
 
 	// Showing another thread moves the pane to it.
 	h.tmux("select-pane", "-t", byID, "-T", codexTitle("other", sidC))
