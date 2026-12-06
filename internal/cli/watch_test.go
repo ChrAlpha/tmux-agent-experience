@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,9 +26,9 @@ func watchPulse(t *testing.T, ctx context.Context, log *eventlog.Log, count int)
 	}
 }
 
-func watchCapture(ctx context.Context, log *eventlog.Log, v query.View) (query.Snapshot, error) {
+func watchCapture(ctx context.Context, log *eventlog.Log) (query.Snapshot, error) {
 	seq, err := log.Head(ctx)
-	return query.Snapshot{Seq: seq, View: v}, err
+	return query.Snapshot{Seq: seq}, err
 }
 
 // A follower that falls behind the retained history gets a new snapshot and
@@ -41,7 +43,7 @@ func TestWatchSendsASnapshotWhenEventsWereLost(t *testing.T) {
 	stop := errors.New("followed after the second snapshot")
 	s := watchStream{
 		log:     log,
-		capture: func(ctx context.Context) (query.Snapshot, error) { return watchCapture(ctx, log, query.View{}) },
+		capture: func(ctx context.Context) (query.Snapshot, error) { return watchCapture(ctx, log) },
 		rescan:  func(context.Context) ([]query.Pane, error) { return nil, nil },
 		emit: func(doc map[string]any) error {
 			frames = append(frames, doc["type"].(string))
@@ -81,7 +83,7 @@ func TestWatchResumeFromALostCursorStartsWithASnapshot(t *testing.T) {
 	stop := errors.New("snapshot observed")
 	s := watchStream{
 		log:     log,
-		capture: func(ctx context.Context) (query.Snapshot, error) { return watchCapture(ctx, log, query.View{}) },
+		capture: func(ctx context.Context) (query.Snapshot, error) { return watchCapture(ctx, log) },
 		rescan:  func(context.Context) ([]query.Pane, error) { return nil, nil },
 		emit: func(doc map[string]any) error {
 			if doc["type"] != "snapshot" {
@@ -174,7 +176,7 @@ func TestWatchEmptySnapshotFollowsFirstTimestampEvent(t *testing.T) {
 	stop := errors.New("first event observed")
 	s := watchStream{
 		log:     log,
-		capture: func(ctx context.Context) (query.Snapshot, error) { return watchCapture(ctx, log, query.View{}) },
+		capture: func(ctx context.Context) (query.Snapshot, error) { return watchCapture(ctx, log) },
 		rescan:  func(context.Context) ([]query.Pane, error) { return nil, nil },
 		emit: func(doc map[string]any) error {
 			if doc["type"] == "snapshot" {
@@ -192,6 +194,102 @@ func TestWatchEmptySnapshotFollowsFirstTimestampEvent(t *testing.T) {
 	}
 	if err := s.run(ctx, -1); !errors.Is(err, stop) {
 		t.Fatalf("empty startup = %v", err)
+	}
+}
+
+// soon is how soon a watch sends an event the kernel told it of: well
+// within the 200ms polls it replaces.
+const soon = 100 * time.Millisecond
+
+// following runs a watch from a snapshot of log until the test ends, and
+// hands over its frames.
+func following(t *testing.T, log *eventlog.Log) <-chan map[string]any {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	frames := make(chan map[string]any, 16)
+	s := watchStream{
+		log:     log,
+		capture: func(ctx context.Context) (query.Snapshot, error) { return watchCapture(ctx, log) },
+		rescan:  func(context.Context) ([]query.Pane, error) { return nil, nil },
+		emit: func(doc map[string]any) error {
+			select {
+			case frames <- doc:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		},
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.run(ctx, -1) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-done; !errors.Is(err, context.Canceled) {
+			t.Errorf("watch = %v", err)
+		}
+	})
+	return frames
+}
+
+// frame returns the next frame, which must be of the given type, and how
+// long it took to come.
+func frame(t *testing.T, frames <-chan map[string]any, want string) time.Duration {
+	t.Helper()
+	start := time.Now()
+	select {
+	case doc := <-frames:
+		if doc["type"] != want {
+			t.Fatalf("frame %v, want a %s", doc, want)
+		}
+		return time.Since(start)
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no %s frame", want)
+		return 0
+	}
+}
+
+// A watch sends each event as soon as it is logged, the kernel telling it,
+// one that rotated the log too.
+func TestWatchSendsEachEventAtOnce(t *testing.T) {
+	ctx := context.Background()
+	for _, rotate := range []bool{false, true} {
+		log := eventlog.Open(t.TempDir())
+		if rotate {
+			log.MaxBytes = 1 // each event but the first rotates the log
+		}
+		frames := following(t, log)
+		frame(t, frames, "snapshot")
+		for range 5 {
+			start := time.Now()
+			watchPulse(t, ctx, log, 1)
+			frame(t, frames, "event")
+			d := time.Since(start)
+			t.Logf("rotate=%v: event sent %s after it was logged", rotate, d)
+			if d > soon {
+				t.Fatalf("rotate=%v: the event was sent %s after it was logged", rotate, d)
+			}
+		}
+	}
+}
+
+// A watch whose state directory goes away goes on once it comes back: it
+// polls the log from then on, finds it made anew, and starts over from a
+// snapshot.
+func TestWatchGoesOnWhenItsStateDirectoryComesBack(t *testing.T) {
+	ctx := context.Background()
+	log := eventlog.Open(filepath.Join(t.TempDir(), "state"))
+	frames := following(t, log)
+	frame(t, frames, "snapshot")
+	watchPulse(t, ctx, log, 1) // the watch stands after an event, which a log made anew does not continue
+	frame(t, frames, "event")
+	if err := os.RemoveAll(log.Dir); err != nil {
+		t.Fatal(err)
+	}
+	watchPulse(t, ctx, log, 1)
+	frame(t, frames, "snapshot")
+	watchPulse(t, ctx, log, 1)
+	if d := frame(t, frames, "event"); d > 2*watchPoll {
+		t.Fatalf("a polled event was sent after %s", d)
 	}
 }
 

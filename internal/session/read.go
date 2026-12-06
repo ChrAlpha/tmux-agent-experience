@@ -40,7 +40,7 @@ func (s Store) Get(ctx context.Context, agent, id string) (Record, bool, error) 
 	if err := ctx.Err(); err != nil {
 		return Record{}, false, err
 	}
-	path, err := s.path(agent, id)
+	path, err := s.Path(agent, id)
 	if err != nil {
 		return Record{}, false, err
 	}

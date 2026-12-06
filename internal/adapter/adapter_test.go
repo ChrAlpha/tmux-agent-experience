@@ -1,11 +1,18 @@
 package adapter
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"unicode/utf8"
+
+	"github.com/ChrAlpha/tmux-agent-experience/internal/contextio"
 )
 
 func payload(t *testing.T, fields map[string]any) Payload {
@@ -219,5 +226,282 @@ func TestDecodeBoundsWhatItKeeps(t *testing.T) {
 	again, _ := Decode([]byte(payload))
 	if again.ToolName != p.ToolName {
 		t.Error("the same name is cut differently")
+	}
+}
+
+// unmarshal decodes a payload with encoding/json's Unmarshal, as Decode once
+// did, and bounds it as DecodeReader does: what DecodeReader must agree with.
+func unmarshal(data []byte) (Payload, error) {
+	var p Payload
+	if err := json.Unmarshal(data, &p); err != nil {
+		return p, err
+	}
+	if p.SessionID == "" || p.HookEventName == "" {
+		return p, errors.New("hook payload lacks session_id or hook_event_name")
+	}
+	p.bound()
+	return p, nil
+}
+
+// agrees checks that DecodeReader decodes data as encoding/json does,
+// however the reader splits it: it fails where Unmarshal fails, and keeps
+// what Unmarshal would have kept.
+func agrees(t *testing.T, data []byte) {
+	t.Helper()
+	want, wantErr := unmarshal(data)
+	for name, r := range map[string]io.Reader{
+		"whole":     bytes.NewReader(data),
+		"bytewise":  iotest.OneByteReader(bytes.NewReader(data)),
+		"eof-early": iotest.DataErrReader(bytes.NewReader(data)),
+	} {
+		got, err := DecodeReader(r, int64(len(data)))
+		if (err != nil) != (wantErr != nil) {
+			t.Fatalf("%s: DecodeReader(%.200q): %v; encoding/json: %v", name, data, err, wantErr)
+		}
+		if err == nil && !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: DecodeReader(%.200q) = %+v; encoding/json: %+v", name, data, got, want)
+		}
+	}
+}
+
+// payloads are inputs that tell decoders apart: JSON's grammar and its
+// limits, encoding/json's decoding of strings, keys, null, duplicates and
+// mismatched types, and the bounds on what a payload keeps.
+func payloads() []string {
+	stop := func(members ...string) string {
+		return `{"hook_event_name":"Stop","session_id":"s1"` + strings.Join(append([]string{""}, members...), ",") + `}`
+	}
+	nested := func(n int) string { return strings.Repeat("[", n) + strings.Repeat("]", n) }
+	tasks := func(n int, task func(i int) string) string {
+		list := make([]string, n)
+		for i := range list {
+			list[i] = task(i)
+		}
+		return `"background_tasks":[` + strings.Join(list, ",") + `]`
+	}
+	withID := func(i int) string { return `{"id":"t` + strings.Repeat("x", i) + `"}` }
+	bare := func(int) string { return `{}` }
+	return []string{
+		// Grammar.
+		stop(),
+		" \t\r\n" + stop() + " \t\r\n",
+		`{ "hook_event_name" : "Stop" , "session_id" : "s1" }`,
+		stop(`"tool_input":{"command":"rm -rf /","nested":[1,-2.5e+3,0,-0,1E9,0.5E-1,true,false,null,{},[],{"a":[{"b":"\"}"}]}]}`),
+		stop(`"tool_response":[[],[[]],{"":{}}]`, `"":1`),
+		stop(`"x":0`, `"x":-0`, `"x":-0.0e0`, `"x":123456789012345678901234567890`, `"x":true`, `"x":false`, `"x":null`),
+		stop(`"x":` + nested(maxDepth-1)),
+		stop(`"x":` + nested(maxDepth)),
+		stop(`"x":{"a":{"b":[{"c":[]}]}}`),
+		stop(`"background_tasks":[{"x":` + nested(maxDepth-3) + `}]`),
+		stop(`"background_tasks":[{"x":` + nested(maxDepth-2) + `}]`),
+		"", " ", "{", "}", "[]", `"x"`, "null", "1", "true", "[" + stop() + "]",
+		`{"hook_event_name":"Stop","session_id":"s1"`,
+		`{"hook_event_name":"Stop","session_id":"s1`,
+		stop() + "x", stop() + "{}", stop() + ",", stop() + "\x00", stop() + " 1", stop() + stop(),
+		"\xef\xbb\xbf" + stop(),
+		`{,}`, `{"a"}`, `{"a":}`, `{"a" 1}`, stop(`"a":1 "b":2`), stop(`"a":1,`), stop(`"a":[1,]`), stop(`"a":[,1]`),
+		stop(`"a":{"b":1,}`), stop(`"a":[}`), stop(`"a":{]`), stop(`"a":{"b"}`), stop(`"a":{1:2}`),
+		stop(`"x":tru`), stop(`"x":nul`), stop(`"x":True`), stop(`"x":nulll`), stop(`"x":fals`), stop(`"cwd":nul`),
+		stop(`"x":01`), stop(`"x":-01`), stop(`"x":-`), stop(`"x":1.`), stop(`"x":.5`), stop(`"x":+1`), stop(`"x":1e`),
+		stop(`"x":1e+`), stop(`"x":0x1`), stop(`"x":--1`), stop(`"x":1.e3`), stop(`"x":NaN`), stop(`"x":-Infinity`),
+		// Strings.
+		stop(`"last_assistant_message":"he said \"hi\" \\ \/ \b\f\n\r\t \u0041\u00e9\ud83d\ude00 é中😀` + "\xff\""),
+		stop(`"cwd":"/a\"b\\c\/d\b\f\n\r\te"`),
+		stop(`"tool_name":"\u00e9\u4E2D\ud83d\ude00\uDBFF\uDFFF\u0000"`),
+		stop(`"tool_name":"a\ud83db"`), stop(`"tool_name":"\ud83d\u0041"`), stop(`"tool_name":"\ude00\ud83d"`),
+		stop(`"tool_name":"\ud83d\ud83d\ude00"`), stop(`"tool_name":"\ud83d"`), stop(`"tool_name":"\ud83d\n"`),
+		stop(`"tool_name":"\ud83d\u12"`), stop(`"tool_name":"\ud83d\uZZZZ"`), stop(`"x":"\ud83d\u0041"`),
+		stop("\"tool_name\":\"a\xffb\xe2\x82\xc0\xaf\xed\xa0\x80\xef\xbf\xbd\x7f\xf4\x90\x80\x80\""),
+		stop("\"tool_name\":\"\xe2\x82\""), stop("\"tool_name\":\"\xf0\x9f\x98\""),
+		stop("\"x\":\"a\x01b\""), stop("\"cwd\":\"a\tb\""), stop(`"x":"\x"`), stop(`"x":"\'"`), stop(`"cwd":"\'"`),
+		stop(`"x":"\u12"`), stop(`"x":"\u12g4"`), stop(`"cwd":"\u12"`), stop(`"x":"\`),
+		// Keys, null and duplicates.
+		stop(`"cwd":null`), stop(`"cwd":"/a","cwd":null`), stop(`"cwd":null,"cwd":"/b"`),
+		stop(`"tool_name":"a","tool_name":"b"`), stop(`"session_id":"s2"`), stop(`"session_id":""`),
+		stop(`"Tool_Name":"x"`), stop(`"TOOL_NAME":"x","tool_name":"y"`), stop(`"tool_name":"y","TOOL_NAME":"x"`),
+		`{"hook_event_name":"Stop","ſession_id":"s1"}`,
+		stop(`"session\u005fid":"s2"`), stop(`"\u0073ession_id":"s3"`), stop("\"session_id\xff\":\"s9\""),
+		stop(`"tool_name ":"x"`), stop(`"tool-name":"x"`), stop(`"toolname":"x"`),
+		`{"session_id":"s1"}`, `{"hook_event_name":"Stop"}`, `{"hook_event_name":"","session_id":"s1"}`, `{}`,
+		`{"hook_event_name":"Stop","session_id":null}`,
+		// Mismatched types.
+		stop(`"cwd":1`), stop(`"cwd":true`), stop(`"cwd":{}`), stop(`"cwd":[]`), stop(`"cwd":"/a","cwd":5`),
+		`{"hook_event_name":"Stop","session_id":1}`,
+		stop(`"background_tasks":{}`), stop(`"background_tasks":"x"`), stop(`"background_tasks":1`), stop(`"background_tasks":true`),
+		stop(`"background_tasks":[1]`), stop(`"background_tasks":["a"]`), stop(`"background_tasks":[{"id":1}]`),
+		stop(`"background_tasks":[[]]`), stop(`"background_tasks":[{"id":{}}]`), stop(`"background_tasks":[{},]`),
+		stop(`"background_tasks":[,]`), stop(`"background_tasks":[{} {}]`),
+		stop(tasks(MaxTasks, bare), `"background_tasks":[`+strings.Repeat(`{},`, MaxTasks)+`{"id":1}]`),
+		// Background tasks.
+		stop(`"background_tasks":[]`),
+		stop(`"background_tasks":[{"id":"a"},{"id":"b","type":"subagent","description":"x"}]`),
+		stop(`"background_tasks":[null,{"id":null},{"ID":"c"},{"id":"d","id":"e"},{"İd":"f"}]`),
+		stop(`"background_tasks":null`), stop(`"BACKGROUND_TASKS":[{"id":"a"}]`), stop(`"bac\u212aground_tasks":[{"id":"k"}]`),
+		stop(`"background_tasks":[{"id":"a"}]`, `"background_tasks":null`),
+		stop(`"background_tasks":[{"id":"a"},{"id":"b"}]`, `"background_tasks":[{}]`),
+		stop(`"background_tasks":[{"id":"a"},{"id":"b"}]`, `"background_tasks":[{}]`, `"background_tasks":[{},{}]`),
+		stop(`"background_tasks":[{"id":"a"},{"id":"b"}]`, `"background_tasks":[]`, `"background_tasks":[{},{}]`),
+		stop(`"background_tasks":[{"id":"a"}]`, `"background_tasks":null`, `"background_tasks":[{}]`),
+		stop(tasks(3*MaxTasks, withID)),
+		stop(tasks(MaxTasks+30, withID), tasks(MaxTasks+10, bare)),
+		stop(tasks(MaxTasks+30, withID), tasks(10, bare), tasks(20, bare)),
+		// Bounds.
+		stop(`"cwd":"/` + strings.Repeat("d", MaxPath-1) + `"`),
+		stop(`"cwd":"/` + strings.Repeat("d", MaxPath) + `"`),
+		stop(`"cwd":"/` + strings.Repeat("d", 5*MaxPath) + `"`),
+		stop(`"cwd":"` + strings.Repeat(`\u00e9`, MaxPath/2) + `"`),
+		stop(`"cwd":"` + strings.Repeat(`\u00e9`, MaxPath/2) + `a"`),
+		stop(`"cwd":"`+strings.Repeat("a", MaxPath)+`é"`, `"inbox":"`+strings.Repeat("a", MaxPath-1)+`é"`),
+		stop(`"tool_name":"`+strings.Repeat("é", 300)+`"`, `"prompt_id":"`+strings.Repeat(`\u00e9`, 300)+`"`,
+			`"error":"`+strings.Repeat("\xff", 300)+`"`, `"reason":"`+strings.Repeat("a", MaxName-1)+`é"`,
+			`"mode":"`+strings.Repeat(`\ud83d\ude00`, maxHeld/4+1)+`"`, `"source":"`+strings.Repeat("a", maxHeld-1)+`😀"`),
+		stop(`"permission_mode":"plan"`), stop(`"permission_mode":"Plan"`), stop(`"permission_mode":"bypassPermissions"`),
+		stop(`"permission_mode":"` + strings.Repeat("x", 5*MaxPath) + `"`), stop(`"permission_mode":"plan\u0000"`),
+		stop(`"`+strings.Repeat("k", 2*maxHeld)+`":"v"`, `"session_id":"s2"`),
+	}
+}
+
+// DecodeReader decodes payloads as encoding/json does, keeping what it would
+// have kept and refusing what it would have refused.
+func TestDecodeAgreesWithEncodingJSON(t *testing.T) {
+	for _, in := range payloads() {
+		agrees(t, []byte(in))
+	}
+}
+
+// Every field Payload declares is decoded under the key its tag names.
+func TestDecodeReadsEveryField(t *testing.T) {
+	fields := []string{`"hook_event_name":"Stop"`, `"session_id":"s1"`}
+	for _, f := range reflect.VisibleFields(reflect.TypeFor[Payload]()) {
+		key := f.Tag.Get("json")
+		switch f.Type.Kind() {
+		case reflect.String:
+			fields = append(fields, `"`+key+`":"`+f.Name+`"`)
+		case reflect.Pointer:
+			fields = append(fields, `"`+key+`":[{"id":"`+f.Name+`"}]`)
+		default:
+			t.Fatalf("field %s of kind %s", f.Name, f.Type.Kind())
+		}
+	}
+	data := []byte("{" + strings.Join(fields, ",") + "}")
+	agrees(t, data)
+	p, _ := Decode(data)
+	if p.Cwd != "Cwd" || p.Inbox != "Inbox" || p.Error != "Error" || (*p.BackgroundTasks)[0].ID != "BackgroundTasks" {
+		t.Errorf("fields not decoded: %+v", p)
+	}
+}
+
+func FuzzDecode(f *testing.F) {
+	for _, in := range payloads() {
+		f.Add([]byte(in))
+	}
+	f.Fuzz(agrees)
+}
+
+// stopPayload is a Stop whose last assistant message and tool response run
+// to about size bytes, with escapes and characters of every width.
+func stopPayload(size int) []byte {
+	chunk := `lorem ipsum \"quoted\" \\ \/ \n\t é中😀 \u00e9\ud83d\ude00 `
+	text := strings.Repeat(chunk, size/2/len(chunk)+1)
+	return []byte(`{"hook_event_name":"Stop","session_id":"s1","prompt_id":"p1","cwd":"/work",` +
+		`"last_assistant_message":"` + text + `",` +
+		`"tool_response":{"stdout":"` + text + `","exit":0,"lines":[{"n":1,"ok":true,"s":null}]},` +
+		`"background_tasks":[{"id":"a7","description":"` + chunk + `"}]}`)
+}
+
+// allocated is how many bytes decoding data allocates.
+func allocated(t *testing.T, data []byte) uint64 {
+	t.Helper()
+	const runs = 3
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	for range runs {
+		if _, err := DecodeReader(bytes.NewReader(data), int64(len(data))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runtime.ReadMemStats(&after)
+	return (after.TotalAlloc - before.TotalAlloc) / runs
+}
+
+// Content is passed over, never held: decoding a Stop whose message and
+// tool response run to megabytes allocates what decoding a small one does,
+// and a field the payload keeps holds only as much as its bound looks at,
+// however long it is.
+func TestDecodeReaderHoldsNoContent(t *testing.T) {
+	small, large := allocated(t, stopPayload(1<<10)), allocated(t, stopPayload(16<<20))
+	if large > 64<<10 || large > small+4<<10 {
+		t.Errorf("a 16 MiB payload allocates %d bytes, a 1 KiB one %d", large, small)
+	}
+	fields := []byte(`{"hook_event_name":"Stop","session_id":"s1","cwd":"/` + strings.Repeat("d", 8<<20) + `",` +
+		`"error":"` + strings.Repeat("é", 4<<20) + `"}`)
+	if long := allocated(t, fields); long > small+16<<10 {
+		t.Errorf("16 MiB of kept fields allocate %d bytes", long)
+	}
+}
+
+// DecodeReader reads at most maxBytes, as contextio.ReadAtMost did: a
+// payload any longer fails, whitespace after its object included, and so
+// does a reader's failure.
+func TestDecodeReaderBoundsItsInput(t *testing.T) {
+	payload := `{"hook_event_name":"Stop","session_id":"s1","last_assistant_message":"` + strings.Repeat("x", 100<<10) + `"}`
+	n := int64(len(payload))
+	for _, c := range []struct {
+		in    string
+		limit int64
+		err   string
+	}{
+		{payload, n, ""},
+		{payload, n + 1, ""},
+		{payload, n - 1, "input exceeds"},
+		{payload + "\n", n, "input exceeds"},
+		{payload, 0, "input exceeds"},
+	} {
+		p, err := DecodeReader(strings.NewReader(c.in), c.limit)
+		if c.err == "" && (err != nil || p.SessionID != "s1") || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+			t.Errorf("%d bytes within %d: %v, want %q", len(c.in), c.limit, err, c.err)
+		}
+	}
+	broken := errors.New("broken pipe")
+	r := io.MultiReader(strings.NewReader(payload[:n/2]), iotest.ErrReader(broken))
+	if _, err := DecodeReader(r, n); !errors.Is(err, broken) {
+		t.Errorf("a failed read: %v", err)
+	}
+}
+
+func BenchmarkDecode(b *testing.B) {
+	for _, c := range []struct {
+		name string
+		data []byte
+	}{
+		{"PreToolUse", []byte(`{"hook_event_name":"PreToolUse","session_id":"0b6f1c9e-2d4b-4c1e-9a52-8e1d3f7a6b20","prompt_id":"p1",` +
+			`"cwd":"/home/u/project","transcript_path":"/home/u/.claude/projects/p/0b6f.jsonl","permission_mode":"default",` +
+			`"tool_name":"Bash","tool_use_id":"toolu_01","tool_input":{"command":"go test ./...","description":"` + strings.Repeat("run the tests ", 64) + `"}}`)},
+		{"Stop-8MiB", stopPayload(8 << 20)},
+	} {
+		b.Run(c.name+"/stream", func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(c.data)))
+			for b.Loop() {
+				if _, err := DecodeReader(bytes.NewReader(c.data), 64<<20); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		// What the hook did before: read the whole payload, then unmarshal it.
+		b.Run(c.name+"/unmarshal", func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(c.data)))
+			for b.Loop() {
+				data, err := contextio.ReadAtMost(bytes.NewReader(c.data), 64<<20)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := unmarshal(data); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }

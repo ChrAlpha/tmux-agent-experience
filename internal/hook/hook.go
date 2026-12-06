@@ -16,7 +16,6 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/answer"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
-	"github.com/ChrAlpha/tmux-agent-experience/internal/contextio"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/lockfile"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/notify"
@@ -34,7 +33,8 @@ const Deadline = 3 * time.Second
 const SlowAfter = 500 * time.Millisecond
 
 // maxPayload bounds how much hook input is read; Stop payloads embed the last
-// assistant message, which is decoded away but must still be consumed.
+// assistant message, which is passed over in a small buffer but must still be
+// read.
 const maxPayload = 64 << 20
 
 // ContactInterval is how often a hook that changes nothing else records its
@@ -161,14 +161,10 @@ func Run(parent context.Context, in Input) error {
 	if !proc.IsKind(in.Agent) {
 		return fmt.Errorf("unknown agent %q", in.Agent)
 	}
-	data, err := contextio.ReadAtMost(in.Payload, maxPayload)
-	if err != nil {
-		return err
-	}
+	p, err := adapter.DecodeReader(in.Payload, maxPayload)
 	if err := ctx.Err(); err != nil {
 		return err // input that outlived the budget changes nothing
 	}
-	p, err := adapter.Decode(data)
 	if err != nil {
 		return err
 	}

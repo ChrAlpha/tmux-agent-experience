@@ -14,10 +14,14 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/contextio"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/fswatch"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/version"
 )
 
+// watchRescan is how often a watch scans the panes, and reads the log
+// whatever the kernel told it; watchPoll how often it reads the log where
+// the kernel tells it no changes.
 const (
 	watchRescan = 2 * time.Second
 	watchPoll   = 200 * time.Millisecond
@@ -202,14 +206,20 @@ func (s *watchStream) run(ctx context.Context, since int64) error {
 			return err
 		}
 	}
-	nextScan := time.Now().Add(watchRescan)
-	tick := time.NewTicker(watchPoll)
-	defer tick.Stop()
+	// The log's current file, which the watch follows whatever rotation does
+	// to it. Its directory exists by now: the first look made it.
+	changes := fswatch.Watch(watchPoll, s.log.CurrentPath())
+	defer changes.Close()
+	scan := time.NewTimer(watchRescan)
+	defer scan.Stop()
 	for {
+		rescan := false
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-tick.C:
+		case <-changes.C:
+		case <-scan.C:
+			rescan = true
 		}
 		events, complete, err := tail.Next(ctx)
 		if err != nil {
@@ -220,14 +230,14 @@ func (s *watchStream) run(ctx context.Context, since int64) error {
 			if tail, err = s.snapshot(ctx); err != nil {
 				return err
 			}
-			nextScan = time.Now().Add(watchRescan)
+			scan.Reset(watchRescan)
 			continue
 		}
 		if err := s.events(ctx, events); err != nil {
 			return err
 		}
-		if now := time.Now(); !now.Before(nextScan) {
-			nextScan = now.Add(watchRescan)
+		if rescan {
+			scan.Reset(watchRescan)
 			list, err := s.rescan(ctx)
 			if err == nil {
 				if err := s.panes(ctx, list); err != nil {

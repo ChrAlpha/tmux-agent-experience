@@ -246,7 +246,7 @@ func age(t *time.Time) string {
 }
 
 func (a *app) resolve(ctx context.Context, target string) (query.Target, error) {
-	v, _, err := query.Load(ctx, a.store())
+	v, err := query.LoadTarget(ctx, a.store(), target)
 	if err != nil {
 		return query.Target{}, err
 	}
@@ -268,7 +268,7 @@ func (a *app) cmdInspect(args []string) int {
 	}
 	ctx, cancel := a.signalContext()
 	defer cancel()
-	loaded, _, err := query.Load(ctx, a.store())
+	loaded, err := query.LoadTarget(ctx, a.store(), pos[0])
 	if err != nil {
 		return a.failOn("inspect", pos[0], err)
 	}
@@ -699,7 +699,7 @@ func (a *app) cmdChanges(args []string) int {
 	diff := func() (string, string, error) { return query.DiffIn(ctx, *dir, *file, since) }
 	if !flagSet(fs, "dir") {
 		target = pos[0]
-		v, _, err := query.Load(ctx, a.store())
+		v, err := query.LoadDir(ctx, a.store(), target)
 		if err != nil {
 			return a.failOn("changes", target, err)
 		}

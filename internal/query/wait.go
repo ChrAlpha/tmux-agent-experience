@@ -9,6 +9,7 @@ import (
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/fswatch"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 )
@@ -17,8 +18,10 @@ import (
 // period, e.g. because it was a slash command.
 var ErrNoTurn = errors.New("no turn started")
 
-// waitPoll is how often Wait reads the session's record, and livenessInterval
-// how often it checks that the session's process still runs.
+// waitPoll is how often a wait reads the records it waits on where the
+// kernel tells it no changes, and livenessInterval how often it checks that
+// a session's process still runs, which it also does when the kernel tells
+// it the process exited.
 const (
 	waitPoll         = 200 * time.Millisecond
 	livenessInterval = 2 * time.Second
@@ -53,14 +56,16 @@ type WaitOptions struct {
 // started shows there once its hooks report it: they clear the prompt's
 // Sent mark, or report another turn.
 func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (session.Record, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	w := watchRecords(store, []Session{s})
+	defer w.close()
 	started := o.Prompted == nil && !o.Turned
 	if o.Grace == 0 {
 		o.Grace = PendingWindow
 	}
 	grace := time.Now().Add(o.Grace)
 	nextLive := time.Now().Add(livenessInterval)
-	tick := time.NewTicker(waitPoll)
-	defer tick.Stop()
 	for {
 		rec, ok, err := store.Get(ctx, s.Agent, s.ID)
 		if err != nil && ctx.Err() != nil {
@@ -69,6 +74,8 @@ func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (s
 		if err == nil && !ok {
 			return session.Record{}, fmt.Errorf("%w: %s", ErrEnded, s.ID)
 		}
+		// A record that cannot be read is read again once it changes.
+		until := time.Now().Add(livenessInterval)
 		if err == nil {
 			switch {
 			case started:
@@ -85,20 +92,78 @@ func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (s
 			if !started && !time.Now().Before(grace) {
 				return rec, ErrNoTurn
 			}
+			if w.host(ctx, rec.Host.PID) {
+				nextLive = time.Now()
+			}
 			if now := time.Now(); !now.Before(nextLive) {
 				nextLive = now.Add(livenessInterval)
 				if rec.Host.PID > 0 && !proc.Running(ctx, rec.Host.PID, rec.Host.Start) {
 					return session.Record{}, fmt.Errorf("%w: the process of %s exited", ErrEnded, s.ID)
 				}
 			}
+			until = nextLive
+			if !started && grace.Before(until) {
+				until = grace
+			}
 		}
-		select {
-		case <-ctx.Done():
-			return session.Record{}, ctx.Err()
-		case <-tick.C:
+		exited, err := w.wait(ctx, until)
+		if err != nil {
+			return session.Record{}, err
+		}
+		if exited {
+			nextLive = time.Now()
 		}
 	}
 }
+
+// recordWatch wakes a wait on session records: when one of them changes,
+// when a process it watches exits, and at the time the wait names.
+type recordWatch struct {
+	records *fswatch.Watcher
+	exited  chan struct{}
+	hosts   map[int]bool
+}
+
+func watchRecords(store session.Store, sessions []Session) *recordWatch {
+	var paths []string
+	for _, s := range sessions {
+		if path, err := store.Path(s.Agent, s.ID); err == nil { // a session the store cannot name has no record
+			paths = append(paths, path)
+		}
+	}
+	return &recordWatch{records: fswatch.Watch(waitPoll, paths...), exited: make(chan struct{}, 1), hosts: map[int]bool{}}
+}
+
+// host watches for the exit of process pid, within ctx, and reports whether
+// it was not watched yet: its session's wait then checks at once that it
+// runs, so that the process watched is the one the record names, not one
+// that took its pid since.
+func (w *recordWatch) host(ctx context.Context, pid int) bool {
+	if pid <= 0 || w.hosts[pid] {
+		return false
+	}
+	w.hosts[pid] = true
+	fswatch.Exit(ctx, pid, w.exited)
+	return true
+}
+
+// wait returns when a record may have changed, when a watched process
+// exited, which it reports, or at until.
+func (w *recordWatch) wait(ctx context.Context, until time.Time) (exited bool, err error) {
+	t := time.NewTimer(time.Until(until))
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false, ctx.Err()
+	case <-w.exited:
+		return true, nil
+	case <-w.records.C:
+	case <-t.C:
+	}
+	return false, nil
+}
+
+func (w *recordWatch) close() { w.records.Close() }
 
 // shownPoll is how often WaitShown looks at the pane: it reads the world,
 // which costs more than a record.
@@ -196,8 +261,14 @@ func Owing(v View, c Caller) ([]Awaited, error) {
 // what each waits for, and returns where each one that did stands. An ended
 // session counts as reached. It reads records, as Wait does.
 func WaitMany(ctx context.Context, store session.Store, awaited []Awaited, all bool) ([]Reached, error) {
-	tick := time.NewTicker(waitPoll)
-	defer tick.Stop()
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sessions := make([]Session, len(awaited))
+	for i, a := range awaited {
+		sessions[i] = a.Session
+	}
+	w := watchRecords(store, sessions)
+	defer w.close()
 	nextLive := time.Now()
 	for {
 		live := !time.Now().Before(nextLive)
@@ -206,7 +277,7 @@ func WaitMany(ctx context.Context, store session.Store, awaited []Awaited, all b
 		}
 		var reached []Reached
 		for _, a := range awaited {
-			if r, ok := standing(ctx, store, a, live); ok {
+			if r, ok := standing(ctx, store, a, live, w); ok {
 				reached = append(reached, r)
 			}
 		}
@@ -216,23 +287,29 @@ func WaitMany(ctx context.Context, store session.Store, awaited []Awaited, all b
 		if len(reached) > 0 && (!all || len(reached) == len(awaited)) {
 			return reached, nil
 		}
-		select {
-		case <-ctx.Done():
-			return reached, ctx.Err()
-		case <-tick.C:
+		exited, err := w.wait(ctx, nextLive)
+		if err != nil {
+			return reached, err
+		}
+		if exited {
+			nextLive = time.Now()
 		}
 	}
 }
 
 // standing reads where one awaited session stands, and whether that is what it
-// is waited for. live checks that its process still runs.
-func standing(ctx context.Context, store session.Store, a Awaited, live bool) (Reached, bool) {
+// is waited for. live checks that its process still runs, as does a process
+// w starts to watch.
+func standing(ctx context.Context, store session.Store, a Awaited, live bool, w *recordWatch) (Reached, bool) {
 	s := a.Session
 	rec, ok, err := store.Get(ctx, s.Agent, s.ID)
-	switch {
-	case err != nil:
+	if err != nil {
 		return Reached{}, false
-	case !ok, live && rec.Host.PID > 0 && !proc.Running(ctx, rec.Host.PID, rec.Host.Start):
+	}
+	if ok && w.host(ctx, rec.Host.PID) {
+		live = true
+	}
+	if !ok || live && rec.Host.PID > 0 && !proc.Running(ctx, rec.Host.PID, rec.Host.Start) {
 		return Reached{Session: s, Ended: true}, true
 	}
 	r := Reached{Session: s, State: rec.State(), Kind: rec.Kind()}

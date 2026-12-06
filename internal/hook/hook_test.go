@@ -1,10 +1,20 @@
 package hook
 
 import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/notify"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
@@ -56,4 +66,114 @@ func TestReconciles(t *testing.T) {
 			t.Errorf("%s: reconciles = %v", c.name, got)
 		}
 	}
+}
+
+// filler reads n bytes of x, without holding them.
+type filler struct{ n int }
+
+var xs = bytes.Repeat([]byte{'x'}, 32<<10)
+
+func (f *filler) Read(p []byte) (int, error) {
+	if f.n == 0 {
+		return 0, io.EOF
+	}
+	n := copy(p[:min(len(p), f.n)], xs)
+	f.n -= n
+	return n, nil
+}
+
+// stop is a Stop whose last assistant message is size bytes long.
+func stop(session string, size int) io.Reader {
+	return io.MultiReader(
+		strings.NewReader(`{"session_id":"`+session+`","hook_event_name":"Stop","prompt_id":"turn","last_assistant_message":"`),
+		&filler{n: size},
+		strings.NewReader(`"}`))
+}
+
+// stopHook runs a Stop hook outside any agent's process tree and tmux server.
+func stopHook(t *testing.T, ctx context.Context, payload io.Reader) (string, error) {
+	t.Helper()
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_PANE", "")
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	root := t.TempDir()
+	none := Sources{Lineage: func(context.Context, int) (*proc.Table, error) { return proc.NewTable(nil), nil }}
+	return root, Run(ctx, Input{Agent: proc.Claude, Payload: payload, Log: eventlog.Open(root), Sources: none})
+}
+
+// unchanged fails the test if a hook left a session or an event in root.
+func unchanged(t *testing.T, root string) {
+	t.Helper()
+	for _, name := range []string{"sessions", "events.jsonl"} {
+		if _, err := os.Stat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("the hook wrote %s: %v", name, err)
+		}
+	}
+}
+
+// A Stop whose last message runs to megabytes is recorded without the hook
+// holding the message: it allocates a small part of what it reads.
+func TestHookPassesOverALargeStop(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	const size = 16 << 20
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	root, err := stopHook(t, ctx, stop("large", size))
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if grew := after.TotalAlloc - before.TotalAlloc; grew > size/16 {
+		t.Errorf("a hook allocated %d bytes for a %d-byte payload", grew, size)
+	}
+	rec, ok, err := (session.Store{Dir: root}).Get(ctx, proc.Claude, "large")
+	if err != nil || !ok || rec.State() != adapter.Idle || rec.Turn != "turn" {
+		t.Fatalf("record %+v, found %v: %v", rec, ok, err)
+	}
+}
+
+// A payload longer than maxPayload changes nothing.
+func TestHookRefusesAnOversizedPayload(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	root, err := stopHook(t, ctx, stop("oversized", maxPayload))
+	if err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("an oversized payload: %v", err)
+	}
+	unchanged(t, root)
+}
+
+// cancelling reads r as a stream the CLI owns does (contextio.Own), and
+// cancels ctx once n bytes are read: from then on it reads only ctx's error.
+type cancelling struct {
+	r      io.Reader
+	n      int
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (c *cancelling) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := c.r.Read(p)
+	if c.n -= n; c.n <= 0 {
+		c.cancel()
+	}
+	return n, err
+}
+
+// A hook whose budget ends while it reads a large payload changes nothing,
+// however much of it was read.
+func TestHookCanceledWithinAPayloadChangesNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	payload := &cancelling{r: stop("canceled", 8<<20), n: 4 << 20, ctx: ctx, cancel: cancel}
+	root, err := stopHook(t, ctx, payload)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("a payload read past the budget: %v", err)
+	}
+	unchanged(t, root)
 }

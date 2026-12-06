@@ -3,6 +3,9 @@ package query
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"runtime"
 	"testing"
 	"time"
 
@@ -223,5 +226,203 @@ func TestWaitForTheNamedTurn(t *testing.T) {
 	put(t, store, session.Record{Main: "idle", Turn: "t2"})
 	if rec := <-got; rec.State() != "idle" || rec.Turn != "t2" {
 		t.Fatalf("Wait = %+v", rec)
+	}
+}
+
+// soon is how soon a wait wakes for a record the kernel tells it changed:
+// well within the polls it replaces.
+const soon = 100 * time.Millisecond
+
+// exitSoon is how soon a wait ends with its session's process, the kernel
+// telling it: the wake, then a look that the process runs no more, which
+// reads one process on Linux and the whole table through ps elsewhere.
+func exitSoon() time.Duration {
+	if runtime.GOOS == "linux" {
+		return soon
+	}
+	return livenessInterval / 4
+}
+
+// sleeper starts a process that runs until the test ends or kills it.
+func sleeper(t *testing.T) *exec.Cmd {
+	t.Helper()
+	child := exec.Command("sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+	return child
+}
+
+// waiting runs wait, gives it time to look once, and returns what it
+// returns, and how long after change it did.
+func waiting[T any](t *testing.T, wait func() T, change func()) (T, time.Duration) {
+	t.Helper()
+	got := make(chan T, 1)
+	go func() { got <- wait() }()
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case v := <-got:
+		t.Fatalf("the wait returned before the change: %+v", v)
+	default:
+	}
+	start := time.Now()
+	change()
+	select {
+	case v := <-got:
+		return v, time.Since(start)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the wait did not return")
+		var none T
+		return none, 0
+	}
+}
+
+type waited struct {
+	rec     session.Record
+	reached []Reached
+	err     error
+}
+
+// A wait returns as soon as the record it waits on reaches the state, alone
+// or among others.
+func TestWaitReturnsAtOnceWhenTheRecordChanges(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	store := session.Store{Dir: t.TempDir()}
+	s2 := Session{ID: "s2", Agent: "claude"}
+	if err := store.Put(ctx, session.Record{Agent: "claude", ID: "s2", Main: "working", Turn: "t1"}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, store, session.Record{Main: "working", Turn: "t1"})
+	got, d := waiting(t, func() waited {
+		rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle"}})
+		return waited{rec: rec, err: err}
+	}, func() { put(t, store, session.Record{Main: "idle", Turn: "t1"}) })
+	t.Logf("Wait: returned %s after the record changed", d)
+	if got.err != nil || got.rec.State() != "idle" || d > soon {
+		t.Fatalf("Wait = %+v, %v, after %s", got.rec, got.err, d)
+	}
+
+	put(t, store, session.Record{Main: "working", Turn: "t2"})
+	awaited := []Awaited{{Session: s1, States: []string{"idle"}}, {Session: s2, States: []string{"idle"}}}
+	got, d = waiting(t, func() waited {
+		reached, err := WaitMany(ctx, store, awaited, false)
+		return waited{reached: reached, err: err}
+	}, func() { put(t, store, session.Record{Main: "idle", Turn: "t2"}) })
+	t.Logf("WaitMany: returned %s after a record changed", d)
+	if got.err != nil || len(got.reached) != 1 || got.reached[0].Session.ID != s1.ID || d > soon {
+		t.Fatalf("WaitMany = %+v, %v, after %s", got.reached, got.err, d)
+	}
+}
+
+// A wait ends as soon as its session's process exits, though its record
+// stays: alone or among others.
+func TestWaitEndsAtOnceWithTheProcess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	store := session.Store{Dir: t.TempDir()}
+	alone := sleeper(t)
+	put(t, store, session.Record{Main: "working", Turn: "t1", Host: session.Host{PID: alone.Process.Pid}})
+	got, d := waiting(t, func() waited {
+		rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle"}})
+		return waited{rec: rec, err: err}
+	}, func() { _ = alone.Process.Kill() })
+	t.Logf("Wait: ended %s after the process exited", d)
+	if !errors.Is(got.err, ErrEnded) || d > exitSoon() {
+		t.Fatalf("Wait = %v, after %s; want ErrEnded within %s", got.err, d, exitSoon())
+	}
+
+	among := sleeper(t)
+	put(t, store, session.Record{Main: "working", Turn: "t1", Host: session.Host{PID: among.Process.Pid}})
+	if err := store.Put(ctx, session.Record{Agent: "claude", ID: "s2", Main: "working", Turn: "t1"}); err != nil {
+		t.Fatal(err)
+	}
+	awaited := []Awaited{{Session: s1, States: []string{"idle"}}, {Session: Session{ID: "s2", Agent: "claude"}, States: []string{"idle"}}}
+	got, d = waiting(t, func() waited {
+		reached, err := WaitMany(ctx, store, awaited, false)
+		return waited{reached: reached, err: err}
+	}, func() { _ = among.Process.Kill() })
+	t.Logf("WaitMany: ended %s after a process exited", d)
+	if got.err != nil || len(got.reached) != 1 || !got.reached[0].Ended || d > exitSoon() {
+		t.Fatalf("WaitMany = %+v, %v, after %s; want s1 ended within %s", got.reached, got.err, d, exitSoon())
+	}
+}
+
+// No turn is reported at the grace's end, not at the next look after it.
+func TestWaitReportsNoTurnAtTheGrace(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	store := session.Store{Dir: t.TempDir()}
+	put(t, store, session.Record{Main: "idle", Turn: "t0", Sent: time.Now()})
+	turn, grace := "t0", 50*time.Millisecond
+	start := time.Now()
+	_, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle"}, Prompted: &turn, Grace: grace})
+	d := time.Since(start)
+	t.Logf("no turn reported %s after the wait began, of a %s grace", d, grace)
+	if !errors.Is(err, ErrNoTurn) || d < grace || d > grace+soon {
+		t.Fatalf("Wait = %v after %s; want ErrNoTurn at %s", err, d, grace)
+	}
+}
+
+func openFiles(t *testing.T) int {
+	t.Helper()
+	entries, err := os.ReadDir("/dev/fd")
+	if err != nil {
+		t.Skipf("no /dev/fd to count descriptors: %v", err)
+	}
+	return len(entries)
+}
+
+// baseline counts the goroutines and descriptors there are, once the
+// runtime's poller, which stays, has started.
+func baseline(t *testing.T) (goroutines, files int) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	w.Close()
+	return runtime.NumGoroutine(), openFiles(t)
+}
+
+// A wait that returned leaves no goroutine or descriptor behind, though
+// the context it was given goes on, and the process it watched runs.
+func TestWaitLeavesNothingBehind(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	store := session.Store{Dir: t.TempDir()}
+	host := sleeper(t)
+	put(t, store, session.Record{Main: "idle", Turn: "t1", Host: session.Host{PID: host.Process.Pid}})
+	goroutines, files := baseline(t)
+	for range 5 {
+		put(t, store, session.Record{Main: "working", Turn: "t1", Host: session.Host{PID: host.Process.Pid}})
+		got, _ := waiting(t, func() error {
+			_, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle"}})
+			return err
+		}, func() {
+			put(t, store, session.Record{Main: "idle", Turn: "t1", Host: session.Host{PID: host.Process.Pid}})
+		})
+		if got != nil {
+			t.Fatal(got)
+		}
+		if _, err := WaitMany(ctx, store, []Awaited{{Session: s1, States: []string{"idle"}}}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		g, f := runtime.NumGoroutine(), openFiles(t)
+		if g <= goroutines && f <= files {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("left %d goroutines and %d descriptors behind", g-goroutines, f-files)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
