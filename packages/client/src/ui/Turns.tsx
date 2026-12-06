@@ -13,7 +13,7 @@ import { cls } from './kit/cls'
 import type { Say } from './kit/Snackbar'
 import { Dots, State } from './kit/State'
 import { Markdown } from './Markdown'
-import { useFollow } from './Scroller'
+import { useFollow, useHold } from './Scroller'
 import { Glance } from './Terminal'
 
 // Turns are a session's last turns, which say so at their top where there
@@ -179,24 +179,55 @@ function Running({ c, id, s, watch }: { c: Computer; id: string; s: S; watch: ()
   )
 }
 
+// whole reads the reply of a turn whole, which a read of the turns cut at
+// 16 KiB: as tmag reads the turn whole, or, from a tmag that reads none
+// whole, as it reads the last reply, while that is this turn's: undefined
+// where it reads neither.
+async function whole(c: Computer, id: string, turn: Turn, last: boolean): Promise<string | undefined> {
+  if (!turn.id) return undefined
+  const read = await c.wholeTurn(id, turn.id)
+  if (read) return read.reply
+  return last ? c.reply(id, turn.id) : undefined
+}
+
 // Reply is what an agent answered, as Markdown, with a way to copy it as it
-// wrote it, where the browser lets the page write to the clipboard: whole,
-// though a read of the turns cut it at 16 KiB, while it is the reply of the
-// last turn the session ended; else what shows, which says it is cut.
+// wrote it, where the browser lets the page write to the clipboard. A reply
+// tmag cut at 16 KiB shows all of it once the person asks, where tmag reads
+// it whole, and is copied whole there; else what shows is copied, which
+// says it is cut.
 function Reply({ c, id, turn, last, say }: { c: Computer; id: string; turn: Turn; last: boolean; say: Say }) {
-  const text = turn.reply
+  // The reply as read whole once the person asked to see all of it.
+  const [all, setAll] = useState<string>()
+  const [reading, setReading] = useState(false)
+  const hold = useHold()
+  const text = all ?? turn.reply
   const copies = typeof navigator.clipboard?.writeText === 'function'
-  const whole = !cut(turn)
-  // A cut reply is read whole where it can be, the last turn's, while the
-  // last the session ended is still that turn; the clipboard is written
+  const short = all === undefined && cut(turn)
+  // Where tmag refused to read a turn whole, only the last turn's reply is.
+  const more = short && !!turn.id && (last || c.wholes.value)
+  const show = () => {
+    if (reading) return
+    setReading(true)
+    whole(c, id, turn, last)
+      .then(
+        (t) => {
+          if (t === undefined) return say('tmag on this computer reads only its first 16 KiB.', true)
+          // What shows grows under where the person reads it.
+          hold()
+          setAll(t)
+        },
+        (e) => say(explain(e), true),
+      )
+      .finally(() => setReading(false))
+  }
+  // A cut reply is read whole where it can be; the clipboard is written
   // within the press, as Safari requires, with what the read gives once it
   // does.
   const copy = () => {
-    const read =
-      !whole && last ? c.reply(id, turn.id).catch(() => undefined) : Promise.resolve(whole ? text : undefined)
+    const read = short ? whole(c, id, turn, last).catch(() => undefined) : Promise.resolve(text)
     const copied = read.then((t) => t ?? text)
     const written =
-      !whole && last && typeof ClipboardItem === 'function' && typeof navigator.clipboard.write === 'function'
+      short && typeof ClipboardItem === 'function' && typeof navigator.clipboard.write === 'function'
         ? navigator.clipboard.write([
             new ClipboardItem({ 'text/plain': copied.then((t) => new Blob([t], { type: 'text/plain' })) }),
           ])
@@ -208,17 +239,32 @@ function Reply({ c, id, turn, last, say }: { c: Computer; id: string; turn: Turn
   }
   // Copy follows the last reply, and a long one, where it is worth a line.
   const long = text.length > 280 || text.split('\n').length > 3
+  const copied = copies && (last || long)
   return (
     <>
       <div class="reply">
         <Markdown src={text} say={say} />
       </div>
-      {copies && (last || long) && (
+      {(more || copied) && (
         <div class="reply-foot">
-          <button class="btn compact neutral copy" type="button" aria-label="Copy the reply" onClick={copy}>
-            <Copy />
-            Copy
-          </button>
+          {more && (
+            <button
+              class="btn compact neutral all"
+              type="button"
+              aria-label="Show all of the reply"
+              aria-busy={reading}
+              onClick={show}
+            >
+              <Down />
+              {reading ? 'Reading…' : 'Show all'}
+            </button>
+          )}
+          {copied && (
+            <button class="btn compact neutral copy" type="button" aria-label="Copy the reply" onClick={copy}>
+              <Copy />
+              Copy
+            </button>
+          )}
         </div>
       )}
     </>

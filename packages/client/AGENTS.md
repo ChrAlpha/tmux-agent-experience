@@ -35,20 +35,22 @@ and how to set it up.
   run and say they work on, with when tmag last heard from them, in one list
   every fifteen seconds while the page shows and one of them works, kept
   apart from what the watch rebuilds; while it shows, a screen, with its
-  agent's title, every two seconds, as it shows and under a turn that runs,
-  and turns, or a list's last turn, every second, three times, while they
-  lag what tmag reported. Every request but the watch has a
-  deadline, a little over the time tmag serve takes at most to answer it
-  (`src/api.ts`): a read past it failed, and a control action whose answer
-  is lost, or does not come by then, is an unknown outcome: the page says
-  so and never tries again by itself.
+  agent's title, as it shows and under a turn that runs, every two seconds
+  while the page's window has the focus, every six while it shows without
+  it, and at once as it gets the focus back or shows again; and turns, or
+  a list's last turn, every second, three times, while they lag what tmag
+  reported. Every request but the watch has a deadline, a little over the
+  time tmag serve takes at most to answer it (`src/api.ts`): a read past it
+  failed, and a control action whose answer is lost, or does not come by
+  then, is an unknown outcome: the page says so and never tries again by
+  itself.
 - **It counts only what tmag proves waits on the person.** The title, the
-  badges, the heads-up and the way on to the next session count a session
-  that asks something, and one that ended a turn the person has not seen,
-  unless tmag says that turn answered an agent's ask and it did not fail
-  (`src/attention.ts`). Its one guess, that a working session tmag has heard
-  nothing from may wait on something tmag cannot see, shows as a muted word
-  that says it is a guess, and is never counted or told.
+  icon, the badges, the heads-up and the way on to the next session count a
+  session that asks something, and one that ended a turn the person has not
+  seen, unless tmag says that turn answered an agent's ask and it did not
+  fail (`src/attention.ts`). Its one guess, that a working session tmag has
+  heard nothing from may wait on something tmag cannot see, shows as a
+  muted word that says it is a guess, and is never counted or told.
 - **What an agent wrote stays text.** Components render strings as text,
   a screen's in the colours its SGR escapes name and no other escape.
   Only `src/ui/Markdown.tsx` sets HTML, from `src/markdown.ts`: markdown-it
@@ -71,12 +73,12 @@ and how to set it up.
 | Path | Role |
 | --- | --- |
 | `index.html`, `src/main.tsx` | The document, and the page fitted to the visual viewport |
-| `public/` | tmag's icon, as the landing page (`site/`) has it, and the PNG iOS needs of it |
+| `public/` | tmag's icon, as the landing page (`site/`) has it, with a mark for what asks and one for what only ended, and the PNG iOS needs of it |
 | `vite.config.ts` | The build, its Content-Security-Policy, the `/v2/` proxy of `dev` and `preview`, and Vitest |
 | `src/contract.ts` | The documents the page reads and writes |
 | `src/api.ts` | Requests with their deadlines, pairing, and the event stream, at a computer's path |
 | `src/view.ts` | The view rebuilt from watch documents, how a session reads, what the person saw, how sessions tie, the names their windows were given, and the step a working one is at |
-| `src/attention.ts` | What waits on the person and in what order, how a project's sessions follow those that started them, and the places agents left |
+| `src/attention.ts` | What waits on the person and in what order, the icon that says so, how a project's sessions follow those that started them, and the places agents left |
 | `src/computer.ts` | A computer: its credential, its watch's lifecycle, what its sessions run while one works, what a session of it shows and the base its changes are compared with, what a place agents left holds, the devices it admits, what the person saw of it |
 | `src/route.ts` | The routes the address's hash names |
 | `src/store.ts` | Signals the screens read across computers: the computers, pairing, the route and the way back, and the inbox: what waits on the person, each project's sessions, and the places agents left |
@@ -91,9 +93,9 @@ and how to set it up.
 | `src/ansi.ts` | A terminal's SGR escapes read into runs of styled text |
 | `src/patch.ts` | A file's patch read into numbered lines, and comments on them written as a prompt |
 | `src/styles/` | The design's tokens (colours, type, space, sizes, motion) light and dark, the CSS layers, and what every element starts from |
-| `src/ui/kit/` | What every screen is drawn with: the frame, its bar and dock, buttons, fields, choices, notices, the snackbar, paper, menus, blocks of code, confirmations and the rows of places, and their hooks |
-| `src/ui/` | Screens, each with its styles beside it: pairing, the inbox, a session with its turns, screen and keys, requests, changes and composer, a pane, the start sheet with its directories, the computers with their devices and alerts; and the way from a menu to the session in tmux |
-| `src/*.test.ts`, `src/test-setup.ts` | Vitest tests of the modules that need no browser, each with a tab's storage of its own |
+| `src/ui/kit/` | What every screen is drawn with: the frame, its bar and dock, buttons, fields, choices, notices, the snackbar, paper, menus, blocks of code, confirmations and the rows of places, and their hooks, how often a screen is read again among them |
+| `src/ui/` | Screens, each with its styles beside it: pairing, the inbox, a session with its turns, screen and keys, requests, changes and composer, a pane, the start sheet with its directories, the computers with their devices and alerts; the way from a bar to the session in tmux, and the keys a keyboard gives the page |
+| `src/**/*.test.ts`, `src/test-setup.ts` | Vitest tests of the modules that need no browser, each beside its module, with a tab's storage of its own |
 | `e2e/` | Playwright tests against two computers' tmag and fake agents in a private tmux server |
 | `../../.github/workflows/` | `ci.yml`'s client jobs, the checks and end-to-end tests; `client-release.yml`, releases from `client/v*` tags |
 

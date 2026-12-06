@@ -7,7 +7,7 @@
 
 import { batch, computed, effect, signal } from '@preact/signals'
 import * as api from './api'
-import { type Followed, follow, left, type Need, needs, onward, treeOf, triage } from './attention'
+import { type Followed, follow, iconOf, left, type Need, needs, onward, treeOf, triage } from './attention'
 import { Computer, type Hooks, type Saved } from './computer'
 import type { InfoDoc, Pane, Place, Session } from './contract'
 import { type Where, where } from './places'
@@ -459,8 +459,13 @@ export function start() {
   setInterval(() => {
     if (!document.hidden) now.value = Date.now()
   }, 15_000)
+  // The window's title counts what waits on the person, and its icon says
+  // whether something asks, as a tab or a window beside others shows them.
+  const icon = document.querySelector<HTMLLinkElement>('link[rel=icon]')
   effect(() => {
     document.title = `${waiting.value ? `(${waiting.value}) ` : ''}tmag`
+    const href = iconOf(waits.value)
+    if (icon && icon.getAttribute('href') !== href) icon.setAttribute('href', href)
   })
   for (const c of computers.value) void c.connect()
 }

@@ -158,6 +158,8 @@ export class Computer {
   readonly devices = signal<Read<Device[]>>({})
   /** What its sessions run, by the last read of them (pulse). */
   readonly pulse = signal<Read<Pulse>>({})
+  /** Whether it may read a turn whole: until it refuses to as asked wrongly, as a tmag of 0.8.0 or before does. */
+  readonly wholes = signal(true)
 
   /** Its version, when it is older than the page needs. */
   readonly outdated = computed(() => {
@@ -379,8 +381,9 @@ export class Computer {
     if (this.#gone) return
     this.info.value = info
     // It may have updated tmag: what its sessions run is asked again, now
-    // if one works.
+    // if one works, and a turn whole when the person asks for one.
     this.#pulseless = false
+    this.wholes.value = true
     this.#pulseSoon()
     // A computer is the instance its info names: one that names none is no
     // computer the page works with, and shows nothing until it names one.
@@ -745,6 +748,21 @@ export class Computer {
   async reply(id: string, turn: string): Promise<string | undefined> {
     const last = await this.#authorized((t) => api.get<ReplyDoc>(this.base, t, 'read', { target: id, last: 1 }))
     return turn && last.turn === turn ? last.text : undefined
+  }
+
+  // wholeTurn reads one of a session's last turns whole, nothing of it cut,
+  // which a read of its turns cuts at 16 KiB: undefined from a tmag that
+  // reads no turn whole, as one of 0.8.0 or before refuses to as asked
+  // wrongly, which is then asked no more until it says what it is again.
+  async wholeTurn(id: string, turn: string): Promise<Turn | undefined> {
+    if (!this.wholes.value) return undefined
+    try {
+      return (await this.#authorized((t) => api.get<TurnsDoc>(this.base, t, 'read', { target: id, turn }))).turns[0]
+    } catch (e) {
+      if (!(e instanceof api.Failure && e.status === 400 && e.code === 'usage')) throw e
+      this.wholes.value = false
+      return undefined
+    }
   }
 
   // stopped says whether the person stopped the turn of a session from this

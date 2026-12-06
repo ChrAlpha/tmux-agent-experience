@@ -937,6 +937,38 @@ test('allows a permission, and the title counts what waits', async ({ page }) =>
   await expect(page).toHaveTitle('tmag')
 })
 
+test('marks its icon while something asks, and while a turn ended unseen, as the title counts them', async ({
+  page,
+}) => {
+  await paired(page)
+  await page.goto('/')
+  const icon = page.locator('link[rel=icon]')
+  await expect(page.getByText('Nothing waits on you.')).toBeVisible()
+  await expect(icon).toHaveAttribute('href', '/favicon.svg')
+  person(`tmag send ${web.session} 'ended unseen'`)
+  await expect(row(page, web)).toHaveClass(/done/, { timeout: 15_000 })
+  await expect(icon).toHaveAttribute('href', '/favicon-waiting.svg')
+  person(`tmag send ${api.session} block`)
+  await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
+  await expect(icon).toHaveAttribute('href', '/favicon-blocked.svg')
+  await expect(page).toHaveTitle('(2) tmag')
+  await row(page, api).getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  await idle(api)
+  await expect(icon).toHaveAttribute('href', '/favicon-waiting.svg')
+  for (const a of [web, api]) {
+    await open(page, a)
+    await expect(page.locator('.timeline')).toBeVisible()
+  }
+  await expect(icon).toHaveAttribute('href', '/favicon.svg')
+  await expect(page).toHaveTitle('tmag')
+  for (const href of ['/favicon-blocked.svg', '/favicon-waiting.svg']) {
+    const res = await page.request.get(href)
+    expect(res.ok()).toBe(true)
+    expect(res.headers()['content-type']).toContain('image/svg+xml')
+  }
+})
+
 test('keeps what is typed in a card while the watch reports other sessions, and denies with it', async ({ page }) => {
   const [c] = await paired(page)
   await open(page, api)
@@ -1110,6 +1142,44 @@ test('keeps the screen current while it shows', async ({ page }, info) => {
   const tty = tmux('display-message', '-p', '-t', `main:${docs.name}`, '#{pane_tty}').trim()
   appendFileSync(tty, `\r\nstill thinking on ${info.project.name}\r\n`)
   await expect(page.locator('pre.terminal')).toContainText(`still thinking on ${info.project.name}`)
+})
+
+test('reads a screen every two seconds while its window has the focus, every six without it, and at once as it gets it back', async ({
+  page,
+}) => {
+  // Whether the window has the focus, as the test says: a browser under test
+  // keeps it on its page.
+  await page.addInitScript(() => {
+    let focused = true
+    Object.defineProperty(document, 'hasFocus', { value: () => focused })
+    addEventListener('test-focus', (e) => {
+      focused = (e as CustomEvent<boolean>).detail
+      dispatchEvent(new Event(focused ? 'focus' : 'blur'))
+    })
+  })
+  const focus = (on: boolean) => page.evaluate((on) => dispatchEvent(new CustomEvent('test-focus', { detail: on })), on)
+  const reads: number[] = []
+  page.on('request', (r) => new URL(r.url()).searchParams.has('lines') && reads.push(Date.now()))
+  await paired(page)
+  await page.goto(`/#/s/${docs.session}/screen`)
+  await expect(page.locator('pre.terminal')).toContainText('ready')
+  await expect.poll(() => reads.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(3)
+  const gaps = (from: number) =>
+    reads
+      .slice(from)
+      .map((t, i, all) => t - (all[i - 1] ?? t))
+      .slice(1)
+  expect(Math.max(...gaps(0))).toBeLessThan(3_000)
+  await focus(false)
+  const unfocused = reads.length
+  await page.waitForTimeout(6_500)
+  // The read due as the focus left waits until the one before is six seconds old.
+  expect(reads.length - unfocused).toBeLessThanOrEqual(1)
+  // One due as the focus comes back is made at once.
+  await expect.poll(() => Date.now() - (reads.at(-1) ?? 0)).toBeGreaterThan(2_500)
+  const before = reads.length
+  await focus(true)
+  await expect.poll(() => reads.length, { timeout: 1_000 }).toBeGreaterThan(before)
 })
 
 test('shows a short screen at the top of its window, and follows the end of a long one, over the keys', async ({
@@ -1641,32 +1711,140 @@ test('names a session by the window the person named, and its agent beside', asy
   await expect(row(page, web).locator('.name')).toHaveText('Codex', { timeout: 15_000 })
 })
 
-test('shows a session in tmux from a wide screen, where a terminal is attached, and offers it on no phone', async ({
+test('shows a session in tmux from the bar of a wide screen, or with g, where a terminal is attached, and on no phone', async ({
   page,
 }) => {
   test.skip(!serves('jump'), 'tmag shows a pane in tmux from a page after 0.8.0')
   await paired(page)
   await open(page, api)
+  const show = page.getByRole('button', { name: 'Show in tmux' })
+  await expect(page.locator('.timeline')).toBeVisible()
+  await expect(show).toHaveCount(0)
+  await page.keyboard.press('g')
+  await expect(page.locator('.snackbar .snack-text')).toHaveCount(0)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  // Its bar shows it in tmux, which its menu then leaves out.
   await page.getByRole('button', { name: 'More' }).click()
   await expect(page.getByRole('menuitem', { name: 'Show in tmux' })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await page.setViewportSize({ width: 1280, height: 800 })
   // No terminal is attached to the computer's tmux: nothing shows it.
-  await page.getByRole('button', { name: 'More' }).click()
-  await page.getByRole('menuitem', { name: 'Show in tmux' }).click()
+  await show.click()
   await expect(page.locator('.snackbar .snack-text')).toHaveText(
     'Not shown: no terminal is attached to tmux there, or its pane closed.',
   )
   const detach = attach()
   try {
     await expect.poll(() => tmux('list-clients', '-F', '#{client_name}').trim()).not.toBe('')
-    await page.getByRole('button', { name: 'More' }).click()
-    await page.getByRole('menuitem', { name: 'Show in tmux' }).click()
+    await show.click()
     await expect(page.locator('.snackbar .snack-text')).toHaveText('Shown in tmux')
+    await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(api).id)
+    // g shows the one the page shows, a pane's too, from its bar alike.
+    tmux('select-window', '-t', `main:${web.name}`)
+    await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(web).id)
+    await page.keyboard.press('g')
+    await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(api).id)
+    tmux('select-window', '-t', `main:${web.name}`)
+    await page.goto(`/#/p/${encodeURIComponent(paneOf(api).id)}`)
+    await expect(page.getByRole('button', { name: 'More' })).toHaveCount(0)
+    await show.click()
     await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(api).id)
   } finally {
     detach()
   }
+})
+
+/** The inbox's address, with or without its hash. */
+const inbox = /\/(#\/)?$/
+
+// The rows' addresses in the order the list shows them.
+const rowsListed = (page: Page) =>
+  page.locator('li.row a.row-link').evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''))
+
+test('goes down and up the sessions with j and k, beside the list, and on a phone down its rows', async ({ page }) => {
+  await paired(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  await expect(row(page, web)).toBeVisible()
+  const rows = await rowsListed(page)
+  expect(rows.length).toBeGreaterThanOrEqual(3)
+  const opened = (href = '') => page.locator(`.pane.list li.row.current a.row-link[href="${href}"]`)
+  // From nothing open, j opens the first row, and each further j or k opens
+  // the next in place of the one before, as the way on does.
+  await page.keyboard.press('j')
+  await expect(page).toHaveURL(new RegExp(`${rows[0]}$`))
+  await expect(opened(rows[0])).toBeFocused()
+  await page.keyboard.press('j')
+  await expect(page).toHaveURL(new RegExp(`${rows[1]}$`))
+  await expect(opened(rows[1])).toBeFocused()
+  await page.keyboard.press('k')
+  await page.keyboard.press('k')
+  await expect(page).toHaveURL(new RegExp(`${rows[0]}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(inbox)
+  // A key with a modifier is the browser's.
+  await page.keyboard.press('Alt+j')
+  await expect(page).toHaveURL(inbox)
+  // On a phone, j and k go down and up the inbox's rows, which Enter opens.
+  await page.setViewportSize({ width: 393, height: 852 })
+  await expect(page.locator('.pane.list')).toHaveCount(0)
+  await page.keyboard.press('j')
+  await page.keyboard.press('j')
+  await expect(page.locator(`li.row a.row-link[href="${rows[1]}"]`)).toBeFocused()
+  await expect(page).toHaveURL(inbox)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(new RegExp(`${rows[1]}$`))
+})
+
+test('goes on to what waits with n, between what a session shows with 1, 2 and 3, and to its message box with /', async ({
+  page,
+}) => {
+  await paired(page)
+  await page.goto('/')
+  await expect(page.getByText('Nothing waits on you.')).toBeVisible()
+  // With nothing waiting, n goes nowhere.
+  await page.keyboard.press('n')
+  await expect(page).toHaveURL(inbox)
+  person(`tmag send ${api.session} 'ended unseen'`)
+  await expect(row(page, api)).toHaveClass(/done/, { timeout: 15_000 })
+  await page.keyboard.press('n')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await expect(page.locator('.reply').last()).toHaveText('answered: ended unseen')
+  await page.keyboard.press('2')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/screen$`))
+  await expect(page.locator('pre.terminal')).toBeVisible()
+  if (serves('changes')) {
+    await page.keyboard.press('3')
+    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/changes$`))
+  }
+  await page.keyboard.press('1')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await expect(page.locator('.timeline')).toBeVisible()
+  // / goes to the message box, where every key is the person's, and Escape
+  // leaves it.
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await page.keyboard.press('/')
+  await expect(box).toBeFocused()
+  await page.keyboard.type('n2/')
+  await expect(box).toHaveValue('n2/')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await box.fill('')
+  await page.keyboard.press('Escape')
+  await expect(box).not.toBeFocused()
+  // While a menu is open, its keys are its own.
+  if (serves('start')) {
+    await page.getByRole('button', { name: 'More' }).click()
+    await page.keyboard.press('2')
+    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+    await page.keyboard.press('Escape')
+  }
+  // From a session, n goes on to what waits in its place, as its way on
+  // does, and nowhere once nothing else waits.
+  person(`tmag send ${docs.session} 'ended unseen too'`)
+  await expect(page.getByRole('link', { name: 'Next that waits on you, of 1' })).toBeVisible({ timeout: 15_000 })
+  await page.keyboard.press('n')
+  await expect(page).toHaveURL(new RegExp(`#/s/${docs.session}$`))
+  await page.keyboard.press('n')
+  await expect(page).toHaveURL(new RegExp(`#/s/${docs.session}$`))
 })
 
 test('opens the request a link names, and says when it is no longer open', async ({ page }) => {
@@ -2506,6 +2684,42 @@ test("keeps the hairlines of a directory's files on the keylines where the list 
     expect(files?.x).toBe(keylines?.x)
     expect(files?.width).toBe(keylines?.width)
     expect(row?.x).toBe(keylines?.x)
+  })
+})
+
+test("runs a patch on past the reading measure beside the list, from the bar's keyline, and edge to edge on a phone", async ({
+  page,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async () => {
+    await paired(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await open(page, api)
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await page.getByRole('button', { name: /parse\.go/ }).click()
+    const patch = page.locator('.patch')
+    await expect(patch).toBeVisible()
+    const [title, turns, changes] = await Promise.all(
+      [page.locator('.pane.detail .bar-top .name'), page.locator('.pane.detail .tabs'), page.locator('.changes')].map(
+        (l) => l.boundingBox(),
+      ),
+    )
+    // The list of changes starts on the keyline of the bar's title, and runs
+    // on past the 720 px the turns read in.
+    expect(changes?.x).toBe(title?.x)
+    expect(changes?.x).toBe(turns?.x)
+    expect(changes?.width).toBeGreaterThan(840)
+    // The turns keep their measure.
+    await page.getByRole('button', { name: 'Turns' }).click()
+    await expect.poll(async () => (await page.locator('.timeline').boundingBox())?.width).toBeLessThanOrEqual(720)
+    // On a phone, a patch runs from edge to edge.
+    await page.setViewportSize({ width: 393, height: 852 })
+    await page.getByRole('button', { name: 'Changes' }).click()
+    await page.getByRole('button', { name: /parse\.go/ }).click()
+    await expect(patch).toBeVisible()
+    const box = await patch.boundingBox()
+    expect(box?.x).toBe(0)
+    expect(box?.width).toBe(393)
   })
 })
 
@@ -4780,11 +4994,32 @@ test('copies a reply, and a block of code in it, as the agent wrote them', async
   await expect.poll(clipboard).toBe('go test ./internal/...\n')
 })
 
-test('copies a cut reply whole while its turn is the last, and else what shows, which it says is cut', async ({
+// refuseWhole answers a read of a turn whole as a tmag of 0.8.0 or before
+// does, which reads none so, and returns the reads it refused.
+async function refuseWhole(page: Page): Promise<string[]> {
+  const refused: string[] = []
+  await page.route(
+    (url) => url.pathname === '/v2/read' && url.searchParams.has('turn'),
+    (route) => {
+      refused.push(route.request().url())
+      return route.fulfill({
+        status: 400,
+        json: {
+          schema: 'tmag/v2',
+          error: { code: 'usage', message: 'read needs last=1, lines=1..2000 or turns=1..20' },
+        },
+      })
+    },
+  )
+  return refused
+}
+
+test('copies a cut reply whole, and shows all of it, only while its turn is the last, where tmag reads no turn whole', async ({
   page,
 }) => {
   await copies(page)
   await paired(page)
+  const refused = await refuseWhole(page)
   await open(page, api)
   const copy = () => page.getByRole('button', { name: 'Copy the reply' }).last().click()
   const last = async () => (await copied(page)).at(-1)
@@ -4803,6 +5038,12 @@ test('copies a cut reply whole while its turn is the last, and else what shows, 
   await copy()
   await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
   await expect.poll(last).toBe('answered: say it whole')
+  // Asked once, tmag is asked no more for a turn whole.
+  expect(refused).toHaveLength(1)
+  const turn = page.locator('.turn').last()
+  await turn.getByRole('button', { name: 'Show all of the reply' }).click()
+  await expect(turn.locator('.reply')).toHaveText('answered: say it whole')
+  await expect(turn.getByRole('button', { name: 'Show all of the reply' })).toHaveCount(0)
   await page.unroute(turns)
   // A reply in three-byte characters, which tmag cuts a byte short of 16 KiB.
   const han = `zh${'中'.repeat(6000)}`
@@ -4823,4 +5064,82 @@ test('copies a cut reply whole while its turn is the last, and else what shows, 
   await copy()
   await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied its first 16 KiB: tmag cut the rest.')
   await expect.poll(last).toBe(`answered: ORIGINAL ${'x'.repeat(16_381 - 19)}…`)
+  expect(refused).toHaveLength(1)
+  // Read anew, it is not the last turn: asked for all of it, tmag refuses,
+  // the page says what it reads of it, and offers no more of it.
+  await page.unroute(turns)
+  await page.reload()
+  const original = page.locator('.turn', { has: page.locator('.prompt', { hasText: 'ORIGINAL' }) }).last()
+  await original.getByRole('button', { name: 'Show all of the reply' }).click()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('tmag on this computer reads only its first 16 KiB.')
+  await expect(original.getByRole('button', { name: 'Show all of the reply' })).toHaveCount(0)
+  await expect(original.getByRole('button', { name: 'Copy the reply' })).toBeVisible()
+  expect(refused).toHaveLength(2)
 })
+
+// long is a reply of more than 16 KiB, a line at a time, whose last line
+// says it is the end.
+const long = (name: string) =>
+  `${Array.from({ length: 1200 }, (_, i) => `${name}, line ${i}`).join('\n')}\n\nThe end of ${name}.`
+
+test('shows all of a reply tmag cut, where it stays, and copies any reply tmag cut whole', async ({ page }, info) => {
+  test.skip(!serves('jump'), 'tmag reads a turn whole after 0.8.0, as it shows one in tmux')
+  await copies(page)
+  await paired(page)
+  const first = long(`first on ${info.project.name}`)
+  const second = long(`second on ${info.project.name}`)
+  addTurn(api, { id: `p-first-${info.project.name}`, prompt: `Write it all on ${info.project.name}`, reply: first })
+  addTurn(api, { id: `p-second-${info.project.name}`, prompt: `And more on ${info.project.name}`, reply: second })
+  const wholes: string[] = []
+  page.on('request', (r) => new URL(r.url()).searchParams.has('turn') && wholes.push(r.url()))
+  await open(page, api)
+  const turn = (text: string) => page.locator('.turn', { has: page.locator('.prompt', { hasText: text }) })
+  const one = turn(`Write it all on ${info.project.name}`)
+  const two = turn(`And more on ${info.project.name}`)
+  const all = (t: Locator) => t.getByRole('button', { name: 'Show all of the reply' })
+  const last = async () => (await copied(page)).at(-1)
+  await expect(two.locator('.reply')).toContainText(`second on ${info.project.name}, line 0`)
+  await expect(two.locator('.reply')).not.toContainText('The end of second')
+  // All of the last reply unfolds under where the person reads, at the end
+  // of the turns: the last line tmag left whole stays where it showed.
+  await page.locator('main.scroll').evaluate((e) => {
+    e.scrollTop = e.scrollHeight
+  })
+  const lines = ((await two.locator('.reply').textContent()) ?? '').trim().split('\n')
+  const kept = lines.at(-2) ?? ''
+  expect(kept).toMatch(/^second on .*, line \d+$/)
+  const before = await shownAt(two.locator('.reply'), kept)
+  await all(two).click()
+  await expect(two.locator('.reply')).toContainText(`The end of second on ${info.project.name}.`)
+  await expect(all(two)).toHaveCount(0)
+  await expect(page.getByText(`The end of second on ${info.project.name}.`)).not.toBeInViewport()
+  expect(Math.abs((await shownAt(two.locator('.reply'), kept)) - before)).toBeLessThanOrEqual(1)
+  // A turn that is not the last is copied whole too.
+  await expect(one.locator('.reply')).not.toContainText('The end of first')
+  await one.getByRole('button', { name: 'Copy the reply' }).click()
+  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
+  await expect.poll(last).toBe(first)
+  await all(one).click()
+  await expect(one.locator('.reply')).toContainText(`The end of first on ${info.project.name}.`)
+  // What shows whole is copied as it shows, read no more.
+  const read = wholes.length
+  await one.getByRole('button', { name: 'Copy the reply' }).click()
+  await expect.poll(() => copied(page)).toHaveLength(2)
+  expect(await last()).toBe(first)
+  expect(wholes).toHaveLength(read)
+})
+
+// shownAt is how far down the window a line of text in an element shows.
+const shownAt = (in_: Locator, text: string) =>
+  in_.evaluate((e, text) => {
+    const lines = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    for (let n = lines.nextNode(); n; n = lines.nextNode()) {
+      const at = n.textContent?.indexOf(text) ?? -1
+      if (at < 0) continue
+      const range = document.createRange()
+      range.setStart(n, at)
+      range.setEnd(n, at + text.length)
+      return range.getClientRects()[0]?.top ?? Number.NaN
+    }
+    return Number.NaN
+  }, text)

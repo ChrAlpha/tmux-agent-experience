@@ -11,8 +11,10 @@ import { Changes } from './Changes'
 import { Composer } from './Composer'
 import { Next } from './icons'
 import { KeyBar } from './KeyBar'
+import { useKeys } from './keys'
 import { cls } from './kit/cls'
 import { Menu, type MenuItem } from './kit/Menu'
+import { useRereads } from './kit/pace'
 import { Header, Screen } from './kit/Screen'
 import { say } from './kit/Snackbar'
 import { State } from './kit/State'
@@ -22,7 +24,7 @@ import { join, word } from './Row'
 import { ScreenView } from './ScreenView'
 import { Scroller } from './Scroller'
 import { Turns } from './Turns'
-import { showInTmux } from './tmux'
+import { jumpOf, ShowInTmux } from './tmux'
 import { wide } from './wide'
 
 type Mode = 'turns' | View
@@ -32,8 +34,9 @@ const named: Record<Mode, string> = { turns: 'Turns', screen: 'Screen', changes:
 // turns, the screen of the pane that shows it and what its directory
 // changed, where its computer serves each, what it asks, and the box to
 // prompt it. From there the person goes on to the next session that waits
-// on them, starts another agent where it runs, or ends this one. Which of
-// turns, screen and changes shows is in the address.
+// on them, shows it in tmux, starts another agent where it runs, or ends
+// this one. Which of turns, screen and changes shows is in the address,
+// and 1, 2 and 3 show each where it does; g shows it in tmux.
 export function Session({ c, id, request, view }: { c: Computer; id: string; request?: string; view?: View }) {
   const v = c.view.value
   const ambiguous = shared(v, id)
@@ -54,6 +57,10 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
   const [reading, setReading] = useState(false)
   const pick = (m: Mode) =>
     go({ name: 'session', at: c.name, id, ...(m === 'turns' ? {} : { view: m }) }, { replace: true })
+  const tabs = modes.length > 1 && !gone && !ambiguous
+  const shows = (m: Mode) => tabs && modes.includes(m) && (() => pick(m))
+  const jump = s ? jumpOf(c, paneOf(v, s), s.id) : null
+  useKeys({ 1: shows('turns'), 2: shows('screen'), 3: shows('changes'), g: jump && !jump.unless && jump.show })
 
   // What the session shows is read again whenever the watch reports it: the
   // view makes a new object of each session an event or a snapshot reports.
@@ -64,15 +71,13 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
     else if (c.can('read')) c.loadTurns(id)
   }, [c, id, s, mode])
   // A screen also changes with nothing to report, as an agent writes: it is
-  // read again every two seconds while it shows, and while the turns show a
-  // turn that runs, under which its last rows show.
+  // read again while it shows, and while the turns show a turn that runs,
+  // under which its last rows show, as often as the window's focus says.
   const watching = showScreen || (mode === 'turns' && s?.state === 'working' && !!pane)
   useEffect(() => {
-    if (!watching) return
-    if (!showScreen) c.loadScreen(id)
-    const again = setInterval(() => document.hidden || c.loadScreen(id), 2000)
-    return () => clearInterval(again)
+    if (watching && !showScreen) c.loadScreen(id)
   }, [c, id, watching, showScreen])
+  useRereads(() => c.loadScreen(id), watching)
   // The person sees the turn it ended, and one that ends while they look,
   // while the page shows: a turn that ends while it is hidden is seen once
   // it shows again.
@@ -89,7 +94,7 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
   const live = c.live.value
   return (
     <Screen
-      class={cls('session', mode === 'screen' && 'window')}
+      class={cls('session', mode === 'screen' && 'window', mode === 'changes' && 'changes-view')}
       header={
         <Header
           up={!wide.value}
@@ -114,13 +119,12 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
           actions={
             <>
               <Onward c={c} id={id} />
+              {jump && <ShowInTmux jump={jump} />}
               {s && <SessionMenu c={c} s={s} screen={() => pick('screen')} />}
             </>
           }
           below={
-            modes.length > 1 &&
-            !gone &&
-            !ambiguous && (
+            tabs && (
               <nav class="tabs" aria-label="Show">
                 <Navigation at={modes.indexOf(mode)}>
                   {modes.map((m) => (
@@ -179,18 +183,16 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
 }
 
 // SessionMenu holds what the person does to a session less often than
-// prompting it: show it in tmux, start another agent where it runs, or end
-// it. Ending opens its screen with the agent's own quit command in the line
-// over its keys, which the person sends with Enter once they see what the
-// agent's prompt holds, as they would at the computer: the page types
-// nothing for them. The command quits only at an idle prompt, so End waits
-// while the session works or asks something, and while its computer does
-// not answer, when what the page shows of it may be out of date.
+// prompting it: start another agent where it runs, or end it. Ending opens
+// its screen with the agent's own quit command in the line over its keys,
+// which the person sends with Enter once they see what the agent's prompt
+// holds, as they would at the computer: the page types nothing for them.
+// The command quits only at an idle prompt, so End waits while the session
+// works or asks something, and while its computer does not answer, when
+// what the page shows of it may be out of date.
 function SessionMenu({ c, s, screen }: { c: Computer; s: S; screen: () => void }) {
   const items: MenuItem[] = []
   const pane = paneOf(c.view.value, s)
-  const tmux = showInTmux(c, pane, s.id)
-  if (tmux) items.push(tmux)
   if (s.cwd && c.can('start'))
     items.push({ label: 'New agent here', href: hash({ name: 'start', at: c.name, dir: s.cwd }) })
   const quit = quitOf(s.agent)

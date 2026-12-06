@@ -4,11 +4,12 @@ import type { Computer } from '../computer'
 import { minimum } from '../contract'
 import { explain } from '../explain'
 import { hash, type Route } from '../route'
-import { computers, going, holding, later, linked, named, notice, route, title } from '../store'
+import { computers, go, going, holding, later, linked, named, nextAfter, notice, route, title, waits } from '../store'
 import { clock } from '../view'
 import { Computers } from './Computers'
 import { Home } from './Home'
 import { Chat } from './icons'
+import { useKeys } from './keys'
 import { Button } from './kit/Button'
 import { useSecond } from './kit/clock'
 import { cls } from './kit/cls'
@@ -28,10 +29,12 @@ import { wide } from './wide'
 // the sessions beside what the person opened. What the person opened is
 // the same element in both, so that a window that gains or loses the room
 // for two, as a tablet's does when its keyboard comes up, keeps what they
-// typed there.
+// typed there. Wherever it is, n goes on to the next session that waits on
+// the person.
 export function App() {
   const r = route.value
   const all = computers.value
+  useKeys({ n: onward })
   if (!all.length) {
     return (
       <div class="app" data-going={going.value}>
@@ -65,6 +68,16 @@ export function App() {
       </div>
     </div>
   )
+}
+
+// onward goes on to the next session that waits on the person: from a
+// session, as its way on does, in its place; from anywhere else, to the
+// first, as its row in the list goes.
+function onward() {
+  const r = route.value
+  const c = r.name === 'session' ? named(r.at) : undefined
+  const next = c && r.name === 'session' ? nextAfter(c, r.id) : waits.value[0]
+  if (next) go({ name: 'session', at: next.c.name, id: next.s.id }, { replace: !!c })
 }
 
 // opened is the screen a route opens over the person's sessions, if it

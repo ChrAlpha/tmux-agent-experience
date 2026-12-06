@@ -1,13 +1,15 @@
 import type { ComponentChildren } from 'preact'
 import { createContext } from 'preact'
-import { useCallback, useContext, useLayoutEffect, useRef } from 'preact/hooks'
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
 import { useEdges } from './kit/Screen'
 
-// Follow keeps a scroller at its end when what it shows changes, as long as
-// the person has not scrolled away from it, or brings it there.
-const Follow = createContext((_pin?: boolean) => {})
+// follow keeps a scroller at its end when what it shows changes, as long as
+// the person has not scrolled away from it, or brings it there; hold keeps
+// it where the person reads while what they unfold grows under it.
+const Follow = createContext({ follow: (_pin?: boolean) => {}, hold: () => {} })
 
-export const useFollow = () => useContext(Follow)
+export const useFollow = () => useContext(Follow).follow
+export const useHold = () => useContext(Follow).hold
 
 // Scroller is what scrolls on a screen that keeps its place at its end: the
 // turns, a screen. onReading hears whether the person scrolled away from the
@@ -34,6 +36,19 @@ export function Scroller({
     el.scrollTop = el.scrollHeight
     if (el.scrollTop !== was) ours.current = el.scrollTop
   }, [])
+  // What the person unfolds at the end grows under where they read: the
+  // scroller stays there, and follows the end again only if what unfolded
+  // left it within reach of it, as once it lays out.
+  const hold = useCallback(() => {
+    const el = ref.current
+    if (!el || !stick.current) return
+    stick.current = false
+    requestAnimationFrame(() => {
+      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+      if (!stick.current) onReading?.(true)
+    })
+  }, [onReading])
+  const both = useMemo(() => ({ follow, hold }), [follow, hold])
   // biome-ignore lint/correctness/useExhaustiveDependencies: a scroller starts at its end, which the person reads from
   useLayoutEffect(() => onReading?.(false), [])
   useLayoutEffect(() => {
@@ -69,7 +84,7 @@ export function Scroller({
         stick.current = at
       }}
     >
-      <Follow.Provider value={follow}>{children}</Follow.Provider>
+      <Follow.Provider value={both}>{children}</Follow.Provider>
     </main>
   )
 }
