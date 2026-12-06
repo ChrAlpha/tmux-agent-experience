@@ -1,6 +1,7 @@
 package serve
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -835,5 +837,539 @@ func TestCanonicalHostIsTheFormBrowsersSend(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("canonicalHost(%q) = %q, %v; want %q", in, got, ok, want)
 		}
+	}
+}
+
+// localCLI fakes the local CLI for tests of shared watches: the documents of
+// the watch that runs are the test's to write, and a list answers with what
+// the test's list gives; each counts how often it ran.
+type localCLI struct {
+	mu      sync.Mutex
+	docs    chan string // what the running watch writes; closed, it ends
+	watches []string    // the arguments of every watch started
+	lists   int
+	list    func() (string, int) // a list's document and exit code
+	stopped chan string          // the arguments of each watch that returned
+}
+
+func newLocalCLI() *localCLI {
+	return &localCLI{docs: make(chan string), stopped: make(chan string, 16)}
+}
+
+func (l *localCLI) run(ctx context.Context, args []string, _ io.Reader, out, _ io.Writer) int {
+	l.mu.Lock()
+	docs, list := l.docs, l.list
+	switch args[0] {
+	case "watch":
+		l.watches = append(l.watches, strings.Join(args, " "))
+	case "list":
+		l.lists++
+	}
+	l.mu.Unlock()
+	if args[0] == "list" {
+		doc, code := list()
+		_, _ = io.WriteString(out, doc+"\n")
+		return code
+	}
+	defer func() { l.stopped <- strings.Join(args, " ") }()
+	for {
+		select {
+		case <-ctx.Done():
+			return 0
+		case doc, ok := <-docs:
+			if !ok {
+				return 0
+			}
+			if _, err := io.WriteString(out, doc+"\n"); err != nil {
+				return 1
+			}
+		}
+	}
+}
+
+// write has the running watch write docs, each once it took the last.
+func (l *localCLI) write(t *testing.T, docs ...string) {
+	t.Helper()
+	l.mu.Lock()
+	ch := l.docs
+	l.mu.Unlock()
+	for _, doc := range docs {
+		select {
+		case ch <- doc:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no watch runs to write %s", doc)
+		}
+	}
+}
+
+func (l *localCLI) counts() (watches []string, lists int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.watches), l.lists
+}
+
+// noneStopped checks that no watch has returned.
+func (l *localCLI) noneStopped(t *testing.T) {
+	t.Helper()
+	select {
+	case args := <-l.stopped:
+		t.Fatalf("%s stopped", args)
+	default:
+	}
+}
+
+// stops waits for a watch to return, as it does soon after its last
+// subscription ends.
+func (l *localCLI) stops(t *testing.T) {
+	t.Helper()
+	select {
+	case <-l.stopped:
+	case <-time.After(time.Second):
+		t.Fatal("the local watch outlived its last subscription")
+	}
+}
+
+func snapshotDoc(seq int) string {
+	return fmt.Sprintf(`{"panes":[{"id":"%%%d"}],"schema":"tmag/v2","seq":%d,"sessions":[],"type":"snapshot"}`, seq, seq)
+}
+func eventDoc(seq int) string {
+	return fmt.Sprintf(`{"event":{"seq":%d},"schema":"tmag/v2","type":"event"}`, seq)
+}
+func panesDoc(pane string) string {
+	return `{"panes":[{"id":"` + pane + `"}],"schema":"tmag/v2","type":"panes"}`
+}
+func listDoc(seq int) string {
+	return fmt.Sprintf(`{"caller":{"credential":"0123"},"panes":[],"schema":"tmag/v2","seq":%d,"sessions":[]}`, seq)
+}
+
+// sseFrame is a doc frame of a watch's stream.
+type sseFrame struct{ id, data string }
+
+// sseStream is a client's subscription to /v2/watch, read as it comes.
+type sseStream struct {
+	frames chan sseFrame // closed at the stream's end
+	stop   context.CancelFunc
+}
+
+// subscribe opens a watch at path with token, and a header given as its
+// name and value.
+func subscribe(t *testing.T, base, path, token string, header ...string) *sseStream {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	if len(header) == 2 {
+		req.Header.Set(header[0], header[1])
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("watch %s: %d", path, res.StatusCode)
+	}
+	s := &sseStream{frames: make(chan sseFrame, 4096), stop: cancel}
+	go func() {
+		defer close(s.frames)
+		defer res.Body.Close()
+		sc := bufio.NewScanner(res.Body)
+		sc.Buffer(make([]byte, 64<<10), 16<<20)
+		var f sseFrame
+		var event string
+		for sc.Scan() {
+			line := sc.Text()
+			switch {
+			case line == "":
+				if event == "doc" {
+					s.frames <- f
+				}
+				f, event = sseFrame{}, ""
+			case strings.HasPrefix(line, "id: "):
+				f.id = strings.TrimPrefix(line, "id: ")
+			case strings.HasPrefix(line, "event: "):
+				event = strings.TrimPrefix(line, "event: ")
+			case strings.HasPrefix(line, "data: "):
+				f.data = strings.TrimPrefix(line, "data: ")
+			}
+		}
+	}()
+	return s
+}
+
+// expect reads the stream's next frames, which are docs, in order.
+func (s *sseStream) expect(t *testing.T, docs ...string) {
+	t.Helper()
+	for _, doc := range docs {
+		select {
+		case f, ok := <-s.frames:
+			if !ok {
+				t.Fatalf("the stream ended before %s", doc)
+			}
+			if f.data != doc {
+				t.Fatalf("frame %s, want %s", f.data, doc)
+			}
+			var d struct {
+				Type  string
+				Seq   int
+				Event struct{ Seq int }
+			}
+			_ = json.Unmarshal([]byte(doc), &d)
+			id := ""
+			switch d.Type {
+			case "snapshot":
+				id = fmt.Sprint(d.Seq)
+			case "event":
+				id = fmt.Sprint(d.Event.Seq)
+			}
+			if f.id != id {
+				t.Fatalf("frame %s has id %q, want %q", f.data, f.id, id)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no frame %s", doc)
+		}
+	}
+}
+
+// ends checks that the stream ends within d, with no frame more.
+func (s *sseStream) ends(t *testing.T, d time.Duration) {
+	t.Helper()
+	select {
+	case f, ok := <-s.frames:
+		if ok {
+			t.Fatalf("frame %s, want the stream's end", f.data)
+		}
+	case <-time.After(d):
+		t.Fatal("the stream did not end")
+	}
+}
+
+// watchServer is a Server on a localCLI behind a listener, with three
+// credentials of its own.
+func watchServer(t *testing.T, l *localCLI) (base string, store auth.Store, tokens [3]auth.Issued) {
+	t.Helper()
+	s, store, c := fixture(t, l.run)
+	tokens[0] = c
+	for i := 1; i < len(tokens); i++ {
+		var err error
+		if tokens[i], err = store.Issue(context.Background(), fmt.Sprint("device ", i), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	hs := httptest.NewServer(s)
+	// Registered before any subscription's, this runs after their ends.
+	t.Cleanup(hs.Close)
+	return hs.URL, store, tokens
+}
+
+// Subscriptions that run at once share one local watch. One that joins it
+// takes a snapshot as list --json reads it, which its stream goes on from
+// without a gap or an event twice; one that resumes after an event the
+// watch sent replays what followed it, and the latest panes, from the watch.
+func TestWatchesShareOneLocalWatch(t *testing.T) {
+	l := newLocalCLI()
+	listing, listed := make(chan struct{}), make(chan struct{})
+	l.list = func() (string, int) {
+		close(listing)
+		<-listed
+		return listDoc(8), 0
+	}
+	base, _, c := watchServer(t, l)
+	one := subscribe(t, base, "/v2/watch", c[0].Token)
+	l.write(t, snapshotDoc(5), eventDoc(6), eventDoc(7))
+	one.expect(t, snapshotDoc(5), eventDoc(6), eventDoc(7))
+
+	two := subscribe(t, base, "/v2/watch", c[1].Token)
+	<-listing
+	// Events the watch sends while the list reads reach the joining
+	// subscription after its snapshot, those it shows skipped.
+	l.write(t, eventDoc(8), eventDoc(9))
+	one.expect(t, eventDoc(8), eventDoc(9))
+	close(listed)
+	two.expect(t, `{"panes":[],"schema":"tmag/v2","seq":8,"sessions":[],"type":"snapshot"}`, eventDoc(9))
+	l.write(t, eventDoc(10))
+	one.expect(t, eventDoc(10))
+	two.expect(t, eventDoc(10))
+
+	three := subscribe(t, base, "/v2/watch?since=7", c[2].Token)
+	three.expect(t, eventDoc(8), eventDoc(9), eventDoc(10), panesDoc("%5"))
+	l.write(t, panesDoc("%6"), eventDoc(11))
+	for _, s := range []*sseStream{one, two, three} {
+		s.expect(t, panesDoc("%6"), eventDoc(11))
+	}
+	if watches, lists := l.counts(); !slices.Equal(watches, []string{"watch"}) || lists != 1 {
+		t.Fatalf("three subscriptions ran watches %q and %d lists", watches, lists)
+	}
+	l.noneStopped(t)
+}
+
+// A subscription that ends, or whose credential is revoked, leaves the
+// others on the watch they share; the last one to end stops it, and the
+// next subscription starts another.
+func TestAWatchOutlivesAllButItsLastSubscription(t *testing.T) {
+	l := newLocalCLI()
+	l.list = func() (string, int) { return listDoc(2), 0 }
+	base, store, c := watchServer(t, l)
+	one := subscribe(t, base, "/v2/watch?since=1", c[0].Token)
+	l.write(t, eventDoc(2))
+	one.expect(t, eventDoc(2))
+	two := subscribe(t, base, "/v2/watch", c[1].Token)
+	two.expect(t, `{"panes":[],"schema":"tmag/v2","seq":2,"sessions":[],"type":"snapshot"}`)
+
+	one.stop()
+	l.write(t, eventDoc(3))
+	two.expect(t, eventDoc(3))
+	l.noneStopped(t)
+
+	three := subscribe(t, base, "/v2/watch?since=3", c[2].Token)
+	if _, err := store.Revoke(context.Background(), c[1].ID, false); err != nil {
+		t.Fatal(err)
+	}
+	two.ends(t, 3*time.Second)
+	l.write(t, eventDoc(4))
+	three.expect(t, eventDoc(4))
+	l.noneStopped(t)
+
+	three.stop()
+	l.stops(t)
+	four := subscribe(t, base, "/v2/watch?since=4", c[0].Token)
+	l.write(t, eventDoc(5))
+	four.expect(t, eventDoc(5))
+	if watches, lists := l.counts(); !slices.Equal(watches, []string{"watch --since 1", "watch --since 4"}) || lists != 1 {
+		t.Fatalf("watches %q and %d lists", watches, lists)
+	}
+}
+
+// stalledWriter is a client that reads a stream's first write, then
+// nothing until stall closes.
+type stalledWriter struct {
+	header http.Header
+	stall  chan struct{}
+	data   strings.Builder
+}
+
+func (w *stalledWriter) Header() http.Header { return w.header }
+func (w *stalledWriter) WriteHeader(int)     {}
+func (w *stalledWriter) Flush()              {}
+func (w *stalledWriter) Write(b []byte) (int, error) {
+	if w.data.Len() > 0 {
+		<-w.stall
+	}
+	return w.data.Write(b)
+}
+
+// A subscription that falls behind ends alone, after what it had pending,
+// and the watch goes on for the others without waiting for it.
+func TestASlowSubscriptionEndsAlone(t *testing.T) {
+	l := newLocalCLI()
+	listing := make(chan struct{})
+	l.list = func() (string, int) { close(listing); return listDoc(1), 0 }
+	s, _, c := fixture(t, l.run)
+	hs := httptest.NewServer(s)
+	t.Cleanup(hs.Close)
+	fast := subscribe(t, hs.URL, "/v2/watch", c.Token)
+	l.write(t, snapshotDoc(1))
+	fast.expect(t, snapshotDoc(1))
+
+	slow := &stalledWriter{header: http.Header{}, stall: make(chan struct{})}
+	r := httptest.NewRequest(http.MethodGet, "http://localhost/v2/watch", nil)
+	r.Header.Set("Authorization", "Bearer "+c.Token)
+	done := make(chan struct{})
+	go func() { defer close(done); s.ServeHTTP(slow, r) }()
+	<-listing
+	last := 1
+	for last < 1+pending+64 {
+		var docs []string
+		for range 64 {
+			last++
+			docs = append(docs, eventDoc(last))
+		}
+		l.write(t, docs...)
+		fast.expect(t, docs...)
+	}
+	close(slow.stall)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the slow subscription did not end")
+	}
+	got := slow.data.String()
+	if !strings.Contains(got, "id: 1\n") || !strings.Contains(got, fmt.Sprintf("id: %d\n", 1+pending)) || strings.Contains(got, fmt.Sprintf("id: %d\n", 2+pending)) {
+		t.Fatalf("the slow subscription sent %d frames, ending %q", strings.Count(got, "event: doc"), got[max(0, len(got)-200):])
+	}
+	l.write(t, eventDoc(last+1))
+	fast.expect(t, eventDoc(last+1))
+	if watches, _ := l.counts(); len(watches) != 1 {
+		t.Fatalf("watches %q", watches)
+	}
+	l.noneStopped(t)
+}
+
+// A watch that ends ends every subscription to it, after its last document,
+// an error as a watch sends one too; the next subscription starts another.
+func TestAWatchThatEndsEndsItsSubscriptions(t *testing.T) {
+	l := newLocalCLI()
+	l.list = func() (string, int) { return listDoc(1), 0 }
+	base, _, c := watchServer(t, l)
+	one := subscribe(t, base, "/v2/watch", c[0].Token)
+	l.write(t, snapshotDoc(1))
+	one.expect(t, snapshotDoc(1))
+	two := subscribe(t, base, "/v2/watch", c[1].Token)
+	two.expect(t, `{"panes":[],"schema":"tmag/v2","seq":1,"sessions":[],"type":"snapshot"}`)
+	failed := `{"error":{"code":"records_unavailable","message":"unreadable"},"schema":"tmag/v2"}`
+	l.write(t, failed)
+	l.mu.Lock()
+	close(l.docs)
+	l.docs = make(chan string)
+	l.mu.Unlock()
+	for _, s := range []*sseStream{one, two} {
+		s.expect(t, failed)
+		s.ends(t, time.Second)
+	}
+	l.stops(t)
+	three := subscribe(t, base, "/v2/watch", c[2].Token)
+	l.write(t, snapshotDoc(2))
+	three.expect(t, snapshotDoc(2))
+	if watches, _ := l.counts(); !slices.Equal(watches, []string{"watch", "watch"}) {
+		t.Fatalf("watches %q", watches)
+	}
+}
+
+// A subscription whose snapshot cannot be read ends alone, with the error
+// a watch would have sent, if it has one.
+func TestASubscriptionWhoseSnapshotFailsEndsAlone(t *testing.T) {
+	l := newLocalCLI()
+	base, _, c := watchServer(t, l)
+	one := subscribe(t, base, "/v2/watch", c[0].Token)
+	l.write(t, snapshotDoc(1))
+	one.expect(t, snapshotDoc(1))
+	failed := `{"error":{"code":"records_unavailable","message":"unreadable"},"schema":"tmag/v2"}`
+	for _, v := range []struct {
+		doc  string
+		code int
+		want []string
+	}{{failed, 1, []string{failed}}, {"not a document", 0, nil}} {
+		l.mu.Lock()
+		l.list = func() (string, int) { return v.doc, v.code }
+		l.mu.Unlock()
+		two := subscribe(t, base, "/v2/watch", c[1].Token)
+		two.expect(t, v.want...)
+		two.ends(t, time.Second)
+	}
+	l.write(t, eventDoc(2))
+	one.expect(t, eventDoc(2))
+	if watches, lists := l.counts(); len(watches) != 1 || lists != 2 {
+		t.Fatalf("watches %q and %d lists", watches, lists)
+	}
+	l.noneStopped(t)
+}
+
+// A subscription replays from the watch only after an event the watch
+// vouches it kept every event since, up to its last; after any other
+// cursor, or none, it takes a snapshot.
+func TestResumingReplaysOnlyWhatTheWatchKept(t *testing.T) {
+	l := newLocalCLI()
+	l.list = func() (string, int) { return listDoc(1000), 0 }
+	base, _, c := watchServer(t, l)
+	one := subscribe(t, base, "/v2/watch", c[0].Token)
+	l.write(t, snapshotDoc(10))
+	one.expect(t, snapshotDoc(10))
+	last := 10
+	for last < 10+keptEvents+88 {
+		var docs []string
+		for range 64 {
+			last++
+			docs = append(docs, eventDoc(last))
+		}
+		l.write(t, docs...)
+		one.expect(t, docs...)
+	}
+	first := last - keptEvents // the first kept event follows it
+	snapshot := `{"panes":[],"schema":"tmag/v2","seq":1000,"sessions":[],"type":"snapshot"}`
+	lists := 0
+	for _, v := range []struct {
+		path   string
+		header []string
+		from   int // the first event replayed, or 0 for a snapshot
+	}{
+		{"/v2/watch?since=" + fmt.Sprint(first), nil, first + 1},
+		{"/v2/watch", []string{"Last-Event-ID", fmt.Sprint(last - 3)}, last - 2},
+		{"/v2/watch?since=" + fmt.Sprint(last), nil, last + 1},
+		{"/v2/watch?since=" + fmt.Sprint(first-1), nil, 0},
+		{"/v2/watch?since=" + fmt.Sprint(last+1), nil, 0},
+		{"/v2/watch?since=0", nil, 0},
+		{"/v2/watch", nil, 0},
+	} {
+		s := subscribe(t, base, v.path, c[1].Token, v.header...)
+		if v.from == 0 {
+			s.expect(t, snapshot)
+			lists++
+		} else {
+			for seq := v.from; seq <= last; seq++ {
+				s.expect(t, eventDoc(seq))
+			}
+			s.expect(t, panesDoc("%10"))
+		}
+		s.stop()
+		if _, n := l.counts(); n != lists {
+			t.Fatalf("%s %v: %d lists, want %d", v.path, v.header, n, lists)
+		}
+	}
+	if watches, _ := l.counts(); len(watches) != 1 {
+		t.Fatalf("watches %q", watches)
+	}
+}
+
+// A snapshot the watch sends while a joining subscription takes its own
+// replaces it: the events after it are sent, not skipped.
+func TestAReplacementSnapshotResetsWhatASubscriptionSkips(t *testing.T) {
+	l := newLocalCLI()
+	listing, listed := make(chan struct{}), make(chan struct{})
+	l.list = func() (string, int) {
+		close(listing)
+		<-listed
+		return listDoc(8), 0
+	}
+	base, _, c := watchServer(t, l)
+	one := subscribe(t, base, "/v2/watch", c[0].Token)
+	l.write(t, snapshotDoc(5), eventDoc(6))
+	one.expect(t, snapshotDoc(5), eventDoc(6))
+	two := subscribe(t, base, "/v2/watch", c[1].Token)
+	<-listing
+	docs := []string{eventDoc(7), eventDoc(8), snapshotDoc(7), eventDoc(8), eventDoc(9)}
+	l.write(t, docs...)
+	one.expect(t, docs...)
+	close(listed)
+	two.expect(t, `{"panes":[],"schema":"tmag/v2","seq":8,"sessions":[],"type":"snapshot"}`, snapshotDoc(7), eventDoc(8), eventDoc(9))
+}
+
+// The snapshot a joining subscription sends is the document a watch would
+// have sent of what list --json read, and the pane list a resuming one
+// replays from a snapshot is the panes document a watch sends, byte for
+// byte.
+func TestJoiningDocumentsAreTheWatchsOwn(t *testing.T) {
+	encode := func(doc map[string]any) string {
+		// As internal/cli's emit and watch write documents.
+		doc["schema"] = "tmag/v2"
+		var b strings.Builder
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(doc)
+		return strings.TrimSuffix(b.String(), "\n")
+	}
+	sessions := []map[string]any{{"id": "a<b>&c", "cwd": "/tmp/é x", "state": "idle", "requests": []any{map[string]any{"id": "r1"}}}}
+	panes := []map[string]any{{"id": "%1", "title": "<script>&amp;", "session": map[string]any{"id": "a<b>&c"}}}
+	l := newLocalCLI()
+	l.list = func() (string, int) {
+		return encode(map[string]any{"seq": 42, "caller": map[string]any{"credential": "0123"}, "sessions": sessions, "panes": panes}), 0
+	}
+	s, _, _ := fixture(t, l.run)
+	snap, ok := s.snapshot(context.Background())
+	if want := encode(map[string]any{"type": "snapshot", "seq": 42, "sessions": sessions, "panes": panes}); !ok || snap.seq != 42 || snap.sse != "id: 42\nevent: doc\ndata: "+want+"\n\n" {
+		t.Fatalf("snapshot %q, want %s", snap.sse, want)
+	}
+	_, derived := read([]byte(encode(map[string]any{"type": "snapshot", "seq": 42, "sessions": sessions, "panes": panes})))
+	if want := encode(map[string]any{"type": "panes", "panes": panes}); derived.sse != "event: doc\ndata: "+want+"\n\n" {
+		t.Fatalf("panes %q, want %s", derived.sse, want)
 	}
 }

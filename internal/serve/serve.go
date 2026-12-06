@@ -3,7 +3,6 @@
 package serve
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -60,6 +59,7 @@ type Server struct {
 	cfg     Config
 	mux     *http.ServeMux
 	refused refusals
+	watches hub
 }
 
 func New(cfg Config) (*Server, error) {
@@ -91,7 +91,7 @@ func New(cfg Config) (*Server, error) {
 	if cfg.Log == nil {
 		cfg.Log = log.New(io.Discard, "", 0)
 	}
-	s := &Server{cfg: cfg, mux: http.NewServeMux()}
+	s := &Server{cfg: cfg, mux: http.NewServeMux(), watches: hub{run: cfg.Run}}
 	s.mux.HandleFunc("GET /v2/info", s.info)
 	s.mux.HandleFunc("GET /v2/list", s.list)
 	s.mux.HandleFunc("GET /v2/inspect", s.inspect)
@@ -842,37 +842,18 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	if cursor == "" {
 		cursor = r.Header.Get("Last-Event-ID")
 	}
-	args := []string{"watch"}
+	var since int64
 	if cursor != "" {
 		n, err := strconv.ParseInt(cursor, 10, 64)
 		if err != nil || n < 0 {
 			fail(w, 400, "usage", "since must be a nonnegative sequence number")
 			return
 		}
-		args = append(args, "--since", cursor)
+		since = n
 	}
-	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
-	reader, writer := io.Pipe()
-	defer reader.Close()
-	frames := make(chan []byte)
-	go func() { defer writer.Close(); s.cfg.Run(ctx, args, nil, writer, io.Discard) }()
-	go func() {
-		defer close(frames)
-		sc := bufio.NewScanner(reader)
-		sc.Buffer(make([]byte, 64<<10), 16<<20)
-		for sc.Scan() {
-			b := bytes.Clone(sc.Bytes())
-			if !json.Valid(b) {
-				continue
-			}
-			select {
-			case frames <- b:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
+	ctx := r.Context()
+	sub, replay, fresh := s.watches.subscribe(ctx, since)
+	defer s.watches.leave(sub)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no")
 	rc := http.NewResponseController(w)
@@ -885,6 +866,21 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 	}
 	if !send(": watching\n\n") {
 		return
+	}
+	// shown is the seq of the last snapshot this subscription sent, which
+	// shows the events up to it; -1 before one.
+	shown := int64(-1)
+	if fresh {
+		snap, ok := s.snapshot(ctx)
+		if snap.sse != "" && !send(snap.sse) || !ok {
+			return
+		}
+		shown = snap.seq
+	}
+	for _, f := range replay {
+		if !send(f.sse) {
+			return
+		}
 	}
 	check := time.NewTicker(time.Second)
 	defer check.Stop()
@@ -907,28 +903,44 @@ func (s *Server) watch(w http.ResponseWriter, r *http.Request) {
 			if !send("event: ping\ndata: 1\n\n") {
 				return
 			}
-		case b, ok := <-frames:
+		case f, ok := <-sub.frames:
 			if !ok {
 				return
 			}
-			var d struct {
-				Type  string `json:"type"`
-				Seq   int64  `json:"seq"`
-				Event struct {
-					Seq int64 `json:"seq"`
-				} `json:"event"`
+			switch {
+			case f.typ == "event" && f.seq <= shown:
+				continue
+			case f.typ == "snapshot":
+				shown = f.seq
 			}
-			_ = json.Unmarshal(b, &d)
-			id := ""
-			switch d.Type {
-			case "snapshot":
-				id = fmt.Sprintf("id: %d\n", d.Seq)
-			case "event":
-				id = fmt.Sprintf("id: %d\n", d.Event.Seq)
-			}
-			if !send(id + "event: doc\ndata: " + string(b) + "\n\n") {
+			if !send(f.sse) {
 				return
 			}
 		}
 	}
+}
+
+// snapshot is every session and pane, as list --json reads them, in the
+// snapshot a watch starts with; when they could not be read, ok is false,
+// and the frame is the error document a watch would have sent then, if any.
+func (s *Server) snapshot(ctx context.Context) (f frame, ok bool) {
+	var out bytes.Buffer
+	code := s.cfg.Run(ctx, []string{"list", "--json"}, nil, &out, io.Discard)
+	doc := bytes.TrimSuffix(out.Bytes(), []byte("\n"))
+	if !json.Valid(doc) {
+		return frame{}, false
+	}
+	if code != 0 {
+		f, _ = read(doc)
+		return f, false
+	}
+	var list struct {
+		Schema   string          `json:"schema"`
+		Seq      int64           `json:"seq"`
+		Sessions json.RawMessage `json:"sessions"`
+		Panes    json.RawMessage `json:"panes"`
+	}
+	_ = json.Unmarshal(doc, &list)
+	f, _ = read(document(map[string]any{"schema": list.Schema, "type": "snapshot", "seq": list.Seq, "sessions": list.Sessions, "panes": list.Panes}))
+	return f, true
 }

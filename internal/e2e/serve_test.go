@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,21 +15,22 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/auth"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 )
 
 var serveAddress = regexp.MustCompile(`http://(127\.0\.0\.1:\d+)/v2/info`)
 
-// serving opens tmag serve in a window of the harness's server, as prefix +
-// M-r does, and returns how to call it on an owner's credential: a method, a
-// path and a JSON body give the response's status and body, or 0 and the
-// error that kept it from coming, so that any goroutine may call it.
-func serving(h *harness) func(method, path, body string) (int, string) {
+// served opens tmag serve in a window of the harness's server, as prefix +
+// M-r does, and returns its address.
+func served(h *harness) string {
 	h.t.Helper()
 	h.tmux("set-option", "-g", "@tmag-serve", "--addr 127.0.0.1:0")
 	if r := h.tmag("", "serve", "--open", "--server", h.name); r.code != 0 {
@@ -39,6 +41,16 @@ func serving(h *harness) func(method, path, body string) (int, string) {
 		base = h.tmux("show-option", "-gqv", "@tmag_api_addr")
 		return base != ""
 	})
+	return base
+}
+
+// serving opens tmag serve as served does and returns how to call it on an
+// owner's credential: a method, a path and a JSON body give the response's
+// status and body, or 0 and the error that kept it from coming, so that any
+// goroutine may call it.
+func serving(h *harness) func(method, path, body string) (int, string) {
+	h.t.Helper()
+	base := served(h)
 	issued, err := auth.Store{Dir: os.Getenv("TMAG_AUTH_DIR")}.Issue(context.Background(), "e2e client", 0)
 	if err != nil {
 		h.t.Fatal(err)
@@ -542,5 +554,205 @@ func TestServeOpenPreflightsAddress(t *testing.T) {
 				t.Fatalf("preflight created windows: before %q, after %q", before, after)
 			}
 		})
+	}
+}
+
+// streamFollower follows serve's /v2/watch as a client does, with the
+// follower's rules, and checks each event as it comes: it follows the
+// snapshot or event before it, or the cursor the stream resumed after, by
+// one, so that none is missed and none comes twice.
+type streamFollower struct {
+	*follower
+	h     *harness
+	base  string
+	token string
+	stop  context.CancelFunc
+	ended chan struct{} // closed when the stream ends
+
+	mu       sync.Mutex
+	gap      string // the first event out of its place
+	snapshot string // the first snapshot, as sent
+}
+
+// followServe follows serve's watch on token, after the cursor since
+// unless it is empty.
+func (h *harness) followServe(base, token, since string) *streamFollower {
+	h.t.Helper()
+	f := &streamFollower{follower: &follower{t: h.t, lines: make(chan []byte, 1024), sessions: map[string]query.Session{}}, h: h, base: base, token: token}
+	f.open(since)
+	return f
+}
+
+// open subscribes, after the cursor since unless it is empty, as a client
+// reconnects with Last-Event-ID.
+func (f *streamFollower) open(since string) {
+	f.h.t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	f.h.t.Cleanup(cancel)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, f.base+"/v2/watch", nil)
+	req.Header.Set("Authorization", "Bearer "+f.token)
+	last := int64(-1)
+	if since != "" {
+		req.Header.Set("Last-Event-ID", since)
+		last, _ = strconv.ParseInt(since, 10, 64)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		f.h.t.Fatal(err)
+	}
+	if res.StatusCode != http.StatusOK {
+		f.h.t.Fatalf("watch: %d", res.StatusCode)
+	}
+	ended := make(chan struct{})
+	f.stop, f.ended = cancel, ended
+	go func() {
+		defer close(ended)
+		defer res.Body.Close()
+		sc := bufio.NewScanner(res.Body)
+		sc.Buffer(make([]byte, 64<<10), 16<<20)
+		event, data := "", ""
+		for sc.Scan() {
+			line := sc.Text()
+			if line != "" {
+				if v, ok := strings.CutPrefix(line, "event: "); ok {
+					event = v
+				} else if v, ok := strings.CutPrefix(line, "data: "); ok {
+					data = v
+				}
+				continue
+			}
+			if event == "doc" {
+				f.check(&last, data)
+				f.lines <- []byte(data)
+			}
+			event, data = "", ""
+		}
+	}()
+}
+
+func (f *streamFollower) check(last *int64, data string) {
+	var d struct {
+		Type  string
+		Seq   int64
+		Event struct{ Seq int64 }
+	}
+	_ = json.Unmarshal([]byte(data), &d)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch d.Type {
+	case "snapshot":
+		*last = d.Seq
+		if f.snapshot == "" {
+			f.snapshot = data
+		}
+	case "event":
+		if *last >= 0 && d.Event.Seq != *last+1 && f.gap == "" {
+			f.gap = fmt.Sprintf("event %d after %d", d.Event.Seq, *last)
+		}
+		*last = d.Event.Seq
+	}
+}
+
+// leave ends the stream, as a client that disconnects, once it applied
+// every document the stream sent.
+func (f *streamFollower) leave() {
+	f.h.t.Helper()
+	f.stop()
+	f.waitEnd()
+	for {
+		select {
+		case line := <-f.lines:
+			f.apply(line)
+		default:
+			return
+		}
+	}
+}
+
+func (f *streamFollower) waitEnd() {
+	f.h.t.Helper()
+	select {
+	case <-f.ended:
+	case <-time.After(5 * time.Second):
+		f.h.t.Fatal("the stream did not end")
+	}
+}
+
+// intact fails the test if an event came out of its place.
+func (f *streamFollower) intact() {
+	f.h.t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.gap != "" {
+		f.h.t.Fatalf("the stream sent %s", f.gap)
+	}
+}
+
+// Clients that watch serve at once each rebuild every session and pane as
+// list --json reports them, from one stream without a gap or an event twice:
+// one that joins the watch another started from a snapshot as the watch
+// would have sent it, one that comes back after an event from the events
+// serve kept, and one whose cursor serve did not keep from a snapshot. A
+// revoked credential ends its own stream only.
+func TestServeSharesItsWatch(t *testing.T) {
+	h := start(t)
+	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1"}, filepath.Join(bin, "claude"))
+	h.waitPane(pane, "idle", "process")
+	// A turn of a session no pane shows, as a daemon's hooks report it.
+	turn := func(prompt string) {
+		h.externalHook(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": sidB, "cwd": h.dir, "prompt_id": prompt})
+		h.externalHook(map[string]any{"hook_event_name": "Stop", "session_id": sidB, "cwd": h.dir})
+	}
+	turn("p1")
+	base := served(h)
+	store := auth.Store{Dir: os.Getenv("TMAG_AUTH_DIR")}
+	var issued [3]auth.Issued
+	for i := range issued {
+		var err error
+		if issued[i], err = store.Issue(context.Background(), fmt.Sprint("device ", i), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	one := h.followServe(base, issued[0].Token, "")
+	one.agrees(h)
+	two := h.followServe(base, issued[1].Token, "")
+	two.agrees(h)
+	if one.snapshots != 1 || two.snapshots != 1 {
+		t.Fatalf("snapshots: %d and %d", one.snapshots, two.snapshots)
+	}
+	// Nothing happened between them: the snapshot is the watch's, byte for
+	// byte.
+	if two.snapshot != one.snapshot {
+		t.Fatalf("the snapshot of a client that joined the watch differs from the watch's own:\n%s\n%s", two.snapshot, one.snapshot)
+	}
+	turn("p2")
+	one.agrees(h)
+	two.agrees(h)
+
+	one.leave()
+	turn("p3")
+	two.agrees(h)
+	one.open(fmt.Sprint(one.seq))
+	one.agrees(h)
+	if one.snapshots != 1 {
+		t.Fatal("a client that came back took a snapshot, where serve kept the events it missed")
+	}
+
+	three := h.followServe(base, issued[2].Token, "1")
+	three.agrees(h)
+	if three.snapshots != 1 {
+		t.Fatalf("a client whose cursor serve did not keep took %d snapshots", three.snapshots)
+	}
+
+	if r := h.tmag("", "auth", "revoke", issued[1].ID); r.code != 0 {
+		t.Fatalf("revoke: %d %s", r.code, r.out)
+	}
+	two.waitEnd()
+	turn("p4")
+	one.agrees(h)
+	three.agrees(h)
+	for _, f := range []*streamFollower{one, two, three} {
+		f.intact()
 	}
 }
