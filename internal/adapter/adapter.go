@@ -6,8 +6,9 @@
 package adapter
 
 import (
-	"encoding/json"
+	"bytes"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -116,13 +117,27 @@ const (
 
 // Decode parses a hook payload and bounds what it keeps of it.
 func Decode(data []byte) (Payload, error) {
-	var p Payload
-	if err := json.Unmarshal(data, &p); err != nil {
+	return DecodeReader(bytes.NewReader(data), int64(len(data)))
+}
+
+// DecodeReader parses a hook payload of at most maxBytes bytes from r, as
+// encoding/json would, and bounds what it keeps of it. It holds nothing of
+// the rest, however long: content is read through a small buffer, checked to
+// be JSON and dropped (see decode).
+func DecodeReader(r io.Reader, maxBytes int64) (Payload, error) {
+	p, err := decode(r, maxBytes)
+	if err != nil {
 		return p, fmt.Errorf("decode hook payload: %w", err)
 	}
 	if p.SessionID == "" || p.HookEventName == "" {
 		return p, fmt.Errorf("hook payload lacks session_id or hook_event_name")
 	}
+	p.bound()
+	return p, nil
+}
+
+// bound bounds what p keeps.
+func (p *Payload) bound() {
 	for _, f := range []*string{&p.Cwd, &p.TranscriptPath, &p.Inbox} {
 		if len(*f) > MaxPath {
 			*f = ""
@@ -147,7 +162,6 @@ func Decode(data []byte) (Payload, error) {
 		}
 		p.BackgroundTasks = &bounded
 	}
-	return p, nil
 }
 
 // cut shortens s to at most MaxName bytes, at a character boundary.
