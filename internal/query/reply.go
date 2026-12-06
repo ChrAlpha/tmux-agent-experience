@@ -39,7 +39,7 @@ const transcriptLag = 3 * time.Second
 // reported, never an earlier one the transcript ends with while the agent
 // still writes. tmag reads the transcript for this and keeps nothing of it.
 func LastReply(ctx context.Context, store session.Store, target string) (Session, transcript.Turn, error) {
-	v, _, err := Load(ctx, store)
+	v, err := LoadTarget(ctx, store, target)
 	if err != nil {
 		return Session{}, transcript.Turn{}, err
 	}
@@ -145,7 +145,7 @@ func (turnNotHeld) Is(target error) bool { return target == ErrNotFound }
 // Turn returns the turn of a session named id, one of its last
 // transcript.MaxTurns, whole: as Turns reads them, with no text cut.
 func Turn(ctx context.Context, store session.Store, target, id string) (Session, transcript.Turn, error) {
-	v, _, err := Load(ctx, store)
+	v, err := LoadTarget(ctx, store, target)
 	if err != nil {
 		return Session{}, transcript.Turn{}, err
 	}
@@ -176,7 +176,7 @@ func Turn(ctx context.Context, store session.Store, target, id string) (Session,
 // one may be running. A session whose transcript is not written yet has
 // none. tmag reads the turns for this and keeps nothing of them.
 func Turns(ctx context.Context, store session.Store, target string, n int) (Session, []transcript.Turn, error) {
-	v, _, err := Load(ctx, store)
+	v, err := LoadTarget(ctx, store, target)
 	if err != nil {
 		return Session{}, nil, err
 	}
