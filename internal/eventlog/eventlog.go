@@ -215,6 +215,10 @@ func Open(dir string) *Log {
 
 func (l *Log) path(name string) string { return filepath.Join(l.Dir, name) }
 
+// CurrentPath is the path of the current file, which appends go to and
+// rotation renames.
+func (l *Log) CurrentPath() string { return l.path(currentName) }
+
 // WithLock runs fn while holding the log's lock, which every writer takes.
 // Waiting for it ends with ctx, so a stuck holder cannot stall a hook.
 func (l *Log) WithLock(ctx context.Context, fn func() error) error {

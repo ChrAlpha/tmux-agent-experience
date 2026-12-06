@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -209,7 +208,7 @@ func (s *watchStream) run(ctx context.Context, since int64) error {
 	}
 	// The log's current file, which the watch follows whatever rotation does
 	// to it. Its directory exists by now: the first look made it.
-	changes := fswatch.Watch(watchPoll, filepath.Join(s.log.Dir, "events.jsonl"))
+	changes := fswatch.Watch(watchPoll, s.log.CurrentPath())
 	defer changes.Close()
 	scan := time.NewTimer(watchRescan)
 	defer scan.Stop()

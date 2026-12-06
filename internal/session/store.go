@@ -44,7 +44,8 @@ func ValidID(id string) bool {
 
 func (s Store) root() string { return filepath.Join(s.Dir, "sessions") }
 
-func (s Store) path(agent, id string) (string, error) {
+// Path is where the store keeps a session's record, which need not exist.
+func (s Store) Path(agent, id string) (string, error) {
 	if !proc.IsKind(agent) || !ValidID(id) {
 		return "", fmt.Errorf("invalid session %s/%q", agent, id)
 	}
@@ -68,7 +69,7 @@ func (s Store) Put(ctx context.Context, rec Record) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	path, err := s.path(rec.Agent, rec.ID)
+	path, err := s.Path(rec.Agent, rec.ID)
 	if err != nil {
 		return err
 	}
@@ -108,7 +109,7 @@ func (s Store) Delete(ctx context.Context, agent, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	path, err := s.path(agent, id)
+	path, err := s.Path(agent, id)
 	if err != nil {
 		return err
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -126,9 +125,11 @@ type recordWatch struct {
 }
 
 func watchRecords(store session.Store, sessions []Session) *recordWatch {
-	paths := make([]string, len(sessions))
-	for i, s := range sessions {
-		paths[i] = filepath.Join(store.Dir, "sessions", s.Agent, s.ID+".json") // where session.Store keeps it
+	var paths []string
+	for _, s := range sessions {
+		if path, err := store.Path(s.Agent, s.ID); err == nil { // a session the store cannot name has no record
+			paths = append(paths, path)
+		}
 	}
 	return &recordWatch{records: fswatch.Watch(waitPoll, paths...), exited: make(chan struct{}, 1), hosts: map[int]bool{}}
 }
