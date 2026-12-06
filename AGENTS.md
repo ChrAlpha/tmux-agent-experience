@@ -171,6 +171,7 @@ promise is documented in the package, and changes with it.
 | `internal/answer` | The answer hook's socket, under `/tmp/tmag-<uid>`, its protocol, and the decision it prints for Claude Code |
 | `internal/transcript` | A session's turns, their prompts and replies, read backward from Claude Code's JSONL transcript, Codex's rollout or Pi's session file |
 | `internal/eventlog` | Append-only, sequence-numbered event log, and tails that know when they missed events |
+| `internal/fswatch` | Wakes watch and wait on the kernel's word (inotify and pidfd on Linux, kqueue on macOS), polling where it cannot tell |
 | `internal/tmux` | tmux CLI wrapper; sanitises every free-text field |
 | `internal/proc` | Process table, agent clients and services, hook hosts, declared agents' programs |
 | `internal/lockfile` | flock bounded by a context, and the fixed pools of pane and session locks |

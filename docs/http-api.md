@@ -151,10 +151,14 @@ still admitted.
 SSE `event: doc` carries exactly one unchanged `tmag/v2` watch document in data.
 Snapshot and event frames also carry an SSE id equal to their sequence number.
 Pane-list frames do not advance the cursor. `event: ping` with data `1` is a
-keepalive, not state. Reconnect with the last snapshot/event cursor: the local
-watch replays the events after it when the log still holds every one of them,
-and otherwise starts with a fresh snapshot. A cursor of `0` is no cursor, so
-reconnecting with it starts with a snapshot. A running subscription likewise
+keepalive, not state. Concurrent subscriptions share one local watch, which
+the first starts on its cursor. Reconnect with the last snapshot/event cursor:
+a subscription that starts the watch replays the events after it when the log
+still holds every one of them; one that joins a running watch replays them from
+the events serve kept since the watch's last snapshot, at most 512, followed by
+the latest pane list. Either otherwise starts with a fresh snapshot. A cursor
+of `0` is no cursor, so reconnecting with it starts with a snapshot. A running
+subscription likewise
 sends a fresh snapshot whenever it cannot vouch that it sent every event since
 the last, because events rotated away or the log was recreated. Each snapshot
 replaces both sessions and panes, including when either is empty. Events
@@ -162,7 +166,8 @@ report a session in full, so clients tolerate events they already applied,
 including those a snapshot already shows; a snapshot is not an atomic view
 across sessions and panes.
 
-Disconnecting ends that subscription and its local watch. Every second, serve
+Disconnecting ends that subscription; the local watch stops when the last
+subscription ends. Every second, serve
 checks the persisted authorization store: revocation, expiry or a failed check
 ends the subscription, including when another process revoked the credential.
 A store check is bounded to five seconds. Subsequent requests authenticate again.
