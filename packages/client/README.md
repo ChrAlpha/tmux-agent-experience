@@ -138,7 +138,7 @@ with the computer's name in your tailnet: `Self.DNSName` in
 
    ```sh
    mkdir -p ~/tmag-client && cd ~/tmag-client
-   release=https://github.com/ChrAlpha/tmux-agent-experience/releases/download/client/v0.2.0
+   release=https://github.com/ChrAlpha/tmux-agent-experience/releases/download/client/v0.2.1
    curl -fsSLO "$release/tmag-client.tar.gz"
    curl -fsSLO "$release/checksums.txt"
    sha256sum -c checksums.txt
