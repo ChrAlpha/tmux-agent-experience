@@ -88,14 +88,12 @@ export function Home() {
             </>
           }
         >
-          <div class="inbox-head">
-            <h1>Inbox</h1>
-            {waiting.value > 0 && (
-              <span class={cls('badge', !asks && 'ended')} title="Wait on you">
-                {waiting.value}
-              </span>
-            )}
-          </div>
+          <h1>Inbox</h1>
+          {waiting.value > 0 && (
+            <span class={cls('badge', !asks && 'ended')} title="Wait on you">
+              {waiting.value}
+            </span>
+          )}
         </Masthead>
       }
     >

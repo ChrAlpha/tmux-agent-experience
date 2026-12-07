@@ -85,7 +85,10 @@
     color: var(--term-fg);
     font: var(--type-mono);
     font-size: 15px;
-    transition: background-color var(--t-press) linear;
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  .key:is(:hover, :active) {
+    transition-duration: 0s;
   }
   .key:active:not(:disabled) {
     background: rgb(255 255 255 / 0.18);

@@ -4,12 +4,12 @@ import { Lamp, native } from '../axiom'
 import { Back } from '../icons'
 import { cls } from './cls'
 
-// The page's controls, drawn by what they do rather than in one grey: the
-// one thing to do on a screen is filled with the accent; what else may be
-// done is its words in the accent; what takes something away opens a
-// confirmation in neutral words, whose last step alone is red.
+// The page's controls, one shape drawn by what they do: the one thing to do
+// on a screen is filled with the accent; what else may be done sits on a
+// tint; what may be done in passing is words a press shades; what takes
+// something away opens a confirmation, whose last step alone is red.
 
-export type Kind = 'filled' | 'flat' | 'neutral' | 'danger'
+export type Kind = 'filled' | 'tonal' | 'neutral' | 'danger'
 
 type Common = {
   kind?: Kind
@@ -24,7 +24,7 @@ type AsLink = Common & Omit<AnchorHTMLAttributes, 'class' | 'children'> & { href
 
 // Button is a button, or with an address a link that looks like one.
 export function Button(props: AsButton | AsLink) {
-  const { kind = 'flat', compact, wide, class: name, children, ...rest } = props
+  const { kind = 'tonal', compact, wide, class: name, children, ...rest } = props
   const look = cls('btn', kind, compact && 'compact', wide && 'wide', name)
   if (typeof rest.href === 'string') {
     return (
@@ -85,16 +85,14 @@ export function IconButton({
   )
 }
 
-// BackButton returns to where the person came from: a ring as Windows draws
-// an app's back, leaning away from where it is pressed.
+// BackButton returns to where the person came from: its glyph, leaning away
+// from where it is pressed.
 export function BackButton({ onClick = back }: { onClick?: () => void }) {
   return (
     <ax-pressure class="press" onDragStartCapture={native}>
-      <Lamp />
-      <button type="button" class="round back" aria-label="Back" onClick={onClick}>
-        <span class="ring">
-          <Back />
-        </span>
+      <button type="button" class="icon-btn back" aria-label="Back" onClick={onClick}>
+        <Lamp />
+        <Back />
       </button>
     </ax-pressure>
   )

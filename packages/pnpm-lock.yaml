@@ -196,9 +196,6 @@ importers:
       '@ax-design/elevation':
         specifier: 0.2.3
         version: 0.2.3
-      '@ax-design/navigation':
-        specifier: 0.2.1
-        version: 0.2.1
       '@ax-design/pressure':
         specifier: 0.2.2
         version: 0.2.2
@@ -260,9 +257,6 @@ packages:
   '@ax-design/elevation@0.2.3':
     resolution:
       integrity: sha512-f3u/p8W4+sSW1jg8A64OeJhDmM3E6QcOlsNDGkFxY3ysfdkA2MTts8+iKsqluD4bly+dQt0H4ccgoPy3XpGj9w==
-  '@ax-design/navigation@0.2.1':
-    resolution:
-      integrity: sha512-x0Ulm/kBtePdawYBLqP+JvvsrdxIIjHi5DzWKccDTkG/yhxAxoDBODrqPzz9hefltZiPRygc9K0qjqmLGrX48A==
   '@ax-design/pressure@0.2.2':
     resolution:
       integrity: sha512-tmpNaJd5rsI3PpLjmvSeF3u9gTHfktNAVVM7v3n4GMyhRA37yl+QY1V7N0hQ2IdcY9tOpz9YyZwboLc+Mxbrog==
@@ -810,9 +804,6 @@ packages:
       integrity: sha512-Izi8RQcffqCeNVgFigKli1ssklIbpHnCYc6AknXGYoB6grJqyeby7jv12JUQgmTAnIDnbck1uxksT4dzN3PWBA==
     engines:
       node: '>=12'
-  bezier-easing@2.1.0:
-    resolution:
-      integrity: sha512-gbIqZ/eslnUFC1tjEvtz0sgx+xTK20wDnYMIA27VA04R7w6xxXQPZDbibjA9DTWZRA2CXtwHykkVzlCaAJAZig==
   chai@6.3.0:
     resolution:
       integrity: sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg==
@@ -1289,12 +1280,6 @@ snapshots:
       '@ax-design/shape': 0.3.0
       '@ax-design/surface': 0.4.4
       '@ax-design/typed-om': 0.3.1
-  '@ax-design/navigation@0.2.1':
-    dependencies:
-      '@ax-design/shape': 0.3.0
-      '@ax-design/surface': 0.4.4
-      '@ax-design/typed-om': 0.3.1
-      bezier-easing: 2.1.0
   '@ax-design/pressure@0.2.2':
     dependencies:
       '@ax-design/shape': 0.3.0
@@ -1484,7 +1469,6 @@ snapshots:
   '@vitest/spy@5.1.0': {}
   argparse@3.0.4: {}
   assertion-error@2.0.1: {}
-  bezier-easing@2.1.0: {}
   chai@6.3.0: {}
   detect-libc@2.1.2: {}
   entities@8.1.0: {}

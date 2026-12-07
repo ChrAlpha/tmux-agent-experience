@@ -1,11 +1,10 @@
-/* The page's tokens: classic Material Design's colours on Material's greys,
-   one type scale, a 4 px grid, and the shapes, depths and motion of the
-   Axiom Design System as the page uses them, light and dark.
-   The page is a plane, type-led, square and flat; what floats above it is
-   paper, with a black shadow and 2 px corners; the computer at home is seen
-   through a window, the terminal, dark in both themes. Type carries
-   hierarchy, colour carries state, depth carries what floats, motion
-   carries what changed. */
+/* The page's tokens: classic Material Design's colours as signals on
+   Material's greys, the platform's type in a few roles, a 4 px grid, two
+   radii, and short motion, light and dark.
+   Content leads and what orients recedes: type and space carry structure,
+   colour carries state and the one thing to do on a screen, depth carries
+   only what floats, motion only what changed. The computer at home is seen
+   through a window, the terminal, dark in both themes. */
 @layer tokens {
   :root {
     color-scheme: light dark;
@@ -17,18 +16,23 @@
     --text-1: #212121;
     --text-2: #616161;
     --text-3: #9e9e9e;
-    --rule: rgb(0 0 0 / 0.12);
-    --edge: rgb(0 0 0 / 0.42);
+    /* Separators felt more than seen; the outline of a control, firmer. */
+    --rule: rgb(0 0 0 / 0.08);
+    --line: rgb(0 0 0 / 0.16);
     --hover: rgb(0 0 0 / 0.04);
     --press: rgb(0 0 0 / 0.08);
-    --code: #eeeeee;
-    --code-inline: rgb(0 0 0 / 0.05);
-    --code-bar: #90a4ae;
+    --code: rgb(0 0 0 / 0.04);
+    --code-inline: rgb(0 0 0 / 0.06);
+    /* What the person said, on a tint of its own: no colour, which is kept
+       for state. */
+    --bubble: rgb(0 0 0 / 0.05);
+    /* The chosen segment of a segmented control, raised off its track. */
+    --segment: var(--sheet);
     /* Idle, and a computer that answers: Blue Grey, colour only as a quiet
        signal. */
     --idle: #546e7a;
     --field: rgb(0 0 0 / 0.04);
-    --disabled-fill: rgb(0 0 0 / 0.12);
+    --disabled-fill: rgb(0 0 0 / 0.08);
 
     /* Roles, each a fill and an ink for text: Indigo 500 for what the
        person does and has chosen, Pink 600 for what waits on them, Cyan 800
@@ -36,7 +40,6 @@
        the absence of colour; green lives only in diffs. */
     --accent: #3f51b5;
     --accent-ink: #3949ab;
-    --accent-down: #303f9f;
     --wash: rgb(63 81 181 / 0.08);
     --needs: #d81b60;
     --needs-ink: #c2185b;
@@ -44,8 +47,8 @@
     --works-ink: #006064;
     --danger: #d32f2f;
     --danger-ink: #c62828;
-    /* A mark of a role without words (an edge, a bar, a square, the dots
-       of work) takes its fill on the light plane, and its ink on a dark
+    /* A mark of a role without words (a row's dot, a card's, the dots of
+       work) takes its fill on the light plane, and its ink on a dark
        one, where a fill is too dark to read as a mark: Indigo 500 and
        Red 700 on #121212 are 2.7:1. */
     --accent-mark: var(--accent);
@@ -87,25 +90,25 @@
     --t14: #8fe0e8;
     --t15: #f5f5f7;
 
-    /* One family per voice, the platform's own: Segoe on Windows, SF on
-       Apple's, Roboto on Android, and Han text in simplified forms. Weight
-       300 only at 24 px and above. */
+    /* One family, the platform's own: Segoe on Windows, SF on Apple's,
+       Roboto on Android, and Han text in simplified forms. Four sizes and
+       three weights, the heavier for what names, never lighter than
+       regular. */
     --sans:
       "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB",
       "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
     --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
-    --type-display: 300 32px / 38px var(--sans);
-    --type-title: 300 24px / 30px var(--sans);
-    --type-subtitle: 400 20px / 26px var(--sans);
-    --type-row: 400 17px / 22px var(--sans);
+    --type-title: 600 20px / 28px var(--sans);
+    --type-heading: 600 16px / 22px var(--sans);
+    --type-row: 500 16px / 22px var(--sans);
     --type-body: 400 16px / 24px var(--sans);
     --type-reading: 400 16px / 1.55 var(--sans);
-    --type-secondary: 400 15px / 21px var(--sans);
-    --type-label: 600 15px / 21px var(--sans);
+    --type-section: 500 14px / 20px var(--sans);
+    --type-secondary: 400 14px / 20px var(--sans);
+    --type-label: 500 14px / 20px var(--sans);
     --type-caption: 400 13px / 18px var(--sans);
-    --type-overline: 600 12px / 16px var(--sans);
     --type-mono: 400 13px / 20px var(--mono);
-    --type-mono-small: 400 12px / 18px var(--mono);
+    --type-mono-small: 400 12px / 16px var(--mono);
 
     /* Space on a 4 px grid; the page's margins; control sizes. */
     --s1: 4px;
@@ -119,24 +122,28 @@
     --margin: max(20px, env(safe-area-inset-left));
     --margin-end: max(20px, env(safe-area-inset-right));
     --control: 44px;
-    --control-compact: 40px;
+    /* A row's leading slot, for its dot, and where its words start. */
+    --lead: 16px;
+    --indent: calc(var(--lead) + var(--s2));
+    --control-compact: 36px;
     --bar: 56px;
     --measure: 720px;
     --narrow: 640px;
     --list: 360px;
 
-    /* Square on the plane, 2 px on paper. */
-    --paper-radius: 2px;
+    /* Square on the plane; 4 px on what the person presses or types in and
+       on what sits in a line; 8 px on what floats. */
+    --r-control: 4px;
+    --r-paper: 8px;
 
-    /* Windows' curve for what enters, Material's for what changes in
-       place, and an accelerating one for what leaves. */
-    --enter: cubic-bezier(0.1, 0.9, 0.2, 1);
-    --standard: cubic-bezier(0.4, 0, 0.2, 1);
-    --exit: cubic-bezier(0.7, 0, 1, 0.5);
-    --t-press: 100ms;
-    --t-fade: 167ms;
-    --t-expand: 250ms;
-    --t-page: 367ms;
+    /* One curve for what comes and changes, which settles fast, and one for
+       what leaves; short times: feedback first, a page at most. */
+    --ease-out: cubic-bezier(0.165, 0.84, 0.44, 1);
+    --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
+    --t-quick: 100ms;
+    --t-fade: 150ms;
+    --t-move: 200ms;
+    --t-page: 240ms;
   }
 
   @media (min-width: 600px) {
@@ -167,8 +174,8 @@
     --text-1: rgb(255 255 255 / 0.87);
     --text-2: rgb(255 255 255 / 0.6);
     --text-3: rgb(255 255 255 / 0.38);
-    --rule: rgb(255 255 255 / 0.12);
-    --edge: rgb(255 255 255 / 0.5);
+    --rule: rgb(255 255 255 / 0.1);
+    --line: rgb(255 255 255 / 0.18);
     --hover: rgb(255 255 255 / 0.05);
     --press: rgb(255 255 255 / 0.1);
     --field: rgb(255 255 255 / 0.06);
@@ -191,16 +198,17 @@
       --text-1: rgb(255 255 255 / 0.87);
       --text-2: rgb(255 255 255 / 0.6);
       --text-3: rgb(255 255 255 / 0.38);
-      --rule: rgb(255 255 255 / 0.12);
-      --edge: rgb(255 255 255 / 0.5);
+      --rule: rgb(255 255 255 / 0.08);
+      --line: rgb(255 255 255 / 0.16);
       --hover: rgb(255 255 255 / 0.05);
       --press: rgb(255 255 255 / 0.1);
-      --code: rgb(255 255 255 / 0.06);
-      --code-inline: rgb(255 255 255 / 0.07);
-      --code-bar: #546e7a;
+      --code: rgb(255 255 255 / 0.05);
+      --code-inline: rgb(255 255 255 / 0.08);
+      --bubble: rgb(255 255 255 / 0.08);
+      --segment: rgb(255 255 255 / 0.14);
       --idle: #90a4ae;
       --field: rgb(255 255 255 / 0.06);
-      --disabled-fill: rgb(255 255 255 / 0.12);
+      --disabled-fill: rgb(255 255 255 / 0.08);
       --accent-ink: #9fa8da;
       --wash: rgb(159 168 218 / 0.12);
       --needs-ink: #f48fb1;

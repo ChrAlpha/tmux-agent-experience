@@ -1,8 +1,20 @@
 /* The kit: the frame every screen shares, and the controls, notices and
    surfaces screens are made of. */
 @layer kit {
-  /* Back: a ring, as Windows draws an app's back, which leans as it is
-     pressed. */
+  /* What the person presses answers in the frame they press it, or point
+     at it, and lets go over a moment as they leave: a highlight comes at
+     once and fades out. */
+  .btn,
+  .menu-item,
+  .choice,
+  .folder {
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  :is(.btn, .menu-item, .choice, .folder):is(:hover, :active) {
+    transition-duration: 0s;
+  }
+
+  /* Back: a glyph on the keyline, which leans as it is pressed. */
   .press {
     display: block;
     flex: none;
@@ -16,50 +28,38 @@
     --pressure-zoom: 0.8px;
     -webkit-touch-callout: default;
   }
-  .round {
-    display: grid;
-    place-items: center;
-    width: var(--control);
-    height: var(--control);
-    border-radius: 50%;
-    color: var(--text-1);
-  }
-  .round .ring {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border: 1.5px solid currentColor;
-    border-radius: 50%;
-    transition: background-color var(--t-press) linear;
-  }
-  .round:active .ring {
-    background: var(--press);
-  }
   .icon {
     flex: none;
     display: block;
   }
 
-  /* Code in a line of text: the terminal's letters on a tint. In a block,
-     and on the terminal's screen, it is the block's. */
+  /* Code in a line of text: the terminal's letters on a tint, which breaks
+     with the line. In a block, and on the terminal's screen, it is the
+     block's. */
   code {
-    padding: 0 3px;
+    padding: 1px 3px;
+    border-radius: var(--r-control);
     background: var(--code-inline);
     font: 0.875em var(--mono);
     overflow-wrap: anywhere;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
   }
   pre code,
   .terminal code {
     padding: 0;
+    border-radius: 0;
     background: none;
     font: inherit;
   }
-  /* A block of code, an agent's or one the page gives: a caption naming its
-     language and copying it, over a neutral bar; its lines wrap. */
+  /* A block of code, an agent's or one the page gives: its language and the
+     way to copy it over its lines, which wrap. */
   .code-block {
     margin: 0;
-    border-left: 3px solid var(--code-bar);
+    overflow: hidden;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-control);
+    background: var(--code);
   }
   .code-block figcaption {
     display: flex;
@@ -67,19 +67,15 @@
     justify-content: space-between;
     min-height: 32px;
     padding-left: var(--s3);
-    background: var(--code);
-    box-shadow: inset 0 -1px 0 var(--rule);
+    border-bottom: 1px solid var(--rule);
   }
   .code-lang {
-    color: var(--text-2);
-    font: var(--type-overline);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    color: var(--text-3);
+    font: var(--type-caption);
   }
   .code-block pre {
     margin: 0;
     padding: var(--s2) var(--s3);
-    background: var(--code);
     color: var(--text-1);
     font: var(--type-mono);
     line-height: 1.55;
@@ -90,17 +86,17 @@
     user-select: text;
   }
 
-  /* Tags name a quality in a hairline box; a place names a branch with its
-     glyph, cut at its end. */
+  /* Tags name a quality on a tint; a place names a branch with its glyph,
+     cut at its end. */
   .tag {
     display: inline-block;
     flex: none;
     padding: 0 6px;
-    border: 1px solid var(--rule);
+    border-radius: var(--r-control);
+    background: var(--code-inline);
     color: var(--text-2);
     font: var(--type-caption);
-    font-size: 12px;
-    line-height: 18px;
+    line-height: 20px;
     white-space: nowrap;
   }
   .place {
@@ -134,6 +130,7 @@
     left: 0;
     width: 4px;
     height: 4px;
+    border-radius: 50%;
     background: var(--works-mark);
     opacity: 0;
     animation: fly 2.4s infinite;
@@ -195,6 +192,7 @@
     display: flex;
     flex-direction: column;
   }
+  /* The list's divider runs the pane's height, over its bar too. */
   .pane.list {
     box-shadow: inset -1px 0 0 var(--rule);
     --margin: 20px;
@@ -215,6 +213,36 @@
     --gutter: max(var(--margin), (100% - var(--measure)) / 2);
     --gutter-end: max(var(--margin-end), (100% - var(--measure)) / 2);
   }
+  /* A screen comes in whole, its bar, what it shows and its dock together,
+     the way the person went: forward from the right, back from the left,
+     anything else in place. It keeps the way it came for as long as it
+     shows, so nothing that changes in it starts it again. */
+  .screen[data-enter="forward"] {
+    animation: enter-forward var(--t-page) var(--ease-out);
+  }
+  .screen[data-enter="back"] {
+    animation: enter-back var(--t-page) var(--ease-out);
+  }
+  .screen[data-enter="none"] {
+    animation: fade-in var(--t-fade) var(--ease-out);
+  }
+  @keyframes enter-forward {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+  }
+  @keyframes enter-back {
+    from {
+      opacity: 0;
+      transform: translateX(-24px);
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
   /* What scrolls passes under the bar and the dock, whose heights the
      screen keeps in --head and --foot. */
   .scroll {
@@ -222,39 +250,12 @@
     inset: 0;
     overflow: hidden auto;
     overscroll-behavior: contain;
-    padding: calc(var(--head, 0px) + var(--s3)) var(--gutter-end) calc(var(--foot, 0px) + var(--s8)) var(--gutter);
+    padding: calc(var(--head, 0px) + var(--s2)) var(--gutter-end) calc(var(--foot, 0px) + var(--s8)) var(--gutter);
     scroll-padding: calc(var(--head, 0px) + var(--s2)) 0 calc(var(--foot, 0px) + var(--s2));
     /* What sticks as the rest scrolls sticks inside that padding: these
        bring it to just under the bar, and just over the dock. */
-    --stick-top: calc(-1 * var(--s3));
+    --stick-top: calc(-1 * var(--s2));
     --stick-bottom: calc(var(--s2) - var(--s8));
-    animation: enter-forward var(--t-page) var(--enter) 40ms backwards;
-  }
-  .app[data-going="back"] .scroll {
-    animation-name: enter-back;
-  }
-  .app[data-going="none"] .scroll {
-    animation-name: fade-in;
-    animation-duration: var(--t-fade);
-  }
-  /* Forward comes in from the right, back from the left, as Windows brings
-     in a page. */
-  @keyframes enter-forward {
-    from {
-      opacity: 0;
-      transform: translateX(40px);
-    }
-  }
-  @keyframes enter-back {
-    from {
-      opacity: 0;
-      transform: translateX(-40px);
-    }
-  }
-  @keyframes fade-in {
-    from {
-      opacity: 0;
-    }
   }
 
   /* The bar and the dock: acrylic over what scrolls beneath them, tinted
@@ -296,22 +297,21 @@
     height: 1px;
     background: var(--rule);
     opacity: 0;
-    transition: opacity var(--t-fade) linear;
+    transition: opacity var(--t-fade) var(--ease-out);
   }
   .screen.beneath > .bar-top::after {
     opacity: 1;
   }
-  /* The list's divider runs from the top, over its bar too. */
   .pane.list .bar-top {
     box-shadow: inset -1px 0 0 var(--rule);
   }
   .dock {
     bottom: 0;
     --elevation-depth: 0;
-    transition: --elevation-depth var(--t-fade) linear;
+    transition: --elevation-depth var(--t-fade) var(--ease-out);
   }
   .screen.under > .dock {
-    --elevation-depth: 8;
+    --elevation-depth: 6;
   }
   /* What stays at the foot never grows over the bar: it scrolls in itself
      first. */
@@ -323,16 +323,16 @@
     padding: var(--s2) var(--gutter-end) max(var(--s2), env(safe-area-inset-bottom)) var(--gutter);
   }
   .head {
-    padding: max(var(--s2), env(safe-area-inset-top)) var(--gutter-end) 0 var(--gutter);
+    padding: max(var(--s1), env(safe-area-inset-top)) var(--gutter-end) 0 var(--gutter);
   }
   /* The bar's row: the way back, then what the screen shows, and its
      actions, on one line; under them a line about it, hanging from the
-     title, cut at its end, so that what it says first stays. The ring of
-     Back sits on the keyline; with no Back, the title does. */
+     title, cut at its end, so that what it says first stays. Back's glyph
+     sits on the keyline; with no Back, the title does. */
   .head-row {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: minmax(calc(var(--bar) - 2 * var(--s1)), auto);
+    grid-template-rows: minmax(var(--control), auto);
     grid-template-areas:
       "back title actions"
       ". meta meta"
@@ -345,6 +345,9 @@
   }
   .head h1 {
     grid-area: title;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
     min-width: 0;
     font: var(--type-title);
     overflow: hidden;
@@ -354,6 +357,7 @@
   .head .meta {
     grid-area: meta;
     min-width: 0;
+    margin-top: -2px;
     overflow: hidden;
     color: var(--text-2);
     font: var(--type-caption);
@@ -363,31 +367,29 @@
   .head .what > :not(h1, .meta) {
     grid-area: more;
   }
-  /* The app's name, on the bar's row of a screen the page opens on, over
-     what the screen is. */
-  .app-name {
-    grid-area: title;
-    font: var(--type-overline);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+  /* A screen the page opens on names itself where Back would be. */
+  .masthead-title {
+    grid-area: back / back / title / title;
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-width: 0;
   }
   .actions-top {
     grid-area: actions;
     display: flex;
     align-items: center;
-    gap: var(--s1);
     margin: 0 -10px 0 auto;
   }
-
-  /* The state of a session, in its own ink and weight, where a line names it. */
-  .word.blocked,
-  .word.working,
-  .word.error,
-  .word.ended {
-    font-weight: 600;
+  /* The glyph's left edge on the keyline, the title 6 px after the box. */
+  .head-row > .press {
+    grid-area: back;
+    margin: 0 6px 0 -10px;
   }
-  .word.blocked,
-  .word.done-unseen {
+
+  /* The state of a session, in its own ink, where a line names it: the
+     colour says it, at the weight of the line. */
+  .word.blocked {
     color: var(--needs-ink);
   }
   .word.working {
@@ -399,71 +401,75 @@
   .word.ended {
     color: var(--accent-ink);
   }
-  .sep::before {
-    content: "·";
-    margin-right: var(--s1);
-    color: var(--text-3);
-  }
 
-  /* Buttons by what they do. */
+  /* Buttons by what they do, one shape for all: the one thing to do on a
+     screen in the accent; what else may be done on a tint; what may be
+     done in passing in words that a press or a pointer shades; what takes
+     something away opens a confirmation, whose last step alone is red. */
   .btn {
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: var(--s2);
+    gap: 6px;
     min-height: var(--control);
     padding: 0 var(--s3);
-    color: var(--accent-ink);
+    border-radius: var(--r-control);
+    background: var(--tone);
+    color: var(--text-1);
     font: var(--type-label);
     white-space: nowrap;
     text-decoration: none;
-    transition: background-color var(--t-press) linear;
+    --tone: var(--code-inline);
   }
   .btn.compact {
-    min-height: var(--control-compact);
+    min-height: 32px;
+    padding: 0 10px;
   }
+  /* A finger's target past what is drawn. */
   .btn.compact::after {
     content: "";
     position: absolute;
-    inset: -2px 0;
+    inset: -6px 0;
   }
-  /* A button that cannot be pressed now, disabled or, while what it started
-     runs, marked so for assistive technology so that it keeps the focus it
-     holds, shows no press or hover, and is drawn as one disabled. */
   .btn:active:not(:disabled, [aria-disabled="true"]) {
-    background: var(--press);
+    background: color-mix(in srgb, var(--tone), var(--text-1) 10%);
   }
   @media (hover: hover) {
     .btn:hover:not(:disabled, [aria-disabled="true"]) {
-      background: var(--hover);
+      background: color-mix(in srgb, var(--tone), var(--text-1) 5%);
     }
   }
   .btn.filled,
   .btn.danger {
-    padding: 0 var(--s5);
     color: var(--on-fill);
-    background: var(--accent);
+    --tone: var(--accent);
   }
   .btn.danger {
-    background: var(--danger);
+    --tone: var(--danger);
   }
-  .btn.filled:active:not(:disabled, [aria-disabled="true"]) {
-    background: var(--accent-down);
-  }
+  .btn.filled:active:not(:disabled, [aria-disabled="true"]),
   .btn.danger:active:not(:disabled, [aria-disabled="true"]) {
-    background: color-mix(in srgb, var(--danger) 82%, #000);
+    background: color-mix(in srgb, var(--tone), #000 18%);
   }
   @media (hover: hover) {
-    .btn.filled:hover:not(:disabled, [aria-disabled="true"]) {
-      background: color-mix(in srgb, var(--accent) 88%, #000);
-    }
+    .btn.filled:hover:not(:disabled, [aria-disabled="true"]),
     .btn.danger:hover:not(:disabled, [aria-disabled="true"]) {
-      background: color-mix(in srgb, var(--danger) 88%, #000);
+      background: color-mix(in srgb, var(--tone), #000 10%);
     }
   }
   .btn.neutral {
     color: var(--text-2);
+    --tone: transparent;
+  }
+  .btn.neutral:active:not(:disabled, [aria-disabled="true"]) {
+    background: var(--press);
+  }
+  @media (hover: hover) {
+    .btn.neutral:hover:not(:disabled, [aria-disabled="true"]) {
+      background: var(--hover);
+      color: var(--text-1);
+    }
   }
   .btn:is(:disabled, [aria-disabled="true"]) {
     color: var(--text-3);
@@ -471,16 +477,15 @@
   }
   .btn.filled:is(:disabled, [aria-disabled="true"]),
   .btn.danger:is(:disabled, [aria-disabled="true"]) {
-    background: var(--disabled-fill);
     color: var(--text-3);
+    --tone: var(--disabled-fill);
   }
   .btn.wide {
     width: 100%;
   }
-  /* A word to press that starts on the keyline, as the text above it does,
-     its padding hanging into the margin. */
-  .btn.hang {
-    margin-left: calc(-1 * var(--s3));
+  .btn .icon {
+    flex: none;
+    margin-left: -2px;
   }
   /* The one thing a form does, at its foot: across a phone, at the right
      where there is room, the dots beside it while it works. */
@@ -493,6 +498,7 @@
   }
   .submit > .btn {
     width: 100%;
+    min-height: var(--control);
   }
   .submit > .dots {
     flex: 1 0 100%;
@@ -515,7 +521,8 @@
     gap: var(--s2);
   }
 
-  /* A glyph to press: a bar's, or one beside a field. */
+  /* A glyph to press: a bar's, or one beside a field, shaded in a circle
+     where it is pressed or pointed at. */
   .icon-btn {
     position: relative;
     display: inline-grid;
@@ -523,17 +530,30 @@
     place-items: center;
     width: var(--control);
     height: var(--control);
-    border-radius: 50%;
     color: var(--text-1);
-    transition: background-color var(--t-press) linear;
+    background: transparent;
   }
-  .icon-btn:active:not(:disabled) {
+  .icon-btn::before {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    background: transparent;
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  .icon-btn:is(:hover, :active)::before {
+    transition-duration: 0s;
+  }
+  .icon-btn:active:not(:disabled)::before {
     background: var(--press);
   }
   @media (hover: hover) {
-    .icon-btn:hover:not(:disabled) {
+    .icon-btn:hover:not(:disabled)::before {
       background: var(--hover);
     }
+  }
+  .icon-btn .icon {
+    position: relative;
   }
   .icon-btn:disabled {
     color: var(--text-3);
@@ -544,11 +564,6 @@
   .icon-btn.accent:disabled {
     color: var(--text-3);
   }
-  @media (hover: hover) {
-    .round:hover .ring {
-      background: var(--hover);
-    }
-  }
 
   /* Reveal's light over what the person presses, where they point with a
      mouse: a border that lights near the pointer. */
@@ -557,8 +572,9 @@
     inset: 0;
     pointer-events: none;
     --ax-border-width: 1px;
+    --ax-radius: var(--r-control);
     --reveal-color: var(--text-1);
-    --reveal-opacity: 0.18;
+    --reveal-opacity: 0.14;
     --reveal-hover-light: false;
   }
   .press .lamp,
@@ -567,22 +583,24 @@
     --ax-radius: 50%;
   }
 
-  /* Notices: an edge in the colour of their role on the plane. */
+  /* Notices: a tint of their role behind what they say. */
   .notice {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--s1) var(--s3);
-    padding: var(--s2) 0 var(--s2) var(--s3);
-    border-left: 4px solid var(--code-bar);
+    padding: var(--s2) var(--s3);
+    border-radius: var(--r-control);
+    background: color-mix(in srgb, var(--role) 8%, transparent);
     color: var(--text-1);
     font: var(--type-secondary);
+    --role: var(--idle);
   }
   .notice.needs {
-    border-color: var(--needs-mark);
+    --role: var(--needs-mark);
   }
   .notice.danger {
-    border-color: var(--danger-mark);
+    --role: var(--danger-mark);
   }
   .notice-text {
     flex: 1 1 16em;
@@ -592,17 +610,7 @@
   .notice-actions {
     display: flex;
     gap: var(--s1);
-    margin-left: auto;
-  }
-  .notice-actions .btn {
-    min-height: 36px;
-    padding: 0 var(--s2);
-  }
-  /* A word a finger finds, as tall as a control, however short it is drawn. */
-  .notice-actions .btn::after {
-    content: "";
-    position: absolute;
-    inset: -4px 0;
+    margin: calc(-1 * var(--s1)) calc(-1 * var(--s1)) calc(-1 * var(--s1)) auto;
   }
 
   /* The snackbar: what became of what the person did, over the foot of the
@@ -621,9 +629,9 @@
     bottom: calc(var(--foot, 0px) + var(--s3) + var(--control-compact) + var(--s2));
   }
   /* The way back to the newest of what scrolls, while its end is out of
-     view: a small round button at the foot of the reading room, or, while
-     the session asks something, what it asks on a pink pill. It lies over
-     what scrolls and moves nothing. */
+     view: a small button at the foot of the reading room, or, while the
+     session asks something, what it asks, in the colour of what waits on
+     the person. It lies over what scrolls and moves nothing. */
   .to-newest {
     position: absolute;
     right: var(--gutter-end);
@@ -635,19 +643,24 @@
     gap: var(--s1);
     min-width: var(--control-compact);
     height: var(--control-compact);
-    padding: 0 12px;
-    border-radius: calc(var(--control-compact) / 2);
+    padding: 0 var(--s2);
+    border-radius: var(--r-paper);
     background: var(--sheet-raised);
     color: var(--text-1);
     font: var(--type-label);
     box-shadow:
-      0 3px 5px -1px rgb(0 0 0 / 0.2),
-      0 6px 10px 0 rgb(0 0 0 / 0.14),
-      0 1px 18px 0 rgb(0 0 0 / 0.12);
-    animation: rise var(--t-fade) var(--enter);
+      0 0 0 1px var(--rule),
+      0 4px 12px rgb(0 0 0 / 0.12);
+    animation: rise var(--t-fade) var(--ease-out);
+  }
+  /* A finger's target past what is drawn. */
+  .to-newest::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--control-compact) - var(--control)) / 2);
   }
   .to-newest.needs {
-    padding: 0 var(--s3) 0 var(--s4);
+    padding: 0 var(--s2) 0 var(--s3);
     background: var(--needs);
     color: var(--on-fill);
   }
@@ -660,17 +673,14 @@
     gap: var(--s2);
     width: min(100%, 560px);
     min-height: 48px;
-    padding: var(--s1) var(--s2) var(--s1) var(--s4);
-    border-radius: var(--paper-radius);
+    padding: var(--s1) var(--s1) var(--s1) var(--s4);
+    border-radius: var(--r-paper);
     background: var(--snack);
     color: var(--on-snack);
     font: var(--type-secondary);
-    box-shadow:
-      0 3px 5px -1px rgb(0 0 0 / 0.2),
-      0 6px 10px 0 rgb(0 0 0 / 0.14),
-      0 1px 18px 0 rgb(0 0 0 / 0.12);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.2);
     pointer-events: auto;
-    animation: rise var(--t-fade) var(--enter);
+    animation: rise var(--t-fade) var(--ease-out);
   }
   .snack-text {
     flex: 1;
@@ -683,14 +693,18 @@
     align-items: center;
     flex: none;
     min-height: 40px;
-    padding: 0 var(--s2);
+    padding: 0 var(--s3);
+    border-radius: var(--r-control);
     color: var(--snack-action);
     font: var(--type-label);
+  }
+  .snack-action:active {
+    background: color-mix(in srgb, currentColor 14%, transparent);
   }
   @keyframes rise {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(6px);
     }
   }
 
@@ -699,11 +713,11 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: var(--s2);
+    gap: var(--s1);
     padding: var(--s6) 0;
   }
   .state-title {
-    font: var(--type-subtitle);
+    font: var(--type-heading);
   }
   .state-body {
     color: var(--text-2);
@@ -713,24 +727,30 @@
     color: var(--text-1);
   }
   .state-action {
-    margin-top: var(--s2);
+    margin-top: var(--s3);
   }
-  /* A word to press under a state starts on the keyline, as its text does. */
-  .state-action > .btn:not(.filled, .danger) {
-    margin-left: calc(-1 * var(--s3));
+  .state .dots {
+    margin-bottom: var(--s2);
   }
 
-  /* Paper: what floats and asks for the person. Axiom paints its fill a
-     frame after it comes: the same fill under it, from its first frame. */
+  /* Paper: what floats over the plane, with a black shadow by its depth;
+     at no depth, a sheet in the flow of the plane, drawn by a hairline.
+     Axiom paints its fill a frame after it comes: the same fill under it,
+     from its first frame. */
   .paper {
     position: relative;
     display: block;
     border-radius: var(--ax-radius);
     background-color: var(--ax-fill-color);
     --ax-fill-color: var(--sheet);
-    --ax-radius: var(--paper-radius);
+    --ax-radius: var(--r-paper);
     --ax-border-width: 0px;
     --elevation-depth: 8;
+  }
+  .paper.depth-0 {
+    --ax-border-width: 1px;
+    --ax-border-color: var(--rule);
+    --elevation-depth: 0;
   }
   .paper.depth-2 {
     --elevation-depth: 2;
@@ -742,23 +762,11 @@
     --elevation-depth: 16;
     --ax-fill-color: var(--sheet-raised);
   }
-  /* What asks something carries an edge on top in the colour of what it
-     asks, drawn by its fill as its border is. */
-  .paper[class*="edge-"] {
-    --ax-border-top-width: 4px;
-    --ax-border-color: var(--accent-mark);
-  }
-  .paper.edge-needs {
-    --ax-border-color: var(--needs-mark);
-  }
-  .paper.edge-danger {
-    --ax-border-color: var(--danger-mark);
-  }
   /* A confirmation on paper under what it would take away: what goes, in
      words, the way to keep it and the last step. */
   .confirm {
     margin-top: var(--s3);
-    padding: var(--s4) var(--s4) var(--s3);
+    padding: var(--s4);
   }
   .confirm-in > p {
     font: var(--type-secondary);
@@ -769,15 +777,20 @@
     user-select: all;
   }
   .confirm-in > .actions {
-    margin-top: var(--s3);
+    margin-top: var(--s4);
+  }
+  /* While a confirmation's last step runs, the dots run beside its buttons. */
+  .confirm-in > .actions > .dots {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
-  /* A menu: a list on paper under the glyph that opened it. */
+  /* A menu: a list on paper over the glyph that opened it, as Material's
+     do, so its edge never cuts a line of text; what is pointed at or
+     pressed shaded inside its edge. */
   .menu {
     position: relative;
   }
-  /* A menu opens over the glyph that opened it, as Material's do, so its
-     edge never cuts a line of text. */
   .menu-list {
     position: absolute;
     top: 0;
@@ -785,8 +798,9 @@
     z-index: 5;
     min-width: 220px;
     max-width: min(320px, calc(100vw - 2 * var(--s4)));
-    padding: var(--s2) 0;
-    animation: menu-in var(--t-fade) var(--enter);
+    padding: var(--s1);
+    transform-origin: top right;
+    animation: menu-in var(--t-fade) var(--ease-out);
   }
   .menu-item {
     display: flex;
@@ -794,7 +808,8 @@
     justify-content: center;
     width: 100%;
     min-height: var(--control);
-    padding: var(--s2) var(--s4);
+    padding: var(--s2) var(--s3);
+    border-radius: var(--r-control);
     color: var(--text-1);
     font: var(--type-secondary);
     text-align: left;
@@ -802,7 +817,7 @@
   .menu-item:active,
   .menu-item:focus-visible {
     background: var(--press);
-    outline-offset: -2px;
+    outline: none;
   }
   @media (hover: hover) {
     .menu-item:hover {
@@ -820,34 +835,32 @@
   @keyframes menu-in {
     from {
       opacity: 0;
-      transform: translateY(-4px);
+      transform: scale(0.96);
     }
   }
 
-  /* Fields, one design everywhere, first-gen Material's: a tint to type
-     on, a line under it that turns the accent and thickens with focus;
-     square, as the plane is. */
+  /* Fields, one design everywhere: a tint to type on in a hairline, which
+     turns the accent and thickens with focus. */
   .field,
   .composer textarea {
     width: 100%;
     margin: 0;
-    padding: 10px var(--s3);
-    border: 0;
-    border-radius: 0;
+    padding: 9px var(--s3);
+    border: 1px solid var(--line);
+    border-radius: var(--r-control);
     background: var(--field);
-    box-shadow: inset 0 -1px 0 var(--edge);
     color: var(--text-1);
     font: var(--type-body);
     outline: none;
-    transition: box-shadow var(--t-press) linear;
   }
   .field:focus,
   .composer textarea:focus {
-    box-shadow: inset 0 -2px 0 var(--accent-ink);
+    border-color: var(--accent-ink);
+    box-shadow: 0 0 0 1px var(--accent-ink);
   }
   .field::placeholder,
   .composer textarea::placeholder {
-    color: var(--text-2);
+    color: var(--text-3);
     opacity: 1;
   }
   .field:disabled {
@@ -862,11 +875,11 @@
     font-size: 16px;
     line-height: 24px;
   }
-  /* A field under its name, an overline, with what it takes under it. */
+  /* A field under its name, with what it takes under it. */
   .form-field {
     display: flex;
     flex-direction: column;
-    gap: var(--s1);
+    gap: 6px;
   }
   .field-hint {
     color: var(--text-2);
@@ -878,8 +891,7 @@
   }
 
   /* A choice among a few: cells of a grid, the chosen one outlined in the
-     accent, on its wash, its name heavier. The radio inside is read, not
-     seen. */
+     accent, on its wash. The radio inside is read, not seen. */
   .choices {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -898,11 +910,11 @@
     flex-direction: column;
     justify-content: center;
     min-width: 0;
-    min-height: 52px;
+    min-height: 48px;
     padding: var(--s1) var(--s3);
-    box-shadow: inset 0 0 0 1px var(--rule);
+    border-radius: var(--r-control);
+    box-shadow: inset 0 0 0 1px var(--line);
     cursor: pointer;
-    transition: background-color var(--t-press) linear;
   }
   .choice-name {
     overflow-wrap: anywhere;
@@ -916,9 +928,6 @@
   .choice.on {
     box-shadow: inset 0 0 0 2px var(--accent-ink);
     background: var(--wash);
-  }
-  .choice.on .choice-name {
-    font-weight: 600;
   }
   .choice:active:not(.off, .bones) {
     background: var(--press);
@@ -940,24 +949,25 @@
     color: var(--text-3);
   }
 
-  /* A checkbox, drawn square as the page's other controls are. */
+  /* A checkbox: a small square that fills with the accent. */
   .check {
     display: flex;
     align-items: center;
     gap: var(--s3);
     min-height: var(--control);
     cursor: pointer;
-    font: var(--type-secondary);
+    font: var(--type-body);
   }
   .check input {
     appearance: none;
     flex: none;
     display: grid;
     place-content: center;
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
     margin: 0;
-    border: 1.5px solid var(--text-2);
+    border: 1.5px solid var(--text-3);
+    border-radius: var(--r-control);
     background: none;
     cursor: pointer;
   }
@@ -967,7 +977,7 @@
   }
   .check input:checked::after {
     content: "";
-    width: 10px;
+    width: 9px;
     height: 5px;
     margin-top: -2px;
     border: solid var(--on-fill);
@@ -975,12 +985,10 @@
     transform: rotate(-45deg);
   }
 
-  /* The overline names a group: the only uppercase on the page. */
-  .overline {
+  /* The name of a group, above what it holds. */
+  .group-name {
     color: var(--text-2);
-    font: var(--type-overline);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+    font: var(--type-section);
   }
   /* A section of a list: its name and how many it holds. */
   .section + .section {
@@ -989,13 +997,15 @@
   .section-head {
     display: flex;
     align-items: baseline;
-    gap: var(--s2);
-    margin-bottom: var(--s1);
-    font: var(--type-subtitle);
+    gap: 6px;
+    padding-bottom: var(--s1);
+    color: var(--text-2);
+    font: var(--type-section);
   }
   .section-head .count {
-    color: var(--text-2);
+    color: var(--text-3);
     font: var(--type-secondary);
+    font-variant-numeric: tabular-nums;
   }
   /* A hairline list: rows on the plane, a rule between each. */
   .list {
@@ -1007,9 +1017,9 @@
     border-top: 1px solid var(--rule);
   }
 
-  /* A directory, a row of a list: a folder's glyph, its name, and of a
-     place agents ran in, where in its project, the branch first, over its
-     path, which keeps its end in sight where it is cut. */
+  /* A directory, a row of a list: a folder's glyph on the keyline, its
+     name, and of a place agents ran in, where in its project, the branch
+     first, over its path, which keeps its end in sight where it is cut. */
   .folder {
     display: flex;
     align-items: center;
@@ -1018,7 +1028,6 @@
     min-height: var(--control);
     padding: var(--s2) 0;
     color: inherit;
-    transition: background-color var(--t-press) linear;
   }
   .folder:active {
     background: var(--press);
@@ -1045,6 +1054,7 @@
     display: flex;
     flex: 1;
     flex-direction: column;
+    gap: 2px;
     min-width: 0;
   }
   .folder-line {
@@ -1057,7 +1067,7 @@
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
-    font: var(--type-body);
+    font: var(--type-row);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -1066,8 +1076,8 @@
   }
   .folder-path {
     overflow: hidden;
-    color: var(--text-2);
-    font: var(--type-mono);
+    color: var(--text-3);
+    font: var(--type-mono-small);
     text-overflow: ellipsis;
     white-space: pre;
     direction: rtl;
@@ -1082,17 +1092,88 @@
     font: var(--type-caption);
   }
 
+  /* The words that open a fold, a chevron after them that turns as it
+     opens: a quiet button, its words on the keyline. */
+  .disclose {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    min-height: var(--control-compact);
+    margin-inline: calc(-1 * var(--s2));
+    padding: 0 var(--s2);
+    border-radius: var(--r-control);
+    color: var(--text-2);
+    font: var(--type-label);
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  /* A finger's target past what is drawn. */
+  .disclose::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--control-compact) - var(--control)) / 2) 0;
+  }
+  .disclose:active {
+    background: var(--press);
+    transition-duration: 0s;
+  }
+  @media (hover: hover) {
+    .disclose:hover {
+      background: var(--hover);
+      color: var(--text-1);
+      transition-duration: 0s;
+    }
+  }
+  .disclose .icon {
+    transition: transform var(--t-move) var(--ease-out);
+  }
+  .disclose[aria-expanded="true"] .icon {
+    transform: rotate(180deg);
+  }
+
+  /* What opens under a row unfolds to its height, clipped above and below
+     meanwhile but never at its sides, where a patch runs on past the
+     column. */
+  .fold {
+    display: grid;
+    animation: unfold var(--t-move) var(--ease-out);
+  }
+  .fold-in {
+    min-height: 0;
+    animation: clip-rows var(--t-move);
+  }
+  @keyframes unfold {
+    from {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+    to {
+      grid-template-rows: 1fr;
+    }
+  }
+  @keyframes clip-rows {
+    from,
+    to {
+      clip-path: inset(0 -100vmax);
+    }
+  }
+
   /* Bones of what is still to come. */
   .bone {
     display: block;
     height: 12px;
     margin: 6px 0;
     width: 40%;
+    border-radius: var(--r-control);
     background: var(--press);
     animation: pulse 1.6s ease-in-out infinite;
   }
   .bone.short {
     width: 25%;
+  }
+  .choice.bones .bone {
+    width: 56%;
+    margin: 0;
   }
   @keyframes pulse {
     50% {
@@ -1100,12 +1181,29 @@
     }
   }
 
+  .meta .place {
+    display: inline;
+    font-size: 12px;
+  }
+  .meta .place .icon {
+    display: inline-block;
+    margin-right: 2px;
+    vertical-align: -2px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .scroll,
+    .screen[data-enter],
     .snackbar,
     .to-newest,
-    .menu-list {
-      animation: fade-in 100ms linear;
+    .menu-list,
+    .fold {
+      animation: fade-in var(--t-quick) linear;
+    }
+    .fold-in {
+      animation: none;
+    }
+    .disclose .icon {
+      transition: none;
     }
     .dots i {
       animation: none;
@@ -1136,16 +1234,15 @@
     .dock {
       background: Canvas;
     }
-    .notice {
-      border-left-color: CanvasText;
-    }
-    .btn.filled,
-    .btn.danger {
-      border: 1px solid ButtonText;
-    }
+    .notice,
+    .btn,
     .snackbar,
-    .to-newest {
+    .to-newest,
+    .tag {
       border: 1px solid CanvasText;
+    }
+    .btn.neutral {
+      border-color: transparent;
     }
     /* A cell keeps its edge where the system draws no shadow, the chosen
        one a heavier one in the system's colour of what is chosen. */
@@ -1156,53 +1253,5 @@
       border: 2px solid Highlight;
       padding: calc(var(--s1) - 1px) calc(var(--s3) - 1px);
     }
-  }
-  /* The ring's outer edge on the keyline, the title 12 px after it. */
-  .head-row > .press {
-    grid-area: back;
-    margin: 0 var(--s2) 0 -4px;
-  }
-  .btn .icon {
-    flex: none;
-  }
-  .icon-btn .icon {
-    width: 24px;
-    height: 24px;
-  }
-  .btn.hang .icon {
-    margin-left: -3px;
-  }
-  /* Copy keeps the caption's height, and a finger's target past it. */
-  .code-block figcaption .btn {
-    min-height: 32px;
-    padding: 0 var(--s3);
-    font: var(--type-caption);
-    font-weight: 600;
-  }
-  .code-block figcaption .btn::after {
-    content: "";
-    position: absolute;
-    inset: -6px 0;
-  }
-  .choice.bones .bone {
-    width: 56%;
-    margin: 0;
-  }
-  .meta .place {
-    display: inline;
-    font-size: 12px;
-  }
-  .meta .place .icon {
-    display: inline-block;
-    margin-right: 2px;
-    vertical-align: -2px;
-  }
-  .state .dots {
-    margin-bottom: var(--s2);
-  }
-  /* While a confirmation's last step runs, the dots run beside its buttons. */
-  .confirm-in > .actions > .dots {
-    flex: 1 1 0;
-    min-width: 0;
   }
 }

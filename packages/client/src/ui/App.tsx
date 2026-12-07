@@ -4,7 +4,7 @@ import type { Computer } from '../computer'
 import { minimum } from '../contract'
 import { explain } from '../explain'
 import { hash, type Route } from '../route'
-import { computers, go, going, holding, later, linked, named, nextAfter, notice, route, title, waits } from '../store'
+import { computers, go, holding, later, linked, named, nextAfter, notice, route, title, waits } from '../store'
 import { clock } from '../view'
 import { Computers } from './Computers'
 import { Home } from './Home'
@@ -37,7 +37,7 @@ export function App() {
   useKeys({ n: onward })
   if (!all.length) {
     return (
-      <div class="app" data-going={going.value}>
+      <div class="app">
         <Pair />
       </div>
     )
@@ -53,7 +53,7 @@ export function App() {
     </div>
   )
   return (
-    <div class={cls('app', two && 'wide')} data-going={going.value}>
+    <div class={cls('app', two && 'wide')}>
       {two && (
         <div key="list" class="pane list">
           <SnackHost.Provider value={!detail}>

@@ -158,7 +158,7 @@ export function Pair({ adding = false }: { adding?: boolean }) {
             )}
             {other && (
               <div class="form-field">
-                <label class="overline" for={`${ids}-name`}>
+                <label class="group-name" for={`${ids}-name`}>
                   Name
                 </label>
                 <input
@@ -181,7 +181,7 @@ export function Pair({ adding = false }: { adding?: boolean }) {
               </div>
             )}
             <div class="form-field">
-              <label class="overline" for={`${ids}-code`}>
+              <label class="group-name" for={`${ids}-code`}>
                 Code
               </label>
               <input
@@ -204,7 +204,8 @@ export function Pair({ adding = false }: { adding?: boolean }) {
             )}
             {!offered && !ours && (
               <Button
-                class="hang elsewhere"
+                kind="neutral"
+                class="elsewhere"
                 onClick={() => {
                   // What the computer that serves the page said of the code is of no use now.
                   setError('')

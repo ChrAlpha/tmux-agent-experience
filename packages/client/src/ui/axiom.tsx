@@ -1,16 +1,13 @@
 import { register as registerAcrylic } from '@ax-design/acrylic'
 import { registerElevationLayer } from '@ax-design/elevation'
-import { type AxNavigation, type AxNavigationItem, register as registerNavigation } from '@ax-design/navigation'
 import { register as registerPressure } from '@ax-design/pressure'
 import { registerRevealLayer } from '@ax-design/reveal-highlight'
 import { register as registerSurface } from '@ax-design/surface'
-import type { ComponentChildren, HTMLAttributes } from 'preact'
-import { useLayoutEffect, useRef } from 'preact/hooks'
+import type { HTMLAttributes } from 'preact'
 
-// The page draws with the Axiom Design System: surfaces whose shapes,
-// layers and tilt Axiom paints (the acrylic of a bar, the shadow of what
-// floats, the tail of a prompt), the press of what the person taps, and the
-// indicator of what they chose.
+// The page draws with the Axiom Design System: surfaces whose layers Axiom
+// paints (the acrylic of a bar, the shadow of what floats, the light that
+// finds what a mouse comes near) and the press of what the person taps.
 
 /**
  * Whether the device points with a mouse. Only then does Reveal light what
@@ -30,24 +27,7 @@ export function registerAxiom() {
   registerPressure()
   registerElevationLayer()
   registerAcrylic()
-  registerNavigation()
   if (reveals) registerRevealLayer()
-}
-
-// Navigation is a row of what the person chooses between, the indicator
-// under the one chosen moving to another as it is chosen, by a tap or by
-// the page. The items keep their own controls and the states they say.
-export function Navigation({ at, children }: { at: number; children: ComponentChildren }) {
-  const nav = useRef<AxNavigation>(null)
-  useLayoutEffect(() => {
-    const item = nav.current?.querySelectorAll<AxNavigationItem>(':scope > ax-navigation-item')[at]
-    if (item) nav.current?.select(item)
-  }, [at])
-  return (
-    <ax-navigation ref={nav} class="navigation" mode="none" horizontal>
-      {children}
-    </ax-navigation>
-  )
 }
 
 type Axiom = HTMLAttributes<HTMLElement>
@@ -75,8 +55,6 @@ declare module 'preact' {
     interface IntrinsicElements {
       'ax-surface': Axiom & { Layers: string }
       'ax-pressure': Axiom
-      'ax-navigation': HTMLAttributes<AxNavigation> & { mode?: 'links' | 'tabs' | 'none'; horizontal?: boolean }
-      'ax-navigation-item': Axiom & { default?: boolean }
     }
   }
 }

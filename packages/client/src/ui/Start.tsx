@@ -350,7 +350,7 @@ export function Start({ at, dir: linked }: { at: string; dir?: string }) {
         <form id={form} class="start-form" onSubmit={submit}>
           {several && (
             <fieldset class="start-group" aria-labelledby={ids.computer}>
-              <p class="overline" id={ids.computer}>
+              <p class="group-name" id={ids.computer}>
                 Computer
               </p>
               <div class="choices">
@@ -385,7 +385,7 @@ export function Start({ at, dir: linked }: { at: string; dir?: string }) {
             </fieldset>
           )}
           <fieldset class="start-group" aria-labelledby={ids.where}>
-            <p class="overline" id={ids.where}>
+            <p class="group-name" id={ids.where}>
               Where
             </p>
             <DirPicker
@@ -436,7 +436,7 @@ export function Start({ at, dir: linked }: { at: string; dir?: string }) {
             )}
           </fieldset>
           <fieldset class="start-group" aria-labelledby={ids.agent}>
-            <p class="overline" id={ids.agent}>
+            <p class="group-name" id={ids.agent}>
               Agent
             </p>
             {!agents ? (
@@ -517,7 +517,7 @@ export function Start({ at, dir: linked }: { at: string; dir?: string }) {
           </fieldset>
           {!resumed && (
             <div class="start-group">
-              <label class="overline" for={ids.prompt}>
+              <label class="group-name" for={ids.prompt}>
                 Prompt
               </label>
               <Prompt

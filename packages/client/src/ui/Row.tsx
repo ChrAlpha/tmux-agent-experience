@@ -34,9 +34,9 @@ import { Place } from './kit/Tag'
 // runs (its project among what waits on the person, its agent among a
 // project's sessions) and where in its project; what it does, and while it
 // works, the step it is at; how it ties to another session; and what it
-// last said, was asked, or says it works on. An edge in the margin says
-// whether it asks something, failed, ended a turn for the person, or
-// works. A permission to run a command the row shows whole, or a question
+// last said, was asked, or says it works on. A dot before it says whether
+// it asks something, failed, ended a turn for the person, works, or idles.
+// A permission to run a command the row shows whole, or a question
 // with a few short options, is answered right there, and a turn whose
 // reply it shows is marked seen there; anything else it asks opens the
 // session. A session listed right after the one that started it is set in,
@@ -87,7 +87,6 @@ export function Row({ e, in: inProject = false, inset = false }: { e: Entry; in?
       class={cls(
         'row',
         s.state,
-        why && 'waits',
         why === 'done' && 'done',
         why === 'failed' && 'failed',
         inset && 'inset',
@@ -267,11 +266,10 @@ function Quick({ c, s, r, name }: { c: Computer; s: Session; r: Request; name: s
   } else if (one) {
     body = (
       <div class="options">
-        {one.options?.map((o, i) => (
+        {one.options?.map((o) => (
           <Button
             key={o.label}
             compact
-            class={cls(i === 0 && 'hang')}
             disabled={action.busy}
             onClick={() => decide('allow', { answers: { [one.question]: o.label } })}
           >

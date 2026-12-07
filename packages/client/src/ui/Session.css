@@ -1,28 +1,53 @@
 @layer screens {
   /* A session: its bar names where it runs and what it does, the way on to
      the next that waits, its menu, and what it shows under it. */
-  /* A tab is a control's height, its label at its foot over the
-     indicator: the room above the label is pressed too. */
-  .tab {
-    min-height: var(--control);
-    padding: var(--s3) 0 var(--s2);
-    color: var(--text-2);
-    font: var(--type-body);
-    transition: color var(--t-fade) linear;
+  /* What the session shows, one of a segmented control, across a phone
+     and as wide as its words above: the choice and what shows change in
+     the same frame. The track's corners follow the tabs' at its inset. */
+  .tabs {
+    display: grid;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    margin: var(--s1) 0 var(--s2);
+    padding: 2px;
+    border-radius: calc(var(--r-control) + 2px);
+    background: var(--code-inline);
   }
-  .tab[aria-pressed="true"] {
-    color: var(--text-1);
-  }
-  @media (hover: hover) {
-    .tab:hover {
-      color: var(--text-1);
+  @media (min-width: 600px) {
+    .tabs {
+      width: fit-content;
     }
   }
-  .tabs .navigation {
-    --navigation-indicator-width: 2px;
+  .tab {
+    position: relative;
+    min-height: 32px;
+    padding: 0 var(--s4);
+    border-radius: var(--r-control);
+    color: var(--text-2);
+    font: var(--type-label);
+    white-space: nowrap;
   }
-  .tabs ax-navigation-item {
-    margin-right: var(--s6);
+  /* Pressed from the room around the track too. */
+  .tab::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+  .tab[aria-pressed="true"] {
+    background: var(--segment);
+    color: var(--text-1);
+    box-shadow:
+      0 0 0 1px var(--rule),
+      0 1px 2px rgb(0 0 0 / 0.08);
+  }
+  .tab:not([aria-pressed="true"]):active {
+    background: var(--press);
+  }
+  @media (hover: hover) {
+    .tab:not([aria-pressed="true"]):hover {
+      background: var(--hover);
+      color: var(--text-1);
+    }
   }
   /* The next session that waits: how many do, and the way to the next. */
   .onward {
@@ -32,14 +57,18 @@
     min-width: var(--control);
     height: var(--control);
     padding: 0 var(--s1) 0 var(--s2);
+    border-radius: var(--r-control);
     color: var(--text-1);
+    transition: background-color var(--t-fade) var(--ease-out);
   }
   .onward:active {
     background: var(--press);
+    transition-duration: 0s;
   }
   @media (hover: hover) {
     .onward:hover {
       background: var(--hover);
+      transition-duration: 0s;
     }
   }
   /* The sessions it works for and waits on. */
