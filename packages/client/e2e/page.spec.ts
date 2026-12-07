@@ -1163,15 +1163,21 @@ test('stays at the end of the turns as a keyboard takes their room, and where th
   await expect.poll(() => atEnd(page)).toBe(true)
   // The keyboard opens under the end of the reply the person answers, which
   // stays in view though the turn no longer fits what is left of the room.
+  // A browser may lay out a new size a few frames after it is set: each step
+  // waits for the room to have it.
   const size = page.viewportSize() ?? { width: 390, height: 844 }
   const box = page.getByRole('textbox', { name: 'Message' })
+  const scroll = page.locator('main.scroll')
+  const room = () => scroll.evaluate((e) => e.clientHeight)
+  const full = await room()
   await box.click()
   await page.setViewportSize({ width: size.width, height: 400 })
+  await expect.poll(room).toBeLessThan(full)
   await expect.poll(() => atEnd(page)).toBe(true)
   await page.setViewportSize(size)
+  await expect.poll(room).toBe(full)
   await expect.poll(() => atEnd(page)).toBe(true)
   // Read up from it, the keyboard leaves the turns where they are.
-  const scroll = page.locator('main.scroll')
   const up = await scroll.evaluate((e) => {
     e.dispatchEvent(new WheelEvent('wheel'))
     e.scrollTop -= 200
@@ -1179,7 +1185,9 @@ test('stays at the end of the turns as a keyboard takes their room, and where th
   })
   await box.click()
   await page.setViewportSize({ width: size.width, height: 400 })
-  await expect.poll(() => scroll.evaluate((e) => e.scrollTop)).toBe(up)
+  await expect.poll(room).toBeLessThan(full)
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+  expect(await scroll.evaluate((e) => e.scrollTop)).toBe(up)
   await page.setViewportSize(size)
 })
 
