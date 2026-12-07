@@ -1,23 +1,58 @@
 @layer screens {
-  /* The terminal: the computer at home through a window, dark in both
-     themes, square and inset in the plane, never scrolled sideways. */
-  .terminal-window {
+  /* A pane's screen is the computer's console: one dark window under the
+     page's bar, in either theme, edge to edge. Its rows, and the tray of
+     what the person does there, keep the screen's keylines, as every
+     column does. */
+  .screen.window {
+    background: var(--term-bg);
+  }
+  .screen.window > .scroll {
+    padding-block: var(--head, 0px) var(--foot, 0px);
+  }
+  /* The tray: acrylic in the console's dark, its edge one hairline while
+     rows lie beneath it, as the bar's. */
+  .screen.window > .dock {
+    --acrylic-tint-color: var(--term-bg);
+    --acrylic-fallback-color: var(--term-bg);
+    --elevation-depth: 0;
+    background: color-mix(in srgb, var(--term-bg) 94%, transparent);
+  }
+  .screen.window > .dock::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: var(--term-rule);
+    opacity: 0;
+    transition: opacity var(--t-fade) var(--ease-out);
+  }
+  .screen.window.under > .dock::before {
+    opacity: 1;
+  }
+
+  /* The rows run from the console's top, a line under the bar, and what
+     scrolls follows their end. */
+  .screen-view {
     display: flex;
     flex-direction: column;
-    gap: var(--s1);
+    gap: var(--s2);
+    padding-block: var(--s3);
   }
   .terminal {
     margin: 0;
-    padding: var(--s2);
     overflow: hidden;
-    background: var(--term-bg);
     color: var(--term-fg);
     font-family: var(--mono);
-    line-height: 1.3;
+    /* As tall as a box-drawing glyph, so that the lines a TUI draws join. */
+    line-height: 1.2;
     white-space: pre;
     tab-size: 8;
     -webkit-user-select: text;
     user-select: text;
+  }
+  /* Rows cut at the right fade out there, as they go on past it. */
+  .terminal.cut {
+    mask-image: linear-gradient(to left, transparent, #000 var(--s6));
   }
   /* The pane's columns: a line longer than they are wraps where the pane
      wrapped it. */
@@ -49,48 +84,7 @@
     text-decoration: underline line-through;
   }
   .terminal-note {
-    color: var(--text-2);
+    color: var(--text-3);
     font: var(--type-caption);
-  }
-}
-
-@layer screens {
-  /* The screen of the computer is one dark window from the bar to the foot:
-     the pane's rows, then its keys, with what the agent asks floating over
-     them on paper. */
-  .screen.window {
-    background: var(--term-bg);
-  }
-  .screen.window > .scroll {
-    padding: var(--head, 0px) 0 var(--foot, 0px);
-  }
-  .screen.window > .scroll > * {
-    max-width: none;
-  }
-  .screen.window > .dock {
-    --acrylic-tint-color: var(--term-bg);
-    --acrylic-fallback-color: var(--term-bg);
-    --elevation-depth: 0;
-    background: var(--term-bg);
-  }
-  /* The window fills the room between the bar and the keys; the rows run
-     from its top, and what scrolls follows their end. */
-  .screen-view {
-    display: flex;
-    flex-direction: column;
-    gap: var(--s2);
-    min-height: 100%;
-  }
-  .screen-view .terminal-window {
-    flex: 1;
-  }
-  .screen-view .terminal {
-    flex: 1;
-    padding: var(--s2) var(--margin-end) var(--s2) var(--margin);
-  }
-  .screen-view .terminal-note,
-  .screen-view > .notice,
-  .screen.window .state {
-    padding-inline: var(--margin) var(--margin-end);
   }
 }

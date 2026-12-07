@@ -69,13 +69,13 @@ function useLines(text: string, ansi?: string): Run[][] {
   )
 }
 
-// Terminal shows what a pane shows, as a window onto the computer: dark in
-// both themes, in the colours its escapes name, its columns fitted to the
-// width it has. tmux gives a line the pane wrapped as one line, which wraps
-// here again at the pane's width, as the pane shows it. Agents draw their own
-// cursor, so the page draws none. Its rows of text run from the window's
-// top, which fills the room it is given: tmag leaves out the blank rows
-// under them, so a short screen shows at its top.
+// Terminal shows what a pane shows, in the colours its escapes name, its
+// columns fitted to the width it has: past the smallest size, its rows are
+// cut at the right, where they fade out, and a note under them says so.
+// tmux gives a line the pane wrapped as one line, which wraps here again at
+// the pane's width, as the pane shows it. Agents draw their own cursor, so
+// the page draws none. tmag leaves out the blank rows under the last, so a
+// short screen shows at the top of the room it is given.
 export function Terminal({ text, ansi, width }: { text: string; ansi?: string; width?: number }) {
   const lines = useLines(text, ansi)
   const cols = width ?? Math.max(1, ...lines.map((l) => l.reduce((n, r) => n + [...r.text].length, 0)))
@@ -99,8 +99,8 @@ export function Terminal({ text, ansi, width }: { text: string; ansi?: string; w
     return () => resized.disconnect()
   }, [cols])
   return (
-    <div class="terminal-window">
-      <pre class="terminal" ref={box} style={{ fontSize: `${size}px` }}>
+    <>
+      <pre class={cls('terminal', clipped && 'cut')} ref={box} style={{ fontSize: `${size}px` }}>
         <code class="rows" style={{ '--cols': String(cols) }}>
           {lines.map((line, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a screen's lines are its rows
@@ -115,6 +115,6 @@ export function Terminal({ text, ansi, width }: { text: string; ansi?: string; w
         </code>
       </pre>
       {clipped && <p class="terminal-note">Lines wider than this screen are cut at the right.</p>}
-    </div>
+    </>
   )
 }
