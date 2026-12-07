@@ -1,6 +1,6 @@
 {
   "name": "tmag-client",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "A page for your phone that works with the coding agents tmag knows on a computer at home",
   "license": "MIT",
