@@ -6,8 +6,9 @@ import (
 )
 
 // claudeEntry is a line of Claude Code's JSONL transcript. Each content block
-// of an assistant message is a line of its own; every user entry, prompt or
-// tool result, names the prompt whose turn it belongs to.
+// of an assistant message is a line of its own, with the message's id, model
+// and stop reason; every user entry, prompt or tool result, names the prompt
+// whose turn it belongs to.
 type claudeEntry struct {
 	Type        string       `json:"type"`
 	IsSidechain bool         `json:"isSidechain"`
@@ -20,8 +21,10 @@ type claudeEntry struct {
 		Origin claudeOrigin    `json:"origin"`
 	} `json:"attachment"`
 	Message struct {
-		ID      string          `json:"id"`
-		Content json.RawMessage `json:"content"`
+		ID         string          `json:"id"`
+		Model      string          `json:"model"`
+		StopReason string          `json:"stop_reason"`
+		Content    json.RawMessage `json:"content"`
 	} `json:"message"`
 }
 
@@ -35,22 +38,22 @@ type claudeOrigin struct {
 }
 
 // claudeTurns reads Claude Code's JSONL transcript. A turn is the run of
-// user entries that name the same prompt, as the hooks name it, with the
-// assistant entries after each; its reply is the text of the last assistant
-// message with any after its last user entry. Its prompts are its user
-// entries with an origin, a peer's message (a meta entry), and the
-// queued_command attachments of prompts that arrived while it ran. Tool
-// results, interruption notes, compaction summaries, local commands and
-// other meta entries are no prompts; a run the agent did not answer and no
-// prompt started, such as a local command's, is no turn.
+// user entries that name the same prompt, as the hooks name it, whatever
+// they hold, with the assistant entries after each; its reply is the text
+// of its last assistant message, once that message ends the turn
+// (claudeMessage). Its prompts are its user entries with an origin, a
+// peer's message (a meta entry), and the queued_command attachments of
+// prompts that arrived while it ran. Tool results, interruption notes,
+// compaction summaries, local commands, scheduled tasks' prompts and other
+// meta entries are no prompts; a run the agent did not answer and no prompt
+// started, such as a local command's, is no turn.
 type claudeTurns struct {
-	turn   Turn // the turn being read, its prompts last first; no ID yet before its last user entry
-	active bool // the agent wrote in it
+	turn     Turn // the turn being read, its prompts last first; no ID yet before its last user entry
+	answered bool // the agent wrote in it: its last message, which decides its reply, is read
 	// What was read since the last user entry: entries of the turn whose
 	// user entry comes next.
-	reply    claudeReply
-	prompts  []Prompt
-	answered bool
+	since   claudeMessage
+	prompts []Prompt
 }
 
 func (c *claudeTurns) line(b []byte) (Turn, bool) {
@@ -63,30 +66,27 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 		c.prompts = append(c.prompts, e.Attachment.Origin.prompt(words(e.Attachment.Prompt)))
 		return Turn{}, false
 	case e.Type == "assistant":
-		c.answered = true
-		c.reply.assistant(e)
+		c.since.assistant(e)
 		return Turn{}, false
-	case e.Type != "user" || e.PromptID == "" || (e.IsMeta && e.Origin.Kind != "peer"):
+	case e.Type != "user" || e.PromptID == "":
 		return Turn{}, false
 	}
-	// A user entry: what was read since belongs to its turn, and is that
-	// turn's reply when the entry is the turn's last.
+	// A user entry: what was read since belongs to its turn, whose last
+	// message is the first one read.
 	var done Turn
 	ended := false
-	switch c.turn.ID {
-	case e.PromptID:
-		c.active = c.active || c.answered
-	case "":
-		c.turn, c.active = Turn{ID: e.PromptID, Reply: c.reply.words()}, c.answered
-	default:
+	if c.turn.ID != e.PromptID {
 		done, ended = c.finish()
-		c.turn, c.active = Turn{ID: e.PromptID, Reply: c.reply.words()}, c.answered
+		c.turn, c.answered = Turn{ID: e.PromptID}, false
+	}
+	if !c.answered && c.since.read {
+		c.turn.Reply, c.answered = c.since.reply(), true
 	}
 	c.turn.Prompts = append(c.turn.Prompts, c.prompts...)
-	if e.IsMeta || e.Origin.Kind != "" {
+	if e.Origin.Kind == "peer" || (!e.IsMeta && e.Origin.Kind != "") {
 		c.turn.Prompts = append(c.turn.Prompts, e.Origin.prompt(words(e.Message.Content)))
 	}
-	c.reply, c.prompts, c.answered = claudeReply{}, nil, false
+	c.since, c.prompts = claudeMessage{}, nil
 	return done, ended
 }
 
@@ -96,23 +96,27 @@ func (c *claudeTurns) end() (Turn, bool) { return c.finish() }
 // finish gives the turn read, unless it is no turn.
 func (c *claudeTurns) finish() (Turn, bool) {
 	t := c.turn
-	if t.ID == "" || (len(t.Prompts) == 0 && !c.active) {
+	if t.ID == "" || (len(t.Prompts) == 0 && !c.answered) {
 		return Turn{}, false
 	}
 	t.Prompts = reversed(t.Prompts)
 	return t, true
 }
 
-// claudeReply takes assistant entries, last first, and keeps the text of the
-// last message with any, whose blocks share its id.
-type claudeReply struct {
-	have  bool     // the reply's message is found
-	msg   string   // its id
+// claudeMessage takes assistant entries, last first, and keeps the first
+// message read, the last one written, whose blocks share its id.
+type claudeMessage struct {
+	read  bool     // a message is read
+	id    string   // its id
+	model string   // the model that wrote it
+	stop  string   // why it stopped
 	text  []string // its text blocks, last first
-	ended bool     // an earlier message came after it
 }
 
-func (c *claudeReply) assistant(e claudeEntry) {
+func (m *claudeMessage) assistant(e claudeEntry) {
+	if m.read && (e.Message.ID != m.id || m.id == "") {
+		return // an earlier message
+	}
 	var blocks []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
@@ -120,30 +124,28 @@ func (c *claudeReply) assistant(e claudeEntry) {
 	if json.Unmarshal(e.Message.Content, &blocks) != nil {
 		return
 	}
-	var texts []string
+	m.read, m.id, m.model, m.stop = true, e.Message.ID, e.Message.Model, e.Message.StopReason
 	for i := len(blocks) - 1; i >= 0; i-- {
 		if blocks[i].Type == "text" && blocks[i].Text != "" {
-			texts = append(texts, blocks[i].Text)
+			m.text = append(m.text, blocks[i].Text)
 		}
-	}
-	switch {
-	case c.ended:
-	case !c.have:
-		if len(texts) > 0 {
-			c.have, c.msg, c.text = true, e.Message.ID, texts
-		}
-	case e.Message.ID == c.msg && c.msg != "":
-		c.text = append(c.text, texts...)
-	default:
-		c.ended = true
 	}
 }
 
-// words is the reply's text, its blocks in the order they were written.
-func (c *claudeReply) words() string {
-	parts := make([]string, 0, len(c.text))
-	for i := len(c.text) - 1; i >= 0; i-- {
-		parts = append(parts, c.text[i])
+// reply is the message's text, its blocks in the order they were written,
+// when the model ended its turn with it: it stopped of its own accord, not
+// to call a tool, whose result the turn goes on with, and was not cut off
+// before it said why it stopped. A message Claude Code wrote itself
+// (<synthetic>), such as an API error, a usage limit or what an interrupt
+// cut short, ends the turn with no reply; a failure's reason is the hooks'
+// to report.
+func (m *claudeMessage) reply() string {
+	if m.model == "<synthetic>" || m.stop == "" || m.stop == "tool_use" {
+		return ""
+	}
+	parts := make([]string, 0, len(m.text))
+	for i := len(m.text) - 1; i >= 0; i-- {
+		parts = append(parts, m.text[i])
 	}
 	return strings.Join(parts, "\n\n")
 }

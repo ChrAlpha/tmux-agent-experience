@@ -388,11 +388,14 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   `ctx.abort()`; oh-my-pi keeps the pane. Check that each payload names the
   socket, that its peer is the agent process, and that a stale session is
   refused while an idle Pi session refuses with `idle`.
-- Transcripts: `internal/transcript` reads Claude Code 2.1.319's JSONL (a
-  line per content block, each user entry's `promptId` the hooks'
-  `prompt_id`; a prompt is a user entry with an `origin`, a peer message a
-  meta entry whose `origin.kind` is `peer`, and a message that arrives
-  while a turn runs a `queued_command` attachment), Codex 0.167's rollout
+- Transcripts: `internal/transcript` reads Claude Code 2.1.337's JSONL (a
+  line per content block, each with its message's `model` and
+  `stop_reason`, the reply the text of a turn's last message when the model
+  ended the turn with it; every user entry, whatever it holds, belongs to
+  the turn its `promptId`, the hooks' `prompt_id`, names; a prompt is a
+  user entry with an `origin`, a peer message a meta entry whose
+  `origin.kind` is `peer`, and a message that arrives while a turn runs a
+  `queued_command` attachment), Codex 0.167's rollout
   (`task_started`, a `UserMessage` item for each prompt, and `task_complete`
   with `turn_id` and `last_agent_message`), and Pi 1.5.0's and oh-my-pi
   18.18.6's session files (an entry per message, a user message's entry id

@@ -212,7 +212,13 @@ export function addTurn(a: Agent, turn: { id: string; peer?: string; prompt?: st
     {
       type: 'assistant',
       isSidechain: false,
-      message: { id: `m-${turn.id}`, role: 'assistant', content: [{ type: 'text', text: turn.reply }] },
+      message: {
+        id: `m-${turn.id}`,
+        role: 'assistant',
+        model: 'fake',
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text: turn.reply }],
+      },
     },
   ]
   const path = join(dir(), 'work', a.name, `${a.session}.jsonl`)
