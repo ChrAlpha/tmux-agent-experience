@@ -290,7 +290,8 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   to the daemon, runs tmag as the agent's tool, so tmag sees an agent
   calling, a peer's prompt under tmag's first line included; `/pretool`
   runs one PreToolUse event, for hook-cost tests, `sleep`, alone or
-  followed by words, starts a turn that only `/end` or an interrupt ends
+  followed by words (or on a peer prompt's last line), starts a turn that
+  only `/end` or an interrupt ends
   before a minute is up, for tests that act while a turn runs, and `/quit`
   ends an idle agent and its session, as the agents' own does. The same
   binary answers `--version` and `plugin …` as a fake host CLI. Plugin
