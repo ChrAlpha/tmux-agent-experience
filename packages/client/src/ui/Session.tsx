@@ -1,11 +1,11 @@
 import './Session.css'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect } from 'preact/hooks'
 import { quitOf } from '../agents'
 import type { Computer } from '../computer'
 import type { Session as S } from '../contract'
 import { hash, type View } from '../route'
 import { called, computers, go, labelOf, nextAfter, now, title, waits, whereIs } from '../store'
-import { agentName, ago, asOf, find, helpers, paneOf, shared, ties } from '../view'
+import { agentName, ago, asOf, find, helpers, paneOf, shared, status, ties } from '../view'
 import { Navigation } from './axiom'
 import { Changes } from './Changes'
 import { Composer } from './Composer'
@@ -19,7 +19,7 @@ import { Header, Screen } from './kit/Screen'
 import { say } from './kit/Snackbar'
 import { State } from './kit/State'
 import { Place, place } from './kit/Tag'
-import { Requests } from './Requests'
+import { RequestRow } from './Requests'
 import { join, word } from './Row'
 import { ScreenView } from './ScreenView'
 import { Scroller } from './Scroller'
@@ -31,9 +31,9 @@ type Mode = 'turns' | View
 const named: Record<Mode, string> = { turns: 'Turns', screen: 'Screen', changes: 'Changes' }
 
 // Session is one session of a computer: where it runs and what it does, its
-// turns, the screen of the pane that shows it and what its directory
-// changed, where its computer serves each, what it asks, and the box to
-// prompt it. From there the person goes on to the next session that waits
+// turns, which end in what it asks, the screen of the pane that shows it
+// and what its directory changed, where its computer serves each, and the
+// box to prompt it. From there the person goes on to the next session that waits
 // on them, shows it in tmux, starts another agent where it runs, or ends
 // this one. Which of turns, screen and changes shows is in the address,
 // and 1, 2 and 3 show each where it does; g shows it in tmux.
@@ -52,9 +52,6 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
   const mode = modes.includes(asked) ? asked : 'turns'
   const showScreen = mode === 'screen'
   const gone = c.loaded.value && !s
-  // While the person reads up the turns, what the session asks folds to its
-  // line, and unfolds as they come back to the end.
-  const [reading, setReading] = useState(false)
   const pick = (m: Mode) =>
     go({ name: 'session', at: c.name, id, ...(m === 'turns' ? {} : { view: m }) }, { replace: true })
   const tabs = modes.length > 1 && !gone && !ambiguous
@@ -145,9 +142,7 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
       dock={
         !gone && !ambiguous ? (
           <>
-            {s && (
-              <Requests c={c} s={s} focus={request} folded={mode !== 'turns' || reading} open={() => pick('screen')} />
-            )}
+            {s && mode !== 'turns' && <RequestRow c={c} s={s} />}
             {showScreen && c.can('keys') && c.screenOf(id).value.value?.screen ? (
               <KeyBar c={c} target={id} say={say} />
             ) : (
@@ -157,7 +152,7 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
         ) : undefined
       }
     >
-      <Scroller key={mode} onReading={setReading}>
+      <Scroller key={mode} newest={mode === 'turns' && s ? (s.state === 'blocked' ? status(s) : '') : undefined}>
         {ambiguous ? (
           <State kind="error">
             <p class="empty">More than one agent runs a session by this id, and tmag names none of them by it.</p>
@@ -170,12 +165,8 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
           <ScreenView c={c} target={id} />
         ) : mode === 'changes' ? (
           <Changes c={c} id={id} s={s} put={() => pick('turns')} />
-        ) : !c.can('read') ? (
-          <State>
-            <p class="empty">tmag on this computer does not read a session's turns.</p>
-          </State>
         ) : (
-          <Turns c={c} id={id} s={s} say={say} watch={() => pick('screen')} />
+          <Turns c={c} id={id} s={s} request={request} say={say} screen={() => pick('screen')} />
         )}
       </Scroller>
     </Screen>

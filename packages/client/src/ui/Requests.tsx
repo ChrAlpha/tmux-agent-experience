@@ -1,14 +1,14 @@
 import './Requests.css'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 import type { Computer } from '../computer'
 import type { Request, Session } from '../contract'
 import { answered, explain } from '../explain'
 import { ask, asked, described, permission, type Question, shown, unanswerable } from '../requests'
-import { hash } from '../route'
-import { nextAfter } from '../store'
+import { hash, type Route } from '../route'
+import { go, nextAfter } from '../store'
 import { can } from '../view'
 import { type Decide, Decision } from './Decision'
-import { Down } from './icons'
+import { Down, Next } from './icons'
 import { useAction } from './kit/action'
 import { Button } from './kit/Button'
 import { cls } from './kit/cls'
@@ -17,72 +17,64 @@ import { Paper } from './kit/Paper'
 import { say } from './kit/Snackbar'
 import { Markdown } from './Markdown'
 
-// Requests shows a card for each request the session waits on that this page
-// has not answered. A card keeps what is typed in it while the watch reports
-// the session again. The request a link named comes into view, marked; one
-// no longer open says so. Folded, as over a screen or a patch, they take one
-// line until the person shows them.
+// waiting are the requests a session waits on that this page has not
+// answered.
+function waiting(c: Computer, s: Session): Request[] {
+  const decided = c.decided.value
+  return s.state === 'blocked' ? s.requests.filter((r) => !decided.has(r.id)) : []
+}
+
+// Requests shows a card for each request the session waits on that this
+// page has not answered, at the end of its turns, where what it asks
+// follows what it did. A card keeps what is typed in it while the watch
+// reports the session again. The request a link named is marked; one no
+// longer open, and not answered here, says so.
 export function Requests({
   c,
   s,
   focus,
-  folded = false,
   open: openScreen,
 }: {
   c: Computer
   s: Session
   focus?: string
-  folded?: boolean
   /** Opens the session's screen, where the agent's own dialog waits. */
   open: () => void
 }) {
-  const [shown, setShown] = useState(false)
-  const decided = c.decided.value
-  const open = s.state === 'blocked' ? s.requests.filter((r) => !decided.has(r.id)) : []
-  const gone = !!focus && !open.some((r) => r.id === focus)
-  // The request a link named stays in view as the cards before it read
-  // what they ask and grow, until the person scrolls them.
-  const cards = useRef<HTMLDivElement>(null)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: the cards it watches come and go with the open requests
-  useLayoutEffect(() => {
-    const el = cards.current
-    if (!el || !focus) return
-    let moved = false
-    const keep = () => moved || el.querySelector('.card.focus')?.scrollIntoView({ block: 'nearest' })
-    const grown = new ResizeObserver(keep)
-    for (const card of el.querySelectorAll('.card')) grown.observe(card)
-    const scrolled = () => {
-      moved = true
-    }
-    el.addEventListener('touchmove', scrolled, { passive: true })
-    el.addEventListener('wheel', scrolled, { passive: true })
-    keep()
-    return () => {
-      grown.disconnect()
-      el.removeEventListener('touchmove', scrolled)
-      el.removeEventListener('wheel', scrolled)
-    }
-  }, [focus, open.length])
+  const open = waiting(c, s)
+  const gone = !!focus && !open.some((r) => r.id === focus) && !c.decided.value.has(focus)
   if (!open.length && !gone) return null
-  const fold = folded && !!open.length
-  const first = open[0]
   return (
-    <div class="cards" ref={cards}>
-      {fold && first && (
-        <Paper edge="needs" class="fold-bar">
-          <button class="fold" type="button" aria-expanded={shown} onClick={() => setShown(!shown)}>
-            <span class="ask">{open.length > 1 ? `${open.length} requests wait` : ask(first)}</span>
-            <Down />
-          </button>
-        </Paper>
-      )}
-      <div class="card-list" hidden={fold && !shown}>
-        {gone && <p class="card muted">The request this link names is no longer open.</p>}
-        {open.map((r) => (
-          <Card key={r.id} c={c} s={s} r={r} focus={r.id === focus} openScreen={openScreen} />
-        ))}
-      </div>
+    <div class="cards">
+      {gone && <p class="card muted">The request this link names is no longer open.</p>}
+      {open.map((r) => (
+        <Card key={r.id} c={c} s={s} r={r} focus={r.id === focus} openScreen={openScreen} />
+      ))}
     </div>
+  )
+}
+
+// RequestRow is what a session asks, over its screen or its changes: one
+// line with its pink edge, which opens the turns at its card.
+export function RequestRow({ c, s }: { c: Computer; s: Session }) {
+  const open = waiting(c, s)
+  const first = open[0]
+  if (!first) return null
+  const to: Route = { name: 'session', at: c.name, id: s.id, request: first.id }
+  return (
+    <Paper edge="needs" class="request-row">
+      <a
+        class="ask-row"
+        href={hash(to)}
+        onClick={(e) => {
+          e.preventDefault()
+          go(to, { replace: true })
+        }}
+      >
+        <span class="ask">{open.length > 1 ? `${open.length} requests wait` : ask(first)}</span>
+        <Next />
+      </a>
+    </Paper>
   )
 }
 

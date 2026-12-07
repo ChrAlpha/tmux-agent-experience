@@ -313,8 +313,8 @@
   .screen.under > .dock {
     --elevation-depth: 8;
   }
-  /* What stays at the foot never grows over the bar: what it asks gives way
-     first, scrolling in itself. */
+  /* What stays at the foot never grows over the bar: it scrolls in itself
+     first. */
   .dock-in {
     display: flex;
     flex-direction: column;
@@ -606,7 +606,8 @@
   }
 
   /* The snackbar: what became of what the person did, over the foot of the
-     screen they look at, one at a time. */
+     screen they look at, one at a time, over the way to the newest where
+     that shows. */
   .snack-slot {
     position: absolute;
     inset-inline: var(--margin) var(--margin-end);
@@ -615,6 +616,43 @@
     display: flex;
     justify-content: center;
     pointer-events: none;
+  }
+  .screen:has(> .to-newest) > .snack-slot {
+    bottom: calc(var(--foot, 0px) + var(--s3) + var(--control-compact) + var(--s2));
+  }
+  /* The way back to the newest of what scrolls, while its end is out of
+     view: a small round button at the foot of the reading room, or, while
+     the session asks something, what it asks on a pink pill. It lies over
+     what scrolls and moves nothing. */
+  .to-newest {
+    position: absolute;
+    right: var(--gutter-end);
+    bottom: calc(var(--foot, 0px) + var(--s3));
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s1);
+    min-width: var(--control-compact);
+    height: var(--control-compact);
+    padding: 0 12px;
+    border-radius: calc(var(--control-compact) / 2);
+    background: var(--sheet-raised);
+    color: var(--text-1);
+    font: var(--type-label);
+    box-shadow:
+      0 3px 5px -1px rgb(0 0 0 / 0.2),
+      0 6px 10px 0 rgb(0 0 0 / 0.14),
+      0 1px 18px 0 rgb(0 0 0 / 0.12);
+    animation: rise var(--t-fade) var(--enter);
+  }
+  .to-newest.needs {
+    padding: 0 var(--s3) 0 var(--s4);
+    background: var(--needs);
+    color: var(--on-fill);
+  }
+  .to-newest:active {
+    filter: brightness(0.92);
   }
   .snackbar {
     display: flex;
@@ -1065,6 +1103,7 @@
   @media (prefers-reduced-motion: reduce) {
     .scroll,
     .snackbar,
+    .to-newest,
     .menu-list {
       animation: fade-in 100ms linear;
     }
@@ -1104,7 +1143,8 @@
     .btn.danger {
       border: 1px solid ButtonText;
     }
-    .snackbar {
+    .snackbar,
+    .to-newest {
       border: 1px solid CanvasText;
     }
     /* A cell keeps its edge where the system draws no shadow, the chosen

@@ -8,41 +8,65 @@ import { hash } from '../route'
 import { title } from '../store'
 import { cut, paneOf, span, status, step, unwritten } from '../view'
 import { Surface } from './axiom'
-import { Copy, Down } from './icons'
+import { Copy, Down, Next } from './icons'
 import { cls } from './kit/cls'
 import type { Say } from './kit/Snackbar'
 import { Dots, State } from './kit/State'
 import { Markdown } from './Markdown'
-import { useFollow, useHold } from './Scroller'
-import { Glance } from './Terminal'
+import { Requests } from './Requests'
+import { useFollow } from './Scroller'
+
+// newest is what of the turns the person reads first: the request a link
+// named, what the session asks, a prompt on its way, what the turn that
+// runs does, else the last turn.
+const newest = (t: HTMLElement) =>
+  t.querySelector('.card.focus') ??
+  t.querySelector('.cards') ??
+  t.querySelector('.prompt.sent') ??
+  t.querySelector(':scope > .running') ??
+  t.querySelector(':scope > .turn:last-of-type')
 
 // Turns are a session's last turns, which say so at their top where there
 // may be older ones: what it was given and what it answered, then what the
-// page sent it that they do not show yet, and what it does in the turn it
-// runs.
+// session does now, what it asks or what it does in the turn it runs, and
+// what the page sent it that they do not show yet.
 export function Turns({
   c,
   id,
   s,
+  request,
   say,
-  watch,
+  screen,
 }: {
   c: Computer
   id: string
   s: S | undefined
+  /** The request a link named. */
+  request?: string
   say: Say
-  watch: () => void
+  /** Opens the session's screen. */
+  screen: () => void
 }) {
   const read = c.turnsOf(id).value
   const sent = c.sentTo(id).value
   const follow = useFollow()
-  const before = useRef(sent.length)
-  // biome-ignore lint/correctness/useExhaustiveDependencies: what is read, the state, or what was sent changes what shows; a prompt the person unfolds does not move the scroller
+  const timeline = useRef<HTMLDivElement>(null)
+  // The newest comes into view as it changes, where the person follows;
+  // what the person just sent, or a link just named, whatever they read.
+  const was = useRef<{ unit: Element | null; sent: number; request?: string }>({
+    unit: null,
+    sent: sent.length,
+    request,
+  })
   useLayoutEffect(() => {
-    // What the person just sent brings them to the end.
-    follow(sent.length > before.current)
-    before.current = sent.length
-  }, [follow, read, s?.state, sent])
+    const t = timeline.current
+    if (!t) return
+    const unit = newest(t)
+    const now = sent.length > was.current.sent || request !== was.current.request
+    const moved = unit !== was.current.unit
+    was.current = { unit, sent: sent.length, request }
+    if (moved || now) follow(unit, now)
+  })
   const turns = read.value
   // What the transcript holds may lag what tmag reported, and no event
   // follows: the reply of a turn an idle session ended, which Claude Code
@@ -61,14 +85,27 @@ export function Turns({
     return () => clearTimeout(again)
   }, [c, id, s, turns, sent])
   const shown = sent.map((p) => <PromptText key={`sent-${p.id}`} p={{ text: p.text }} sent={s?.state ?? 'idle'} />)
-  if (!turns) {
+  // What the session does now, what it works on in the turn it runs or
+  // what it asks, ends the turns where it stays, whether or not they show
+  // its turn yet: a card keeps what is typed in it.
+  const live =
+    s?.state === 'working' ? (
+      <Running key="running" c={c} id={id} s={s} screen={screen} />
+    ) : (
+      s && <Requests key="asks" c={c} s={s} focus={request} open={screen} />
+    )
+  if (!c.can('read') || !turns) {
     // A session of a computer that has not answered since the page opened,
     // as one an alert or a reload links to, is not known yet: its turns are
     // read once the computer answers and shows it.
     const unknown = !s && !c.loaded.value && !c.live.value && !!c.problem.value
     return (
-      <div class="timeline">
-        {read.error ? (
+      <div class="timeline" ref={timeline}>
+        {!c.can('read') ? (
+          <State>
+            <p class="empty">tmag on this computer does not read a session's turns.</p>
+          </State>
+        ) : read.error ? (
           <State kind="error">
             <p class="empty error">{explain(read.error)}</p>
           </State>
@@ -81,24 +118,25 @@ export function Turns({
             <p class="empty">Reading its turns…</p>
           </State>
         )}
+        {live}
         {shown}
       </div>
     )
   }
-  // The turn that works is the last one read, unless tmag names another,
-  // which the transcript does not show yet. One that asks has its card
-  // right below the turns.
-  const running = s && s.state === 'working' ? s : undefined
+  // The last turn read is the one that runs, or asks, unless tmag names
+  // another, which the transcript does not show yet: what it does now
+  // follows it in place of its reply.
   const last = turns[turns.length - 1]
-  const runsLast = running && last && (!running.turn || running.turn === last.id)
+  const active = !!s && (s.state === 'working' || s.state === 'blocked')
+  const endsLast = active && !!last && (!s.turn || s.turn === last.id)
   // Why they were not read again, where the page's strip does not say it,
   // as it does of a computer that does not answer.
   const unread = c.live.value && read.error
   return (
-    <div class="timeline">
+    <div class="timeline" ref={timeline}>
       {turns.length >= lastTurns && <p class="older">Its last {lastTurns} turns</p>}
       {turns.map((turn, i) => {
-        const runs = runsLast && turn === last
+        const ends = endsLast && turn === last
         return (
           <article class="turn" key={turn.id || i}>
             {turn.prompts.map((p, j) => (
@@ -108,21 +146,17 @@ export function Turns({
             {turn.reply ? (
               <Reply c={c} id={id} turn={turn} last={turn === last} say={say} />
             ) : (
-              !runs &&
-              !(s?.state === 'blocked' && turn === last) && (
-                <p class="muted no-reply">{c.stopped(id, turn.id) ? 'Stopped' : 'No reply'}</p>
-              )
+              !ends && <p class="muted no-reply">{c.stopped(id, turn.id) ? 'Stopped' : 'No reply'}</p>
             )}
-            {runs && <Running c={c} id={id} s={running} watch={watch} />}
           </article>
         )
       })}
-      {!turns.length && !running && !sent.length && (
+      {!turns.length && !active && !sent.length && (
         <State>
           <p class="empty">No turns yet.</p>
         </State>
       )}
-      {running && !runsLast && <Running c={c} id={id} s={running} watch={watch} />}
+      {live}
       {shown}
       {unread && <p class="muted error">{explain(unread)}</p>}
     </div>
@@ -138,42 +172,48 @@ function elapsed(since: string | undefined, at: number): string {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
 }
 
-// Running is what a session does in the turn it works on: what it says it
-// works on, as its pane's title, read with its screen, says, for how long,
-// and the tool it runs, with the last rows its pane shows, which open its
+// Running is what a session does in the turn it works on, in a line: what
+// it says it works on, as its pane's title, read with its screen, says, for
+// how long, and the tool it runs; where a pane shows it, the line opens its
 // screen. Where tmag has heard nothing from it for long, with no tool
 // running, it says so, as the guess it is.
-function Running({ c, id, s, watch }: { c: Computer; id: string; s: S; watch: () => void }) {
+function Running({ c, id, s, screen }: { c: Computer; id: string; s: S; screen: () => void }) {
   const at = useSecond(true)
-  const screen = paneOf(c.view.value, s) ? c.screenOf(id).value.value : undefined
-  const said = screen?.title
+  const pane = c.can('read') && !!paneOf(c.view.value, s)
+  const said = pane ? c.screenOf(id).value.value?.title : undefined
   const doing = step(c.view.value, s, c.pulse.value.value, c.live.value, at)
+  const line = (
+    <>
+      <span class="word working">{said || status(s)}</span>
+      <span class="running-time"> · {elapsed(s.since, at)}</span>
+      {doing && doing.kind !== 'quiet' && <span class="running-step"> · {doing.text}</span>}
+    </>
+  )
   return (
     <div class="running">
       <Dots />
-      <p class="running-line">
-        <span class="word working">{said || status(s)}</span>
-        <span class="running-time"> · {elapsed(s.since, at)}</span>
-        {doing && doing.kind !== 'quiet' && <span class="running-step"> · {doing.text}</span>}
-      </p>
+      {pane ? (
+        <a
+          class="running-line"
+          href={hash({ name: 'session', at: c.name, id, view: 'screen' })}
+          onClick={(e) => {
+            e.preventDefault()
+            screen()
+          }}
+        >
+          <span class="running-text">{line}</span>
+          <Next />
+        </a>
+      ) : (
+        <p class="running-line">
+          <span class="running-text">{line}</span>
+        </p>
+      )}
       {doing?.kind === 'quiet' && (
         <p class="running-quiet">
           tmag has heard nothing from it for {span(doing.ms, true)} and no tool runs. It may be thinking, or asking
           something on its screen that tmag cannot see.
         </p>
-      )}
-      {screen && (
-        <a
-          class="tail"
-          href={hash({ name: 'session', at: c.name, id, view: 'screen' })}
-          aria-label="Its screen"
-          onClick={(e) => {
-            e.preventDefault()
-            watch()
-          }}
-        >
-          <Glance text={screen.text} ansi={screen.ansi} rows={6} />
-        </a>
       )}
     </div>
   )
@@ -193,13 +233,12 @@ async function whole(c: Computer, id: string, turn: Turn, last: boolean): Promis
 // Reply is what an agent answered, as Markdown, with a way to copy it as it
 // wrote it, where the browser lets the page write to the clipboard. A reply
 // tmag cut at 16 KiB shows all of it once the person asks, where tmag reads
-// it whole, and is copied whole there; else what shows is copied, which
-// says it is cut.
+// it whole, under where they read, and is copied whole there; else what
+// shows is copied, which says it is cut.
 function Reply({ c, id, turn, last, say }: { c: Computer; id: string; turn: Turn; last: boolean; say: Say }) {
   // The reply as read whole once the person asked to see all of it.
   const [all, setAll] = useState<string>()
   const [reading, setReading] = useState(false)
-  const hold = useHold()
   const text = all ?? turn.reply
   const copies = typeof navigator.clipboard?.writeText === 'function'
   const short = all === undefined && cut(turn)
@@ -212,8 +251,6 @@ function Reply({ c, id, turn, last, say }: { c: Computer; id: string; turn: Turn
       .then(
         (t) => {
           if (t === undefined) return say('tmag on this computer reads only its first 16 KiB.', true)
-          // What shows grows under where the person reads it.
-          hold()
           setAll(t)
         },
         (e) => say(explain(e), true),

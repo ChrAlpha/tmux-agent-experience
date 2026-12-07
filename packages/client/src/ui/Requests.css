@@ -1,16 +1,11 @@
 @layer screens {
-  /* What a session asks: paper over the composer, a pink edge on top, the
-     kind over the thing to decide, the decision at its foot. */
+  /* What a session asks: paper at the end of its turns, a pink edge on
+     top, the kind over the thing to decide, the decision at its foot. */
   .cards {
-    max-height: calc(var(--app-height, 100dvh) * 0.5);
-    overflow: hidden auto;
-    margin: calc(-1 * var(--s2)) calc(-1 * var(--s3)) 0;
-    padding: var(--s2) var(--s3) var(--s3);
-  }
-  .card-list {
     display: flex;
     flex-direction: column;
     gap: var(--s3);
+    margin-top: var(--s2);
   }
   .card {
     padding: var(--s4) var(--s4) var(--s3);
@@ -57,32 +52,49 @@
   .card summary::-webkit-details-marker {
     display: none;
   }
-  /* The chevron that ends a row, its full input's or the folded cards'
-     line, turns as what it folds shows. */
-  .fold .icon,
+  /* Over a screen or a patch: one line with its pink edge, a row that
+     ends in a chevron and opens the turns at its card. */
+  .request-row {
+    margin-bottom: var(--s2);
+  }
+  .ask-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s3);
+    min-height: 48px;
+    padding: var(--s1) var(--s4);
+    color: var(--text-1);
+  }
+  .ask-row:active {
+    background: var(--press);
+  }
+  .ask-row .ask {
+    font: var(--type-label);
+  }
+  .ask-row .icon {
+    flex: none;
+    color: var(--text-2);
+  }
+  /* The chevron that ends the row of its full input turns as the input
+     shows. */
   .card summary .icon {
     flex: none;
     color: var(--text-2);
     transition: transform var(--t-fade) var(--standard);
   }
-  .fold[aria-expanded="true"] .icon,
   .card details[open] summary .icon {
     transform: rotate(180deg);
   }
   @media (prefers-reduced-motion: reduce) {
-    .fold .icon,
     .card summary .icon {
       transition: none;
     }
   }
   .card details pre {
     margin-top: var(--s1);
-    max-height: 30vh;
-    overflow-y: auto;
   }
   .card .plan {
-    max-height: 40vh;
-    overflow-y: auto;
     margin-bottom: var(--s3);
   }
   .card .muted {
@@ -170,23 +182,6 @@
   }
   .card .actions {
     margin-top: var(--s3);
-  }
-  /* Folded over a screen or a patch: one line with its pink edge, a row
-     that ends in a chevron. */
-  .fold-bar {
-    margin-bottom: var(--s2);
-  }
-  .fold {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s3);
-    width: 100%;
-    min-height: 48px;
-    padding: var(--s1) var(--s4);
-  }
-  .fold .ask {
-    font: var(--type-label);
   }
   p.card.muted {
     padding: var(--s3) 0;

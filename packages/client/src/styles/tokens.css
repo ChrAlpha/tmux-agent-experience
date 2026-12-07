@@ -162,7 +162,7 @@
   /* What sits on the computer's window reads as on a dark page, in either
      theme: the dark theme's values for text and controls. */
   .screen.window > .scroll,
-  .screen.window .dock-in > :not(.cards) {
+  .screen.window .dock-in > :not(.request-row) {
     color-scheme: dark;
     --text-1: rgb(255 255 255 / 0.87);
     --text-2: rgb(255 255 255 / 0.6);
