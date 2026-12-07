@@ -15,6 +15,7 @@ import { CodeBlock } from './kit/CodeBlock'
 import { Confirm, useRefocus } from './kit/Confirm'
 import { useSecond } from './kit/clock'
 import { cls } from './kit/cls'
+import { Fold } from './kit/Fold'
 import { focusOn, nowhere } from './kit/focus'
 import { Notice } from './kit/Notice'
 import { Paper } from './kit/Paper'
@@ -35,7 +36,7 @@ export function Computers() {
           <Machine key={c.name} c={c} />
         ))}
         <div class="computers-end">
-          <Button href={hash({ name: 'add' })} class="hang">
+          <Button href={hash({ name: 'add' })}>
             <Plus />
             Add a computer
           </Button>
@@ -153,7 +154,7 @@ function Devices({ c }: { c: Computer }) {
     if (!live) return null
     return (
       <div class="part">
-        <h3 class="overline">Devices</h3>
+        <h3 class="group-name">Devices</h3>
         {read.error ? (
           <Notice tone="danger" role="status">
             {explain(read.error)}
@@ -210,7 +211,7 @@ function Devices({ c }: { c: Computer }) {
   const known = !!asking && fresh(read, asking.after)
   return (
     <div class="part" ref={part}>
-      <h3 class="overline">Devices</h3>
+      <h3 class="group-name">Devices</h3>
       {read.error && (
         <Notice tone="danger" role="status">
           Not read again: {explain(read.error)}
@@ -304,26 +305,31 @@ function DeviceRow({
 // the list shows them: the person asks for them where they need one, to
 // revoke a device there, or to find the one a notice names.
 function Ids({ rows, mine }: { rows: readonly Device[]; mine: string }) {
+  const [open, setOpen] = useState(false)
   return (
-    <details class="ids">
-      <summary>
+    <div class="ids">
+      <button class="disclose" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>
           Ids for <code>tmag auth</code>
         </span>
         <Down />
-      </summary>
-      <dl>
-        {rows.map((d) => (
-          <div class="id-row" key={d.id}>
-            <dt>
-              {d.label}
-              {d.id === mine && <span class="mine"> · this device</span>}
-            </dt>
-            <dd class="id">{d.id}</dd>
-          </div>
-        ))}
-      </dl>
-    </details>
+      </button>
+      {open && (
+        <Fold>
+          <dl>
+            {rows.map((d) => (
+              <div class="id-row" key={d.id}>
+                <dt>
+                  {d.label}
+                  {d.id === mine && <span class="mine"> · this device</span>}
+                </dt>
+                <dd class="id">{d.id}</dd>
+              </div>
+            ))}
+          </dl>
+        </Fold>
+      )}
+    </div>
   )
 }
 
@@ -391,7 +397,7 @@ function Invite({ c }: { c: Computer }) {
             <Check />
             {used.label} is paired.
           </p>
-          <div class="actions hang">
+          <div class="actions">
             <Button data-lead onClick={done}>
               Done
             </Button>
@@ -412,7 +418,7 @@ function Invite({ c }: { c: Computer }) {
       ) : made ? (
         <>
           <Paper depth={2} class="code-paper">
-            <p class="overline">Code for {made.label}</p>
+            <p class="group-name">Code for {made.label}</p>
             <p class="code" data-lead tabIndex={-1}>
               {grouped(made.code)}
             </p>
@@ -424,14 +430,14 @@ function Invite({ c }: { c: Computer }) {
               ? `Open ${location.origin}/#/add on it, name the computer ${c.name}, and enter the code.`
               : `Open ${location.origin} on it and enter the code.`}
           </p>
-          <div class="actions hang">
+          <div class="actions">
             <Button onClick={done}>Hide the code</Button>
           </div>
         </>
       ) : open ? (
         <form class="invite-form" onSubmit={make}>
           <div class="form-field">
-            <label class="overline" for={`${ids}-label`}>
+            <label class="group-name" for={`${ids}-label`}>
               New device
             </label>
             <input
@@ -462,7 +468,7 @@ function Invite({ c }: { c: Computer }) {
           </div>
         </form>
       ) : (
-        <Button class="hang" data-lead disabled={!c.live.value} onClick={() => setOpen(true)}>
+        <Button data-lead disabled={!c.live.value} onClick={() => setOpen(true)}>
           <Plus />
           Pair another device
         </Button>
@@ -495,6 +501,7 @@ function Validity({ made, at }: { made: Made; at: number }) {
 // phone through ntfy, to the topic of every computer's alerts. A computer
 // that does not say which it is serves nothing, this included.
 function Alerts({ c }: { c: Computer }) {
+  const [open, setOpen] = useState(false)
   const info = c.info.value
   if (!info?.instance) return null
   if (info.notify) {
@@ -507,25 +514,33 @@ function Alerts({ c }: { c: Computer }) {
   }
   const topic = ourTopic()
   return (
-    <details class="part alerts">
-      <summary>
+    <div class="part alerts">
+      <button class="alerts-row" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span class="alerts-text">
           <span class="alerts-title">{info.notify === false ? 'Alerts off' : 'Alerts'}</span>
           <span class="alerts-what">Send them to your phone with ntfy</span>
         </span>
         <Down />
-      </summary>
-      <div class="alerts-how">
-        <p>
-          Add these lines to <code>~/.tmux.conf</code> on {title(c)}:
-        </p>
-        <CodeBlock lang="tmux" what="the lines" code={`${alertLine}\n${notifyLine(location.origin, c.name, topic)}`} />
-        <p>
-          Subscribe to <code class="topic">{topic}</code> in the ntfy app, reload tmux's configuration, then run{' '}
-          <code>tmag notify</code> to test.
-        </p>
-      </div>
-    </details>
+      </button>
+      {open && (
+        <Fold>
+          <div class="alerts-how">
+            <p>
+              Add these lines to <code>~/.tmux.conf</code> on {title(c)}:
+            </p>
+            <CodeBlock
+              lang="tmux"
+              what="the lines"
+              code={`${alertLine}\n${notifyLine(location.origin, c.name, topic)}`}
+            />
+            <p>
+              Subscribe to <code class="topic">{topic}</code> in the ntfy app, reload tmux's configuration, then run{' '}
+              <code>tmag notify</code> to test.
+            </p>
+          </div>
+        </Fold>
+      )}
+    </div>
   )
 }
 
@@ -572,7 +587,7 @@ function Forget({ c, manages }: { c: Computer; manages: boolean }) {
     <div class="forget-part" ref={part}>
       <Button
         kind="neutral"
-        class="forget hang"
+        class="forget"
         hidden={asking !== null}
         onClick={() => {
           setAsking(c.begun)

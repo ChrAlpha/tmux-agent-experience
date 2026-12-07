@@ -20,7 +20,6 @@
   "dependencies": {
     "@ax-design/acrylic": "0.3.2",
     "@ax-design/elevation": "0.2.3",
-    "@ax-design/navigation": "0.2.1",
     "@ax-design/pressure": "0.2.2",
     "@ax-design/reveal-highlight": "0.7.2",
     "@ax-design/surface": "0.4.4",

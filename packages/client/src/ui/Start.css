@@ -1,6 +1,6 @@
 @layer screens {
   /* The start sheet: what to start and where, in groups under their
-     overlines, and Start at its foot. */
+     names, and Start at its foot. */
   .start .start-form {
     display: flex;
     flex-direction: column;
@@ -22,7 +22,10 @@
     min-height: 64px;
     padding: var(--s3) 0;
     border-block: 1px solid var(--rule);
-    transition: background-color var(--t-press) linear;
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  .start .where-row:is(:hover, :active) {
+    transition-duration: 0s;
   }
   .start .where-row:active {
     background: var(--press);
@@ -128,14 +131,14 @@
     display: flex;
     flex-direction: column;
     gap: var(--s2);
-    padding-left: var(--s8);
+    padding-left: calc(18px + var(--s3));
   }
   .start .check + .branch {
     margin-top: calc(-1 * var(--s1));
   }
   .start .check + .start-hint {
     margin-top: calc(-1 * var(--s1));
-    padding-left: var(--s8);
+    padding-left: calc(18px + var(--s3));
   }
   /* A box out of use for what else was chosen keeps its place, quieter,
      and so does what it brought. */

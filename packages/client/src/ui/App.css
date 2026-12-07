@@ -1,7 +1,7 @@
 @layer screens {
   /* What holds for the whole page, in the bar under its title row, a line
      each at a caption's size: quiet while a computer is only slow to
-     answer, on the edge of a failure once that lasts. */
+     answer, on a tint of a failure once that lasts. */
   .strips:empty {
     display: none;
   }

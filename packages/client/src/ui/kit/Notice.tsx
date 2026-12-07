@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact'
 import { cls } from './cls'
 
-// Notice says something about what shows beside it, with an edge in the
+// Notice says something about what shows beside it, on a tint of the
 // colour of its role: information, something that waits on the person, or
 // a failure. It never covers what it speaks of.
 export function Notice({

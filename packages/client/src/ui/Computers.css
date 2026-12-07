@@ -9,7 +9,7 @@
     margin-top: var(--s12);
   }
   .computers .computer-name {
-    font: var(--type-subtitle);
+    font: var(--type-heading);
     overflow-wrap: anywhere;
   }
   .computers .computer-state {
@@ -18,14 +18,15 @@
     font: var(--type-caption);
     overflow-wrap: anywhere;
   }
-  /* How it answers, as a small square: Blue Grey while it does, red while
-     it fails, and quiet while the page connects to it, which asks nothing of
-     the person. */
+  /* How it answers, as a dot: Blue Grey while it does, red while it fails,
+     and quiet while the page connects to it, which asks nothing of the
+     person. */
   .computers .computer-state .light {
     display: inline-block;
     width: 8px;
     height: 8px;
     margin-right: var(--s2);
+    border-radius: 50%;
     background: var(--idle);
     vertical-align: 1px;
   }
@@ -45,7 +46,7 @@
   .computers .computer .part {
     margin-top: var(--s6);
   }
-  .computers .computer .part > .overline {
+  .computers .computer .part > .group-name {
     margin-bottom: var(--s1);
   }
   .computers .computer .part > .notice {
@@ -117,6 +118,7 @@
      paper, large, in the letters of a terminal, with how long it lasts as
      a bar that runs down. */
   .computers .invite {
+    padding-top: var(--s3);
     border-top: 1px solid var(--rule);
   }
   .computers .invite.open,
@@ -176,37 +178,11 @@
     color: var(--text-2);
     vertical-align: -3px;
   }
-  /* A row that ends with words to press ends with them on the keyline, as
-     a row ending with a filled button ends with its edge there. */
-  .computers .actions.hang {
-    margin-right: calc(-1 * var(--s3));
-  }
-
   /* The ids tmag auth names the devices by: a quiet line last, under the
      way to pair another, that opens on each one's name and id, which a tap
      takes whole. */
-  .computers .ids summary {
-    display: flex;
-    align-items: center;
-    gap: var(--s1);
-    min-height: var(--control);
-    color: var(--text-2);
-    font: var(--type-caption);
-    list-style: none;
-    cursor: pointer;
-  }
-  .computers .ids summary::-webkit-details-marker {
-    display: none;
-  }
-  .computers .ids summary .icon,
-  .computers .alerts summary .icon {
-    flex: none;
-    color: var(--text-2);
-    transition: transform var(--t-fade) var(--standard);
-  }
-  .computers .ids[open] summary .icon,
-  .computers .alerts[open] summary .icon {
-    transform: rotate(180deg);
+  .computers .ids .disclose {
+    margin-block: var(--s1);
   }
   .computers .ids dl {
     margin: 0;
@@ -236,17 +212,36 @@
   }
 
   /* Alerts: a row that says they are on, or that opens the lines that send
-     them through ntfy. */
-  .computers .alerts summary {
+     them through ntfy, its chevron at its end, pressed past its words. */
+  .computers .alerts-row {
     display: flex;
     align-items: center;
     gap: var(--s3);
+    width: calc(100% + 2 * var(--s2));
     min-height: var(--control);
-    list-style: none;
-    cursor: pointer;
+    margin-inline: calc(-1 * var(--s2));
+    padding: var(--s1) var(--s2);
+    border-radius: var(--r-control);
+    text-align: left;
+    transition: background-color var(--t-fade) var(--ease-out);
   }
-  .computers .alerts summary::-webkit-details-marker {
-    display: none;
+  .computers .alerts-row:active {
+    background: var(--press);
+    transition-duration: 0s;
+  }
+  @media (hover: hover) {
+    .computers .alerts-row:hover {
+      background: var(--hover);
+      transition-duration: 0s;
+    }
+  }
+  .computers .alerts-row .icon {
+    flex: none;
+    color: var(--text-2);
+    transition: transform var(--t-move) var(--ease-out);
+  }
+  .computers .alerts-row[aria-expanded="true"] .icon {
+    transform: rotate(180deg);
   }
   .computers .alerts-text {
     display: flex;
@@ -255,7 +250,7 @@
     min-width: 0;
   }
   .computers .alerts-title {
-    font: var(--type-body);
+    font: var(--type-row);
   }
   .computers .alerts-what {
     color: var(--text-2);
@@ -281,6 +276,10 @@
   .computers .forget-part {
     margin-top: var(--s4);
   }
+  /* Forget is a quiet button, its words on the keyline. */
+  .computers .forget {
+    margin-left: calc(-1 * var(--s3));
+  }
   .computers .computers-end .version {
     margin-top: var(--s2);
     color: var(--text-2);
@@ -289,7 +288,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .computers .validity-left,
-    .computers summary .icon {
+    .computers .alerts-row .icon {
       transition: none;
     }
   }

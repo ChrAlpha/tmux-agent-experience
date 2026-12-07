@@ -1,6 +1,7 @@
 @layer screens {
-  /* What a session asks: paper at the end of its turns, a pink edge on
-     top, the kind over the thing to decide, the decision at its foot. */
+  /* What a session asks: a sheet at the end of its turns, the kind over
+     the thing to decide, led by the dot of what waits on the person, the
+     decision at its foot. */
   .cards {
     display: flex;
     flex-direction: column;
@@ -8,18 +9,29 @@
     margin-top: var(--s2);
   }
   .card {
-    padding: var(--s4) var(--s4) var(--s3);
+    padding: var(--s4);
   }
   .card.focus {
     outline: 2px solid var(--needs-mark);
     outline-offset: 2px;
   }
-  .card .overline {
+  .card .group-name {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
     color: var(--needs-ink);
+  }
+  .card .group-name::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--needs-mark);
   }
   .card h2 {
     margin: var(--s1) 0 var(--s3);
-    font: var(--type-subtitle);
+    font: var(--type-heading);
     overflow-wrap: anywhere;
   }
   .card .asks {
@@ -28,71 +40,61 @@
   .card pre {
     margin: 0;
     padding: var(--s2) var(--s3);
-    border-left: 3px solid var(--code-bar);
+    border: 1px solid var(--rule);
+    border-radius: var(--r-control);
     background: var(--code);
     font: var(--type-mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  .card details {
-    margin-top: var(--s2);
+  .card .disclose {
+    margin-top: var(--s1);
   }
-  /* Its full input folds under a row. */
-  .card summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--s2);
-    min-height: var(--control-compact);
-    color: var(--text-2);
-    font: var(--type-caption);
-    list-style: none;
-    cursor: pointer;
+  .card .fold pre {
+    margin-top: var(--s1);
   }
-  .card summary::-webkit-details-marker {
-    display: none;
-  }
-  /* Over a screen or a patch: one line with its pink edge, a row that
-     ends in a chevron and opens the turns at its card. */
+  /* Over a screen or a patch: one line led by the dot of what waits on
+     the person, a row that ends in a chevron and opens the turns at its
+     card. */
   .request-row {
     margin-bottom: var(--s2);
   }
   .ask-row {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--s3);
-    min-height: 48px;
-    padding: var(--s1) var(--s4);
+    gap: var(--s2);
+    min-height: var(--control);
+    padding: var(--s1) var(--s3);
+    border-radius: inherit;
     color: var(--text-1);
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  .ask-row::before {
+    content: "";
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--needs-mark);
   }
   .ask-row:active {
     background: var(--press);
+    transition-duration: 0s;
+  }
+  @media (hover: hover) {
+    .ask-row:hover {
+      background: var(--hover);
+      transition-duration: 0s;
+    }
   }
   .ask-row .ask {
+    flex: 1;
+    min-width: 0;
     font: var(--type-label);
   }
   .ask-row .icon {
     flex: none;
     color: var(--text-2);
-  }
-  /* The chevron that ends the row of its full input turns as the input
-     shows. */
-  .card summary .icon {
-    flex: none;
-    color: var(--text-2);
-    transition: transform var(--t-fade) var(--standard);
-  }
-  .card details[open] summary .icon {
-    transform: rotate(180deg);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .card summary .icon {
-      transition: none;
-    }
-  }
-  .card details pre {
-    margin-top: var(--s1);
   }
   .card .plan {
     margin-bottom: var(--s3);
@@ -130,33 +132,43 @@
   .question .tag {
     margin-right: var(--s2);
   }
+  /* Options are rows washed past their words, which stand on the card's
+     keyline. */
   .question .option {
     display: flex;
     align-items: flex-start;
     gap: var(--s3);
-    width: 100%;
+    width: calc(100% + 2 * var(--s3));
     min-height: var(--control);
+    margin-inline: calc(-1 * var(--s3));
     padding: 10px var(--s3);
-    border-top: 1px solid var(--rule);
+    border-radius: var(--r-control);
     text-align: left;
+    transition: background-color var(--t-fade) var(--ease-out);
   }
   .question .option:active {
     background: var(--press);
+    transition-duration: 0s;
+  }
+  @media (hover: hover) {
+    .question .option:hover:not(.on) {
+      background: var(--hover);
+      transition-duration: 0s;
+    }
   }
   .question .option.on {
     background: var(--wash);
-    box-shadow: inset 4px 0 0 var(--accent-mark);
   }
   .question .option .mark {
     flex: none;
     width: 18px;
     height: 18px;
-    margin-top: 2px;
+    margin-top: 3px;
     border: 1.5px solid var(--text-2);
     border-radius: 50%;
   }
   .question .option.many .mark {
-    border-radius: 0;
+    border-radius: var(--r-control);
   }
   .question .option.on .mark {
     border-color: var(--accent);
@@ -171,11 +183,11 @@
     gap: 2px;
   }
   .option-text strong {
-    font: var(--type-body);
+    font: var(--type-row);
   }
   .option-text small {
     color: var(--text-2);
-    font: var(--type-caption);
+    font: var(--type-secondary);
   }
   .question .other {
     margin-top: var(--s2);

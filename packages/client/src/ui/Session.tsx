@@ -6,7 +6,6 @@ import type { Session as S } from '../contract'
 import { hash, type View } from '../route'
 import { called, computers, go, labelOf, nextAfter, now, title, waits, whereIs } from '../store'
 import { agentName, ago, asOf, find, helpers, paneOf, shared, status, ties } from '../view'
-import { Navigation } from './axiom'
 import { Changes } from './Changes'
 import { Composer } from './Composer'
 import { Next } from './icons'
@@ -123,15 +122,11 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
           below={
             tabs && (
               <nav class="tabs" aria-label="Show">
-                <Navigation at={modes.indexOf(mode)}>
-                  {modes.map((m) => (
-                    <ax-navigation-item key={m} default={m === mode}>
-                      <button class="tab" type="button" aria-pressed={m === mode} onClick={() => pick(m)}>
-                        {named[m]}
-                      </button>
-                    </ax-navigation-item>
-                  ))}
-                </Navigation>
+                {modes.map((m) => (
+                  <button key={m} class="tab" type="button" aria-pressed={m === mode} onClick={() => pick(m)}>
+                    {named[m]}
+                  </button>
+                ))}
               </nav>
             )
           }

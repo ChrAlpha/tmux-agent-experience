@@ -1,18 +1,18 @@
 @layer screens {
-  /* Home: the inbox under the app's name. */
-  /* How the computers answer, on the way to them: a small square, pink
-     while one connects, red while one fails. */
+  /* Home: the inbox, what waits on the person first. */
+  /* How the computers answer, on the way to them: a dot, pink while one
+     connects, red while one fails. */
   .health.wait::after,
   .health.bad::after {
     content: "";
     position: absolute;
-    top: 9px;
-    right: 9px;
+    top: 10px;
+    right: 10px;
     width: 8px;
     height: 8px;
     border: 2px solid var(--paper);
+    border-radius: 50%;
     box-sizing: content-box;
-    background: transparent;
   }
   .health.wait::after {
     background: var(--needs-mark);
@@ -25,31 +25,19 @@
   .badge {
     display: inline-grid;
     place-items: center;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 4px;
+    flex: none;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 var(--s1);
+    border-radius: var(--r-control);
     background: var(--needs);
     color: var(--on-fill);
-    font: 600 12px / 1 var(--sans);
+    font: var(--type-label);
+    line-height: 1;
     font-variant-numeric: tabular-nums;
   }
   .badge.ended {
     background: var(--accent);
-  }
-  /* The inbox's name in the large light type of a pivot, with the count
-     of what waits on the person beside it. */
-  .inbox-head {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    padding-bottom: var(--s2);
-  }
-  .inbox-head h1 {
-    color: var(--text-1);
-    font: var(--type-display);
-  }
-  .inbox-head .badge {
-    margin-top: 6px;
   }
   .clear {
     display: flex;
@@ -62,23 +50,35 @@
   .clear .icon {
     color: var(--text-2);
   }
-  /* The rows folded away: a row that ends in a chevron. */
+  /* The rows folded away: a line on the rows' column, its chevron after
+     its words, pressed from edge to edge as a row is. */
   .more-rows {
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: var(--s1);
     width: 100%;
     min-height: var(--control);
-    border-top: 1px solid var(--rule);
-    color: var(--accent-ink);
+    padding-left: var(--indent);
+    background: linear-gradient(var(--rule), var(--rule)) no-repeat right top / calc(100% - var(--indent)) 1px;
+    color: var(--text-2);
     font: var(--type-label);
     text-align: left;
   }
-  .more-rows .icon {
-    color: var(--text-2);
+  .more-rows::after {
+    content: "";
+    position: absolute;
+    inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
+    z-index: -1;
   }
-  .more-rows:active {
+  .more-rows:active::after {
     background: var(--press);
+  }
+  @media (hover: hover) {
+    .more-rows:hover::after {
+      background: var(--hover);
+    }
   }
 
   /* Projects, after what waits on the person: each with its sessions, a
@@ -102,7 +102,7 @@
     display: flex;
     align-items: center;
     gap: var(--s2);
-    font: var(--type-subtitle);
+    font: var(--type-heading);
   }
   /* Where a project is: its path from ~, cut at its start so that its name
      stays, then its computer where the page works with several. */

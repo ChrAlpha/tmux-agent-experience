@@ -14,9 +14,10 @@ import { reveals } from './axiom'
 import { Down } from './icons'
 import { Button } from './kit/Button'
 import { cls } from './kit/cls'
+import { Fold } from './kit/Fold'
 import { Notice } from './kit/Notice'
 import { Paper } from './kit/Paper'
-import { State } from './kit/State'
+import { Dots, State } from './kit/State'
 import { Tag } from './kit/Tag'
 
 // Changes shows what a session's directory changed since its base, where
@@ -313,31 +314,36 @@ function Since({
             )}
           </h2>
           {made > 0 && (
-            <Button compact class="made" aria-expanded={shown} onClick={() => setUnfolded(shown ? null : base.ref)}>
+            <button
+              class="disclose made"
+              type="button"
+              aria-expanded={shown}
+              onClick={() => setUnfolded(shown ? null : base.ref)}
+            >
               {made} commit{made === 1 ? '' : 's'}
-              <span class="chevron">
-                <Down />
-              </span>
-            </Button>
+              <Down />
+            </button>
           )}
           {listed && (
-            <Button compact class="other" aria-expanded={asking} onClick={toggle}>
+            <Button compact kind="neutral" class="other" aria-expanded={asking} onClick={toggle}>
               Compare with…
             </Button>
           )}
         </div>
       )}
       {shown && (
-        <ol class="list commits">
-          {base.commits.map((k) => (
-            <li key={k.id} class="commit">
-              <span class="subject">{k.subject || k.id.slice(0, 12)}</span>
-              <span class="sha">{k.id.slice(0, 7)}</span>
-              <span class="when">{ago(k.at, now.value)}</span>
-            </li>
-          ))}
-          {!!base.earlier_commits && <li class="commit earlier">and {base.earlier_commits} before them</li>}
-        </ol>
+        <Fold>
+          <ol class="list commits">
+            {base.commits.map((k) => (
+              <li key={k.id} class="commit">
+                <span class="subject">{k.subject || k.id.slice(0, 12)}</span>
+                <span class="sha">{k.id.slice(0, 7)}</span>
+                <span class="when">{ago(k.at, now.value)}</span>
+              </li>
+            ))}
+            {!!base.earlier_commits && <li class="commit earlier">and {base.earlier_commits} before them</li>}
+          </ol>
+        </Fold>
       )}
       {ask && !ask.error && (
         <p class="muted" role="status">
@@ -459,9 +465,19 @@ function Patch({
   const writing = c.writingOf(id)
   const mine = writing.value?.file === file ? writing.value : null
   const again = () => c.loadPatch(id, file, since)
+  // Until it is first read, the dots of work run along the foot of the
+  // file's row; what it shows then unfolds under it.
+  if (!read.value && !read.error && !mine) {
+    return (
+      <p class="reading" role="status">
+        <span class="hidden">Reading its patch…</span>
+        <Dots />
+      </p>
+    )
+  }
   if (text === undefined) {
     return (
-      <>
+      <Fold>
         {read.error && !read.value ? (
           fleeting(read.error) ? (
             <Notice
@@ -489,7 +505,7 @@ function Patch({
           </p>
         )}
         {mine && <Writing c={c} id={id} w={mine} />}
-      </>
+      </Fold>
     )
   }
   const rows = lines(text)
@@ -506,63 +522,65 @@ function Patch({
   // One gutter, as wide as the largest number it holds.
   const widest = rows.reduce((n, l) => Math.max(n, l.new ?? l.old ?? 0), 0)
   return (
-    <div class="patch" style={{ '--numbers': `${String(widest).length}ch` }}>
-      {read.error && <Stale c={c} error={read.error} again={again} />}
-      {rows.every((l) => l.kind === 'header') && <p class="nothing">{nothing(f, base)}</p>}
-      {rows.map((l, i) => {
-        if (l.kind === 'header') return null
-        if (l.kind === 'hunk') {
+    <Fold>
+      <div class="patch" style={{ '--numbers': `${String(widest).length}ch` }}>
+        {read.error && <Stale c={c} error={read.error} again={again} />}
+        {rows.every((l) => l.kind === 'header') && <p class="nothing">{nothing(f, base)}</p>}
+        {rows.map((l, i) => {
+          if (l.kind === 'header') return null
+          if (l.kind === 'hunk') {
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: a patch's lines are its rows
+              <p key={i} class="hunk">
+                {l.text}
+              </p>
+            )
+          }
+          const a = begins ? anchor(rows, i) : undefined
+          const body = commentable(l) ? <Code l={l} /> : <span class="code">{l.text}</span>
           return (
             // biome-ignore lint/suspicious/noArrayIndexKey: a patch's lines are its rows
-            <p key={i} class="hunk">
-              {l.text}
-            </p>
-          )
-        }
-        const a = begins ? anchor(rows, i) : undefined
-        const body = commentable(l) ? <Code l={l} /> : <span class="code">{l.text}</span>
-        return (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a patch's lines are its rows
-          <div key={i}>
-            {a ? (
-              <button
-                class={cls('line', l.kind)}
-                type="button"
-                onClick={() => (writing.value = { ...a, file, text: '', ...(base ? { since: base.ref } : {}) })}
-              >
-                {body}
-              </button>
-            ) : (
-              <div class={cls('line', l.kind)}>{body}</div>
-            )}
-            {placed.get(i)?.map((x, j) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: a line's comments only grow at its end
-              <p key={j} class="comment">
-                {x.text}
-              </p>
-            ))}
-            {editing === i && <Say c={c} id={id} />}
-          </div>
-        )
-      })}
-      {(moved.length > 0 || (mine && editing < 0)) && (
-        <div class="moved">
-          <p class="moved-head">Said of lines that changed since</p>
-          {moved.map((x, j) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: comments only grow at their end
-            <div key={j} class="comment">
-              <p class="quote">{x.code.trimStart()}</p> <p class="said">{x.text}</p>
+            <div key={i}>
+              {a ? (
+                <button
+                  class={cls('line', l.kind)}
+                  type="button"
+                  onClick={() => (writing.value = { ...a, file, text: '', ...(base ? { since: base.ref } : {}) })}
+                >
+                  {body}
+                </button>
+              ) : (
+                <div class={cls('line', l.kind)}>{body}</div>
+              )}
+              {placed.get(i)?.map((x, j) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a line's comments only grow at its end
+                <p key={j} class="comment">
+                  {x.text}
+                </p>
+              ))}
+              {editing === i && <Say c={c} id={id} />}
             </div>
-          ))}
-          {mine && editing < 0 && (
-            <>
-              <p class="quote">{mine.code.trimStart()}</p>
-              <Say c={c} id={id} />
-            </>
-          )}
-        </div>
-      )}
-    </div>
+          )
+        })}
+        {(moved.length > 0 || (mine && editing < 0)) && (
+          <div class="moved">
+            <p class="moved-head">Said of lines that changed since</p>
+            {moved.map((x, j) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: comments only grow at their end
+              <div key={j} class="comment">
+                <p class="quote">{x.code.trimStart()}</p> <p class="said">{x.text}</p>
+              </div>
+            ))}
+            {mine && editing < 0 && (
+              <>
+                <p class="quote">{mine.code.trimStart()}</p>
+                <Say c={c} id={id} />
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </Fold>
   )
 }
 
@@ -753,7 +771,7 @@ function Put({
   }, [asking])
   const n = comments.value.length
   return (
-    <Paper depth={6} edge={asking ? 'danger' : undefined} class={cls('put', aside && 'aside')}>
+    <Paper depth={6} class={cls('put', aside && 'aside')}>
       <div ref={box} class={cls('put-in', asking && 'asking')}>
         {asking ? (
           <>

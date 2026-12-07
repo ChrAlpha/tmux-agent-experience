@@ -205,6 +205,16 @@ const chevron = (control: Locator) =>
     return { after: (icon?.left ?? 0) - words, short: room - (icon?.right ?? 0) }
   })
 
+/** Whether a finger anywhere on a finger's target, 44 px tall around a
+ * control's middle, presses it, past what is drawn. */
+const fingered = (control: Locator) =>
+  control.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    return [y - 21, y + 21].every((at) => e.contains(document.elementFromPoint(x, at)))
+  })
+
 /** Whether a control's chevron is turned, as it is while what it folds shows. */
 const turned = (control: Locator) =>
   control.locator('svg.icon').evaluate((e) => getComputedStyle(e).transform !== 'none')
@@ -375,6 +385,8 @@ test("shows a session's turns, and what agents write as Markdown that stays text
   const after = (await chevron(all)).after
   expect(after).toBeGreaterThanOrEqual(2)
   expect(after).toBeLessThanOrEqual(8)
+  await all.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+  expect(await fingered(all)).toBe(true)
   await all.click()
   await expect(peer).not.toHaveClass(/folded/)
   await expect.poll(() => turned(peer.getByRole('button', { name: 'Show less' }))).toBe(true)
@@ -518,11 +530,11 @@ test('pairs another device from the page, and revokes it with the devices it pai
   await expect(it.locator('.device').first()).not.toContainText(c?.id ?? '-')
   const ids = it.locator('.ids')
   await expect(ids.locator('dl')).toBeHidden()
-  await ids.locator('summary').click()
+  await ids.locator('.disclose').click()
   const mine = ids.locator('.id-row').first()
   await expect(mine.locator('dt')).toHaveText('e2e · this device')
   await expect(mine.locator('dd')).toHaveText(c?.id ?? '')
-  await ids.locator('summary').click()
+  await ids.locator('.disclose').click()
   await expect(ids.locator('dl')).toBeHidden()
   // A device of the same name paired through this one elsewhere, which the
   // list does not show yet, is not the one a code made now is for.
@@ -698,10 +710,10 @@ test('says whether a computer sends alerts, and gives the lines that send them t
 
   // Of the other computer, neither on nor off, its sessions in the link,
   // and the same topic: one subscription gets the alerts of both.
-  await expect(second.locator('.alerts summary')).toContainText('Alerts')
+  await expect(second.locator('.alerts-row')).toContainText('Alerts')
   await expect(second).not.toContainText('Alerts on')
   await expect(second).not.toContainText('Alerts off')
-  await second.locator('.alerts summary').click()
+  await second.locator('.alerts-row').click()
   await expect(second.locator('.alerts pre')).toContainText(
     `"Click: ${origin}/#/two/s/$TMAG_SESSION\${TMAG_REQUEST:+/r/$TMAG_REQUEST}"`,
   )
@@ -714,7 +726,7 @@ test('says whether a computer sends alerts, and gives the lines that send them t
   await expect(first.locator('.alerts-title')).toHaveText('Alerts on')
   await expect(first.locator('.alerts-what')).toHaveText('They go out while you are away from the terminal.')
   await expect(first.locator('.alerts pre')).toHaveCount(0)
-  await second.locator('.alerts summary').click()
+  await second.locator('.alerts-row').click()
   await expect(second.locator('.alerts pre')).toContainText(`https://ntfy.sh/${topic}'`)
   expect(await page.evaluate(() => localStorage.getItem('tmag.topic'))).toBe(topic)
 })
@@ -730,13 +742,8 @@ test('pairs a first time with the computer that serves it, or with the one a lin
   // The title starts on the keyline of what follows it.
   const at = async (l: Locator) => (await l.boundingBox())?.x ?? Number.NaN
   expect(Math.abs((await at(title)) - (await at(page.locator('.lead'))))).toBeLessThan(1)
-  // tmag's name stands over it, on the bar's row, as over the inbox.
-  const name = page.locator('header .app-name')
-  await expect(name).toHaveText('tmag')
-  expect(await name.evaluate((e) => getComputedStyle(e).textTransform)).toBe('uppercase')
-  const [over, under] = await Promise.all([name.boundingBox(), title.boundingBox()])
-  expect((over?.y ?? 0) + (over?.height ?? 0)).toBeLessThanOrEqual(under?.y ?? 0)
-  expect(Math.abs((over?.x ?? 0) - (under?.x ?? 0))).toBeLessThan(1)
+  // The title stands on the bar's row, as the inbox's does.
+  expect(await title.evaluate((e) => !!e.closest('.head-row'))).toBe(true)
   await page.getByRole('button', { name: 'Copy the command' }).click()
   expect(await copied(page)).toEqual(['tmag auth pair phone'])
 
@@ -1016,21 +1023,23 @@ test('answers a question', async ({ page }) => {
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow Pick a color=blue')
 })
 
-test('ends a row that shows more in a chevron at its right edge, and a word in one right after it', async ({
+test('ends a row that opens elsewhere in a chevron at its right edge, and a word that shows more in one right after it', async ({
   page,
 }) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  // What a permission's full input is folds under a row.
-  const full = page.locator('.card summary')
+  // What a permission's full input is unfolds under its words.
+  const full = page.locator('.card .disclose')
   await expect(full).toHaveText('Full input')
-  const row = await chevron(full)
-  expect(row.short).toBeLessThanOrEqual(1)
-  expect(row.after).toBeGreaterThan(16)
+  const word = (await chevron(full)).after
+  expect(word).toBeGreaterThanOrEqual(2)
+  expect(word).toBeLessThanOrEqual(8)
   expect(await turned(full)).toBe(false)
+  await expect(page.locator('.card .fold')).toHaveCount(0)
   await full.click()
   await expect.poll(() => turned(full)).toBe(true)
+  await expect(page.locator('.card .fold pre')).toContainText('"command": "date"')
   // Over its screen, what it asks is a row that opens its card.
   await page.getByRole('button', { name: 'Screen' }).click()
   const ask = page.getByRole('link', { name: 'Allow Bash?' })
@@ -1040,13 +1049,25 @@ test('ends a row that shows more in a chevron at its right edge, and a word in o
   await ask.click()
   await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
-  // A word that shows more carries its chevron right after it.
+  // So does the word that shows the ids of the devices.
   await page.goto('/#/settings')
-  const ids = page.locator('.ids summary').first()
+  const ids = page.locator('.ids .disclose').first()
   if (serves('credentials')) {
-    const word = (await chevron(ids)).after
-    expect(word).toBeGreaterThanOrEqual(2)
-    expect(word).toBeLessThanOrEqual(8)
+    const after = (await chevron(ids)).after
+    expect(after).toBeGreaterThanOrEqual(2)
+    expect(after).toBeLessThanOrEqual(8)
+    // Where the person asks for less motion, its chevron turns at once and
+    // what it shows only fades in.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await ids.click()
+    const still = await page
+      .locator('.ids')
+      .first()
+      .evaluate((e) => ({
+        turn: getComputedStyle(e.querySelector('.disclose .icon') as Element).transitionDuration,
+        open: getComputedStyle(e.querySelector('.fold') as Element).animationName,
+      }))
+    expect(still).toEqual({ turn: '0s', open: 'fade-in' })
   }
 })
 
@@ -1128,14 +1149,15 @@ test('opens a session at the start of its last turn where that turn is longer th
   const first = page.locator('.turn').last().locator('.prompt').first()
   await expect(first).toHaveText(long)
   await expect(first).toBeInViewport()
+  // WebKit scrolls by whole pixels, over a reply whose lines are not.
   const bar = await page.locator('.screen > .bar-top').boundingBox()
-  await expect
-    .poll(async () => Math.round(((await first.boundingBox())?.y ?? 0) - (bar?.y ?? 0) - (bar?.height ?? 0)))
-    .toBe(12)
+  const under = async () => ((await first.boundingBox())?.y ?? 0) - (bar?.y ?? 0) - (bar?.height ?? 0)
+  await expect.poll(async () => Math.abs((await under()) - 8)).toBeLessThanOrEqual(1)
   expect(await atEnd(page)).toBe(false)
   const back = page.locator('.to-newest')
   await expect(back).toHaveText('')
   await expect(back).toHaveAccessibleName('Go to the end')
+  expect(await fingered(back)).toBe(true)
   await back.click()
   await expect.poll(() => atEnd(page)).toBe(true)
   await expect(back).toHaveCount(0)
@@ -1201,7 +1223,7 @@ test('opens the card of what a session asks from a row over its screen and its c
     // One line in the dock, whatever is shown above it.
     const row = page.locator('.dock .ask-row')
     await expect(row).toHaveText('Allow Bash?')
-    expect((await row.boundingBox())?.height).toBe(48)
+    expect((await row.boundingBox())?.height).toBe(44)
     await expect(page.locator('.dock .card')).toHaveCount(0)
     await row.click()
     await expect(page.getByRole('button', { name: 'Turns' })).toHaveAttribute('aria-pressed', 'true')
@@ -1272,7 +1294,10 @@ test("says in a line what a working agent does, with none of its screen's rows, 
   await expect(line.locator('.word')).toHaveText('working')
   // One line: the rows at the foot of an agent's screen are its own box
   // to prompt, which tells nothing of what it does.
-  expect(await line.locator('.running-text').evaluate((e) => e.getBoundingClientRect().height)).toBe(21)
+  const text = line.locator('.running-text')
+  expect(await text.evaluate((e) => e.getBoundingClientRect().height)).toBe(
+    await text.evaluate((e) => Number.parseFloat(getComputedStyle(e).lineHeight)),
+  )
   await expect(page.locator('.timeline .terminal')).toHaveCount(0)
   // A row that opens its screen ends in a chevron at its right edge.
   expect((await chevron(line)).short).toBeLessThanOrEqual(1)
@@ -3494,7 +3519,7 @@ test('goes on to what waits on the person, and answers a permission from the inb
     return [s.fontSize, s.lineHeight, s.fontWeight, s.color]
   })
   const ink = await asks.locator('.name').evaluate((e) => getComputedStyle(e).color)
-  expect(ask).toEqual(['15px', '21px', '400', ink])
+  expect(ask).toEqual(['14px', '20px', '400', ink])
   await expect(page).toHaveTitle('(1) tmag')
   await asks.getByRole('button', { name: 'Allow' }).click()
   await expect(page.locator('.snackbar .snack-text')).toHaveText('Allowed api')
@@ -3554,7 +3579,7 @@ test('gives a prompt, and paper, their fill from the first frame they show in', 
   const fills = () => page.evaluate(() => (window as unknown as { fills: string[] }).fills)
   await prompt(page, 'block')
   await expect(page.locator('.card')).toBeVisible()
-  await expect.poll(fills).toContain('prompt rgb(63, 81, 181)')
+  await expect.poll(fills).toContain('prompt rgba(0, 0, 0, 0.05)')
   expect(await fills()).toContain('paper rgb(255, 255, 255)')
   expect(await fills()).not.toContain('prompt rgba(0, 0, 0, 0)')
   expect(await fills()).not.toContain('paper rgba(0, 0, 0, 0)')
@@ -3648,20 +3673,24 @@ test('marks what waits and what works in their fills on a light page and in thei
   await expect(row(page, web)).toHaveClass(/done/, { timeout: 15_000 })
   person(`tmag send ${api.session} block`)
   await expect(row(page, api)).toHaveClass(/blocked/, { timeout: 15_000 })
-  person(`tmag send ${docs.session} 'sleep while its edge is read'`)
+  person(`tmag send ${docs.session} 'sleep while its dot is read'`)
   await expect(row(page, docs)).toHaveClass(/working/, { timeout: 15_000 })
-  const edges = () =>
+  const dots = () =>
     Promise.all(
-      [web, api, docs].map((a) => row(page, a).evaluate((e) => getComputedStyle(e, '::before').backgroundColor)),
+      [web, api, docs].map((a) =>
+        row(page, a)
+          .locator('.row-link')
+          .evaluate((e) => getComputedStyle(e, '::before').backgroundColor),
+      ),
     )
-  expect(await edges()).toEqual(['rgb(63, 81, 181)', 'rgb(216, 27, 96)', 'rgb(0, 131, 143)'])
+  expect(await dots()).toEqual(['rgb(63, 81, 181)', 'rgb(216, 27, 96)', 'rgb(0, 131, 143)'])
   await page.emulateMedia({ colorScheme: 'dark' })
-  expect(await edges()).toEqual(['rgb(159, 168, 218)', 'rgb(244, 143, 177)', 'rgb(77, 208, 225)'])
-  // What asks on paper carries its edge in the same ink.
+  expect(await dots()).toEqual(['rgb(159, 168, 218)', 'rgb(244, 143, 177)', 'rgb(77, 208, 225)'])
+  // What asks on paper carries its dot in the same ink.
   await tap(page, api)
   const card = page.locator('.card')
   await expect(card).toBeVisible()
-  expect(await card.evaluate((e) => getComputedStyle(e).getPropertyValue('--ax-border-color'))).toBe(
+  expect(await card.locator('.group-name').evaluate((e) => getComputedStyle(e, '::before').backgroundColor)).toBe(
     'rgb(244, 143, 177)',
   )
   await card.getByRole('button', { name: 'Allow' }).click()
@@ -4146,33 +4175,32 @@ test('opens the start sheet beside the sessions where there is room, Start at th
   await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0)
   // Once the sheet has come in, Start ends where it does.
-  await page.locator('.start main.scroll').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  await page
+    .locator('.screen.start')
+    .evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
   const start = await page.getByRole('button', { name: 'Start', exact: true }).boundingBox()
   const form = await page.locator('form.start-form').boundingBox()
   expect(Math.round(start?.width ?? 0)).toBe(200)
   expect(Math.abs((start?.x ?? 0) + (start?.width ?? 0) - ((form?.x ?? 0) + (form?.width ?? 0)))).toBeLessThan(1)
 })
 
-test('answers a question from the list with its options, words from the keyline right under it', async ({ page }) => {
+test('answers a question from the list with its options, on the keyline right under it', async ({ page }) => {
   await paired(page)
   await page.goto('/')
   person(`tmag send ${api.session} ask`)
   const asks = row(page, api)
   const question = asks.locator('.asks .ask')
   await expect(question).toHaveText('Pick a color')
-  const red = asks.getByRole('button', { name: 'red' })
-  const look = await red.evaluate((e) => {
-    const range = document.createRange()
-    range.selectNodeContents(e)
-    return { words: range.getBoundingClientRect().left, top: e.getBoundingClientRect().top }
-  })
+  // The options are tinted buttons, whose boxes start on the keyline of the
+  // row's words, the first right under the question.
+  const red = await asks.getByRole('button', { name: 'red' }).boundingBox()
   const name = await asks.locator('.name').boundingBox()
   const asked = await question.boundingBox()
   const blue = await asks.getByRole('button', { name: 'blue' }).boundingBox()
-  expect(Math.abs(look.words - (name?.x ?? 0))).toBeLessThanOrEqual(1)
-  expect(look.top - ((asked?.y ?? 0) + (asked?.height ?? 0))).toBeCloseTo(4, 0)
-  expect(blue?.x ?? 0).toBeGreaterThan(look.words)
-  expect(blue?.y).toBeCloseTo(look.top, 0)
+  expect(Math.abs((red?.x ?? 0) - (name?.x ?? 0))).toBeLessThanOrEqual(1)
+  expect((red?.y ?? 0) - ((asked?.y ?? 0) + (asked?.height ?? 0))).toBeCloseTo(4, 0)
+  expect(blue?.x ?? 0).toBeGreaterThan((red?.x ?? 0) + (red?.width ?? 0))
+  expect(blue?.y).toBeCloseTo(red?.y ?? 0, 0)
   await asks.getByRole('button', { name: 'blue' }).click()
   await expect(page.locator('.snackbar .snack-text')).toHaveText('Answered api: blue')
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow Pick a color=blue')
@@ -4398,16 +4426,23 @@ test('works with no computer that does not say which it is', async ({ page }) =>
     (route) => infoAs(route, { instance: undefined }),
   )
   await page.goto('/')
-  // A failure that is not the network's is said plainly at once, on the
-  // edge of a failure.
+  // A failure that is not the network's is said plainly at once, on a tint
+  // of a failure's red.
   const strip = page.locator('.bar-top .strip')
   await expect(strip).toContainText('does not say which computer it is')
-  const look = await strip.evaluate((e) => ({
-    edge: getComputedStyle(e).borderLeftColor,
-    color: getComputedStyle(e).color,
-    text: getComputedStyle(document.body).color,
-  }))
-  expect(look.edge).toBe('rgb(211, 47, 47)')
+  const look = await strip.evaluate((e) => {
+    const probe = document.body.appendChild(document.createElement('div'))
+    probe.style.background = 'color-mix(in srgb, rgb(211 47 47) 8%, transparent)'
+    const tint = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return {
+      fill: getComputedStyle(e).backgroundColor,
+      tint,
+      color: getComputedStyle(e).color,
+      text: getComputedStyle(document.body).color,
+    }
+  })
+  expect(look.fill).toBe(look.tint)
   expect(look.color).toBe(look.text)
   await expect(page.locator('li.row:not(.skeleton)')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'New agent', exact: true })).toHaveCount(0)
@@ -4601,27 +4636,31 @@ test("gives a session's title a line of its own, and says its branch on one line
   expect(cut.over).toBe(true)
 })
 
-test("gives a session's views tabs a control's height, each label at its foot over the indicator", async ({ page }) => {
+test("gives a session's views a segmented control under its line, each label in the middle of a finger's target", async ({
+  page,
+}) => {
   await paired(page)
   await open(page, api)
   const tabs = page.locator('.tabs .tab')
   await expect(tabs.first()).toHaveText('Turns')
+  await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true')
   const meta = await page.locator('header .meta').boundingBox()
-  const nav = await page.locator('.tabs .navigation').boundingBox()
+  const first = await tabs.first().boundingBox()
   for (const tab of await tabs.all()) {
     const box = await tab.evaluate((e) => {
       const r = e.getBoundingClientRect()
       const range = document.createRange()
       range.selectNodeContents(e)
       const text = range.getBoundingClientRect()
-      return { top: r.top, bottom: r.bottom, height: r.height, above: text.top - r.top, below: r.bottom - text.bottom }
+      // A finger a little above or below the segment presses it still.
+      const x = r.left + r.width / 2
+      const reach = [r.top - 5, r.bottom + 5].every((y) => e.contains(document.elementFromPoint(x, y)))
+      return { top: r.top, above: text.top - r.top, below: r.bottom - text.bottom, reach }
     })
-    expect(box.height).toBeGreaterThanOrEqual(44)
     expect(box.top).toBeGreaterThanOrEqual((meta?.y ?? 0) + (meta?.height ?? 0))
-    // The label sits at the foot, the indicator right under the tab.
-    expect(box.below).toBeLessThanOrEqual(12)
-    expect(box.above).toBeGreaterThan(box.below)
-    expect((nav?.y ?? 0) + (nav?.height ?? 0)).toBeGreaterThanOrEqual(box.bottom)
+    expect(box.top).toBeCloseTo(first?.y ?? 0, 0)
+    expect(Math.abs(box.above - box.below)).toBeLessThanOrEqual(1)
+    expect(box.reach).toBe(true)
   }
 })
 
@@ -4752,7 +4791,7 @@ test('approves a plan, which the card shows as the agent wrote it', async ({ pag
   await open(page, api)
   await prompt(page, 'plan')
   const card = page.locator('.card')
-  await expect(card.locator('.overline')).toHaveText('Plan')
+  await expect(card.locator('.group-name')).toHaveText('Plan')
   await expect(card.getByRole('heading', { level: 2 })).toHaveText('Approve the plan?')
   await expect(card.locator('.plan h1')).toHaveText('Fix the parser')
   await expect(card.locator('.plan ol > li')).toHaveCount(3)
@@ -5014,8 +5053,8 @@ test('says once, in the bar, that a computer stopped answering, and shows its se
   await expect(row(page, api)).toBeVisible()
   stopServe()
   try {
-    // The bar says it, under its title row and over the inbox's name, in a
-    // quiet line at a caption's size, as the line under a title is.
+    // The bar says it, under its title row and over the inbox, in a quiet
+    // line at a caption's size, as the line under a title is.
     const strip = page.locator('.bar-top .strip')
     await expect(strip).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
     const look = await strip.evaluate((e) => {
@@ -5027,7 +5066,7 @@ test('says once, in the bar, that a computer stopped answering, and shows its se
     expect(look.text).toBeLessThanOrEqual(look.line + 1)
     const title = await page.locator('.bar-top .head-row').boundingBox()
     const box = await strip.boundingBox()
-    const views = await page.locator('.bar-top .inbox-head').boundingBox()
+    const views = await page.locator('main .section').first().boundingBox()
     expect(box?.y ?? 0).toBeGreaterThanOrEqual((title?.y ?? 0) + (title?.height ?? 0))
     expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(views?.y ?? 0)
     // The rows say as of when, dimmed, and nothing else says it.

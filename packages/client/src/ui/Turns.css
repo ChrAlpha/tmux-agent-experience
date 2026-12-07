@@ -1,6 +1,6 @@
 @layer screens {
-  /* Turns: what the agent was given, as messages with a tail, and what it
-     answered, as text on the plane. */
+  /* Turns: what the agent was given, as messages, and what it answered, as
+     text on the plane. */
   /* The turns rest on the dock, as a conversation rests on its composer:
      a short one sits right above the box to prompt. */
   .scroll > .timeline {
@@ -49,8 +49,19 @@
     flex: none;
     color: var(--text-2);
   }
+  a.running-line {
+    margin: 0 calc(-1 * var(--s2));
+    padding: 0 var(--s2);
+    border-radius: var(--r-control);
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  a.running-line:hover {
+    background: var(--hover);
+    transition-duration: 0s;
+  }
   a.running-line:active {
     background: var(--press);
+    transition-duration: 0s;
   }
   .running-time,
   .running-step {
@@ -63,90 +74,83 @@
     font: var(--type-caption);
     font-style: italic;
   }
-  /* A prompt is a message as Windows Phone drew one: a square of colour with
-     a tail, the person's on the right in the accent, pointing down to them,
-     another's on the left in grey, pointing up to where it came from. */
+  /* A prompt is a message: the person's at the right on a neutral tint,
+     another's at the left in outline, named, a step lower where it comes in
+     between. Colour stays with state. */
   .timeline .prompt {
-    display: block;
     width: fit-content;
     max-width: 85%;
     margin: 0 0 var(--s4) auto;
-    color: var(--on-fill);
+    border-radius: var(--r-control);
+    background: var(--bubble);
     -webkit-user-select: text;
     user-select: text;
     -webkit-touch-callout: default;
-    --ax-fill-color: var(--accent);
-    --ax-border-width: 0px;
-    --ax-radius: 0px;
-    /* Axiom paints the fill a frame after a bubble comes: the same fill
-       under it, so that its words never stand on the page alone. */
-    background-color: var(--ax-fill-color);
-    --ax-edge-bottom-kind: triangle;
-    --ax-edge-bottom-at: 16px;
-    --ax-edge-bottom-span: 14px;
-    --ax-edge-bottom-depth: 8px;
   }
   .timeline .prompt .text {
-    padding: 10px 14px 11px;
+    padding: var(--s2) var(--s3);
     font: var(--type-body);
-    line-height: 1.45;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
-  /* Another's fill is translucent in the dark, which one under it would
-     double; its words read on the page meanwhile. */
   .timeline .prompt.from {
     margin: var(--s6) auto var(--s4) 0;
-    background-color: transparent;
-    color: var(--text-1);
-    --ax-fill-color: var(--code);
-    --ax-edge-bottom-kind: none;
-    --ax-edge-top-kind: triangle;
-    --ax-edge-top-at: 16px;
-    --ax-edge-top-span: 14px;
-    --ax-edge-top-depth: 8px;
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--line);
   }
-  /* A prompt on its way, which no turn shows yet: drawn in outline, with
-     what becomes of it. */
+  /* A prompt on its way, which no turn shows yet: in outline at the right,
+     with what becomes of it. */
   .timeline .prompt.sent {
-    color: var(--accent-ink);
-    --ax-fill-color: var(--paper);
-    --ax-border-width: 1.5px;
-    --ax-border-color: var(--accent-ink);
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--line);
   }
+  .timeline .prompt .who,
   .timeline .prompt .sent-note {
     display: block;
-    padding: 0 14px 9px;
+    color: var(--text-2);
     font: var(--type-caption);
-    opacity: 0.8;
+  }
+  .timeline .prompt .who {
+    margin-bottom: 2px;
+  }
+  .timeline .prompt .sent-note {
+    padding: 0 var(--s3) var(--s2);
   }
   .timeline .prompt.folded .text {
-    max-height: 13em;
+    max-height: calc(12 * 24px + var(--s2));
     overflow: hidden;
     mask-image: linear-gradient(#000 calc(100% - 3.5em), transparent);
   }
-  .timeline .prompt .who {
-    display: block;
-    margin-bottom: 2px;
-    font: var(--type-overline);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    opacity: 0.8;
-  }
-  /* Its words carry a chevron after them, which turns as all of it shows. */
+  /* Show all ends the message, its chevron turning as all of it shows. */
   .timeline .prompt .more {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--s1);
-    min-height: 36px;
-    margin: 0 var(--s2) var(--s2) auto;
-    padding: 0 var(--s3);
-    color: inherit;
+    min-height: var(--control-compact);
+    margin: 0 var(--s1) var(--s1) auto;
+    padding: 0 var(--s2);
+    border-radius: var(--r-control);
+    color: var(--text-2);
     font: var(--type-label);
-    font-size: 13px;
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  /* A finger's target past what is drawn. */
+  .timeline .prompt .more::after {
+    content: "";
+    position: absolute;
+    inset: calc((var(--control-compact) - var(--control)) / 2) 0;
+  }
+  .timeline .prompt .more:hover {
+    background: var(--hover);
+    transition-duration: 0s;
+  }
+  .timeline .prompt .more:active {
+    background: var(--press);
+    transition-duration: 0s;
   }
   .timeline .prompt .more .icon {
-    transition: transform var(--t-fade) var(--standard);
+    transition: transform var(--t-move) var(--ease-out);
   }
   .timeline .prompt .more[aria-expanded="true"] .icon {
     transform: rotate(180deg);
@@ -156,16 +160,12 @@
       transition: none;
     }
   }
-  .timeline .prompt .more:active {
-    background: color-mix(in srgb, currentColor 16%, transparent);
-  }
+  /* Copy and Show all are quiet buttons whose words stand on the reply's
+     edge. */
   .reply-foot {
     display: flex;
-    margin: var(--s1) 0 0 calc(-1 * var(--s3));
-  }
-  .reply-foot .btn {
-    font: var(--type-caption);
-    font-weight: 600;
+    gap: var(--s1);
+    margin: var(--s2) 0 0 -10px;
   }
   .no-reply {
     color: var(--text-2);

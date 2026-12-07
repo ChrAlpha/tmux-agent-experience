@@ -18,6 +18,9 @@
   .md .table {
     margin: 0 0 var(--s3);
   }
+  /* Headings by weight more than size, on the reply's measure: a first
+     level at a title's size, a second in a heading's weight, the rest a
+     row's. */
   .md h1,
   .md h2,
   .md h3,
@@ -25,13 +28,13 @@
   .md h5,
   .md h6 {
     margin: var(--s6) 0 var(--s2);
-    font: var(--type-label);
-    font-size: 16px;
-    line-height: 24px;
+    font: var(--type-row);
   }
-  .md h1,
+  .md h1 {
+    font: var(--type-title);
+  }
   .md h2 {
-    font: var(--type-subtitle);
+    font: var(--type-heading);
   }
   .md ul,
   .md ol {
@@ -50,7 +53,7 @@
   }
   .md blockquote {
     padding-left: var(--s3);
-    border-left: 3px solid var(--rule);
+    border-left: 2px solid var(--line);
     color: var(--text-2);
   }
   .md hr {

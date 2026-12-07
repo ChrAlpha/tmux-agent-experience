@@ -12,6 +12,7 @@ import { Down, Next } from './icons'
 import { useAction } from './kit/action'
 import { Button } from './kit/Button'
 import { cls } from './kit/cls'
+import { Fold } from './kit/Fold'
 import { Notice } from './kit/Notice'
 import { Paper } from './kit/Paper'
 import { say } from './kit/Snackbar'
@@ -55,14 +56,15 @@ export function Requests({
 }
 
 // RequestRow is what a session asks, over its screen or its changes: one
-// line with its pink edge, which opens the turns at its card.
+// line marked in the colour of what waits on the person, which opens the
+// turns at its card.
 export function RequestRow({ c, s }: { c: Computer; s: Session }) {
   const open = waiting(c, s)
   const first = open[0]
   if (!first) return null
   const to: Route = { name: 'session', at: c.name, id: s.id, request: first.id }
   return (
-    <Paper edge="needs" class="request-row">
+    <Paper depth={0} class="request-row">
       <a
         class="ask-row"
         href={hash(to)}
@@ -171,8 +173,8 @@ function Card({
   }
 
   return (
-    <Paper edge="needs" class={cls('card', focus && 'focus')}>
-      <p class="overline">
+    <Paper depth={0} class={cls('card', focus && 'focus')}>
+      <p class="group-name">
         {kindOf(r, permission(r) && !!described(input))}
         {r.agent && ' · subagent'}
       </p>
@@ -189,21 +191,24 @@ function Card({
 }
 
 // What shows what a permission or a plan asks for: the plan, or the tool's
-// input, the command or what it touches first.
+// input, the command or what it touches first, with all of it a press away.
 function What({ r, input }: { r: Request; input: Record<string, unknown> | undefined }) {
+  const [full, setFull] = useState(false)
   if (!input || r.kind === 'question') return null
   if (r.kind === 'plan' && typeof input.plan === 'string') return <Markdown class="plan" src={input.plan} say={say} />
   const what = permission(r) ? shown(input) : undefined
   return (
     <div class="asks">
       {what && <pre>{what}</pre>}
-      <details>
-        <summary>
-          Full input
-          <Down />
-        </summary>
-        <pre>{JSON.stringify(input, null, 2)}</pre>
-      </details>
+      <button class="disclose" type="button" aria-expanded={full} onClick={() => setFull(!full)}>
+        Full input
+        <Down />
+      </button>
+      {full && (
+        <Fold>
+          <pre>{JSON.stringify(input, null, 2)}</pre>
+        </Fold>
+      )}
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { type ComponentChildren, createContext, type RefObject } from 'preact'
-import { useContext, useLayoutEffect, useRef } from 'preact/hooks'
+import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { going } from '../../store'
 import { Surface } from '../axiom'
 import { BackButton } from './Button'
 import { cls } from './cls'
@@ -9,7 +10,9 @@ import { Snackbar } from './Snackbar'
 // Screen is what the page shows at an address: a bar on top, what scrolls
 // under it, and what stays at its foot, both lying over what scrolls, which
 // passes beneath them. The bar shows its edge only while something lies
-// beneath it.
+// beneath it. It comes in the way the person went to it, which it keeps
+// for as long as it shows: what changes in it, as another tab or another
+// session that waits, changes in place.
 export function Screen({
   class: name,
   header,
@@ -22,8 +25,9 @@ export function Screen({
   children: ComponentChildren
 }) {
   const frame = useFrame()
+  const [enter] = useState(() => going.value)
   return (
-    <div class={cls('screen', name)} ref={frame}>
+    <div class={cls('screen', name)} ref={frame} data-enter={enter}>
       {header}
       {children}
       {dock !== undefined && (
@@ -86,19 +90,18 @@ export function Scroll({ children }: { children: ComponentChildren }) {
 export const Strips = createContext<ComponentChildren>(null)
 
 // Masthead is the bar of a screen the page opens on, acrylic over what
-// scrolls: tmag's name on the bar's row, with what may be done there, what
-// holds for the whole page, and what the screen is under them.
+// scrolls: what the screen is, with what may be done there, on the bar's
+// row, and what holds for the whole page under it.
 export function Masthead({ actions, children }: { actions?: ComponentChildren; children: ComponentChildren }) {
   const strips = useContext(Strips)
   return (
     <Surface class="bar-top" layers="acrylic">
       <header class="head">
         <div class="head-row">
-          <span class="app-name">tmag</span>
+          <div class="masthead-title">{children}</div>
           {actions && <div class="actions-top">{actions}</div>}
         </div>
         {strips}
-        {children}
       </header>
     </Surface>
   )

@@ -7,7 +7,6 @@ import { explain } from '../explain'
 import { hash } from '../route'
 import { title } from '../store'
 import { cut, paneOf, span, status, step, unwritten } from '../view'
-import { Surface } from './axiom'
 import { Copy, Down, Next } from './icons'
 import { cls } from './kit/cls'
 import type { Say } from './kit/Snackbar'
@@ -309,14 +308,14 @@ function Reply({ c, id, turn, last, say }: { c: Computer; id: string; turn: Turn
 }
 
 // PromptText is a prompt of a turn, or one the page sent that no turn shows
-// yet, as a message with a tail: the person's from the right, another's,
-// an agent's or a task's, from the left, named.
+// yet, as a message: the person's at the right, another's, an agent's or a
+// task's, at the left, named.
 function PromptText({ p, sent }: { p: Prompt; sent?: S['state'] }) {
   const [open, setOpen] = useState(false)
   const long = p.text.length > 600 || p.text.split('\n').length > 12
   const who = sent ? 'sent' : p.from === 'peer' ? 'from an agent' : p.from === 'task' ? 'background task' : p.from
   return (
-    <Surface class={cls('prompt', p.from && 'from', sent && 'sent', long && !open && 'folded')} layers="fill">
+    <div class={cls('prompt', p.from && 'from', sent && 'sent', long && !open && 'folded')}>
       <div class="text">
         {who && <span class="who">{who}</span>}
         {p.text || '(no text)'}
@@ -332,6 +331,6 @@ function PromptText({ p, sent }: { p: Prompt; sent?: S['state'] }) {
           <Down />
         </button>
       )}
-    </Surface>
+    </div>
   )
 }

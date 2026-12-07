@@ -36,7 +36,7 @@ export function Confirm({
   const stay = () => busy || keep()
   const off = !can || busy
   return (
-    <Paper edge="danger" depth={2} class="confirm">
+    <Paper depth={2} class="confirm">
       <fieldset
         class="confirm-in"
         ref={box}

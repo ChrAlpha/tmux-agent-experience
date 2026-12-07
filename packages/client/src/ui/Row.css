@@ -1,6 +1,7 @@
 @layer screens {
-  /* A session in a list: rows on the plane with a rule between, and an
-     edge in the page's margin in the colour of what it needs. */
+  /* A session in a list: rows on the plane, each led by a dot in the
+     colour of what it needs, its words on a column of their own, with a
+     hairline between rows from that column on. */
   .rows {
     margin: 0;
     padding: 0;
@@ -10,37 +11,23 @@
     position: relative;
     isolation: isolate;
   }
+  .row + .row {
+    background: linear-gradient(var(--rule), var(--rule)) no-repeat right top / calc(100% - var(--indent)) 1px;
+  }
   /* Beside the session it opened, a list marks it with a wash of the
-     accent, from edge to edge; its state keeps its edge. */
-  .row.current::after {
+     accent, from edge to edge; a row pressed shows it at once. */
+  .row::after {
     content: "";
     position: absolute;
     inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
     z-index: -1;
-    background: var(--wash);
     pointer-events: none;
   }
-  .row + .row {
-    border-top: 1px solid var(--rule);
+  .row.current::after {
+    background: var(--wash);
   }
-  .row::before {
-    content: "";
-    position: absolute;
-    inset-block: 0;
-    left: calc(-1 * var(--margin));
-    width: 4px;
-  }
-  .row.blocked::before {
-    background: var(--needs-mark);
-  }
-  .row.working::before {
-    background: var(--works-mark);
-  }
-  .row.done::before {
-    background: var(--accent-mark);
-  }
-  .row.failed::before {
-    background: var(--danger-mark);
+  .row:has(.row-link:active)::after {
+    background: var(--press);
   }
   /* A row leans as it is pressed, as Windows Phone's did, and what it says
      can be selected, its link opened apart with a long press. */
@@ -56,21 +43,67 @@
     user-select: text;
   }
   /* A session listed right after the one that started it stands in by a
-     step, on a hairline that ties it to the rows above. */
+     column, its dot under the words of the row above, on a hairline down
+     from that row's dot. */
   .row.inset .row-press {
-    margin-left: var(--s4);
-    padding-left: var(--s3);
-    border-left: 1px solid var(--rule);
+    margin-left: var(--indent);
+  }
+  .row.inset {
+    background-size: calc(100% - 2 * var(--indent)) 1px;
+  }
+  .row.inset::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    left: calc(var(--lead) / 2 - 0.5px);
+    width: 1px;
+    background: var(--rule);
   }
   .row-press .lamp {
     --reveal-border-fill-radius: 0.6;
   }
   .row-link {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    display: grid;
+    grid-template-columns: var(--lead) minmax(0, 1fr);
+    column-gap: var(--s2);
+    row-gap: 2px;
     padding: var(--s3) 0;
     color: inherit;
+  }
+  .row-link > * {
+    grid-column: 2;
+  }
+  /* The dot sits on the name's line: a ring where nothing happens, Blue
+     Grey for an idle session; filled in the colour of what it does or
+     needs. */
+  .row-link::before {
+    content: "";
+    grid-column: 1;
+    grid-row: 1;
+    place-self: center;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px var(--text-3);
+  }
+  .row.idle .row-link::before {
+    box-shadow: inset 0 0 0 1.5px var(--idle);
+  }
+  .row.working .row-link::before {
+    background: var(--works-mark);
+    box-shadow: none;
+  }
+  .row.done .row-link::before {
+    background: var(--accent-mark);
+    box-shadow: none;
+  }
+  .row.blocked .row-link::before {
+    background: var(--needs-mark);
+    box-shadow: none;
+  }
+  .row.failed .row-link::before {
+    background: var(--danger-mark);
+    box-shadow: none;
   }
   .line1 {
     display: flex;
@@ -85,9 +118,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font: var(--type-row);
-  }
-  .row.waits .line1 .name {
-    font-weight: 600;
   }
   .line1 .place {
     flex: 0 1 auto;
@@ -109,7 +139,6 @@
   }
   .said {
     display: -webkit-box;
-    margin-top: 2px;
     overflow: hidden;
     color: var(--text-1);
     font: var(--type-secondary);
@@ -144,20 +173,29 @@
   .asks code {
     display: block;
     padding: var(--s1) var(--s2);
-    border-left: 3px solid var(--code-bar);
+    border-radius: var(--r-control);
     background: var(--code);
     color: var(--text-1);
-    font: var(--type-mono);
+    font: var(--type-mono-small);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* What can be done on a row from the list stands on its column, from
+     either edge. */
   .quick {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--s2);
-    padding-bottom: var(--s3);
+    padding: 0 0 var(--s3) var(--indent);
+  }
+  .row.inset .quick {
+    padding-left: calc(2 * var(--indent));
+  }
+  /* A quiet button at the row's end puts its word on the edge. */
+  .quick > .btn.neutral:last-child {
+    margin-right: calc(-1 * var(--s3));
   }
   .quick .error {
     flex-basis: 100%;
@@ -179,9 +217,6 @@
   /* A computer that stopped answering: its sessions as they were. */
   .row.stale .row-link {
     opacity: 0.56;
-  }
-  .row.stale::before {
-    opacity: 0.4;
   }
   /* Bones of rows still to come. */
   .row.skeleton {
