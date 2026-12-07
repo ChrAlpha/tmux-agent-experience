@@ -1467,11 +1467,21 @@ test("shows a screen's colours, underlines and strikethrough as its escapes name
   }
 })
 
-test('lays both rows of keys on one grid, each key over the one under it', async ({ page }) => {
+test('lays both rows of keys on one grid, each key over the one under it, on the keylines of the line, the rows and the tabs', async ({
+  page,
+}) => {
   test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   await paired(page)
   await page.goto(`/#/s/${api.session}/screen`)
   await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeVisible()
+  // The rows, the line and the keys start on the keyline of the tabs over
+  // them, and the line and the keys end on the other.
+  const [tabs, term, line, keys] = await Promise.all(
+    ['.tabs', 'pre.terminal', '.keyline .line', '.keybar .keys'].map((s) => page.locator(s).boundingBox()),
+  )
+  const end = (b: typeof tabs) => (b?.x ?? 0) + (b?.width ?? 0)
+  for (const box of [term, line, keys]) expect(Math.abs((box?.x ?? 0) - (tabs?.x ?? -1))).toBeLessThan(0.5)
+  for (const box of [line, keys]) expect(Math.abs(end(box) - end(tabs))).toBeLessThan(0.5)
   const rows = await page.locator('.keybar .key-row').evaluateAll((all) =>
     all.map((row) =>
       [...row.querySelectorAll('.key')].map((k) => {
@@ -1487,6 +1497,28 @@ test('lays both rows of keys on one grid, each key over the one under it', async
     expect(Math.abs(k.left - (second[i]?.left ?? Number.NaN))).toBeLessThan(0.5)
     expect(Math.abs(k.right - (second[i]?.right ?? Number.NaN))).toBeLessThan(0.5)
   }
+  // Narrower than a finger on a phone, the keys share the room between
+  // them: a press anywhere between two keys, side by side or one over the
+  // other, presses one of them.
+  const lost = await page.locator('.keybar .keys').evaluate((keys) => {
+    const all = [...keys.querySelectorAll('.key')]
+    const at = (x: number, y: number) => all.find((k) => k.contains(document.elementFromPoint(x, y)))
+    const missed: string[] = []
+    for (const row of keys.querySelectorAll('.key-row')) {
+      const caps = [...row.querySelectorAll('.key')].map((k) => k.getBoundingClientRect())
+      for (const [i, a] of caps.slice(0, -1).entries()) {
+        const b = caps[i + 1] as DOMRect
+        if (!at((a.right + b.left) / 2, a.top + a.height / 2)) missed.push(`between ${i} and ${i + 1}`)
+      }
+    }
+    const [over, under] = [...keys.querySelectorAll('.key-row')].map((r) => r.getBoundingClientRect())
+    for (const k of keys.querySelector('.key-row')?.querySelectorAll('.key') ?? []) {
+      const r = k.getBoundingClientRect()
+      if (!at(r.left + r.width / 2, ((over?.bottom ?? 0) + (under?.top ?? 0)) / 2)) missed.push(`under ${k.ariaLabel}`)
+    }
+    return missed
+  })
+  expect(lost).toEqual([])
 })
 
 test('says in its own words why tmag refused a prompt, and keeps the prompt', async ({ page }) => {
@@ -4941,6 +4973,15 @@ test('keeps keys on their way from going again when their screen shows anew', as
     await page.getByRole('button', { name: 'Turns' }).click()
     await page.getByRole('button', { name: 'Screen' }).click()
     await expect(enter).toBeDisabled()
+    // On their way, the keys keep their look, and the dots of work run
+    // along the seam over them.
+    const seam = page.locator('.keybar > .seam')
+    await expect(seam).toBeVisible()
+    const dots = await seam.boundingBox()
+    const tray = await page.locator('.screen > .dock').boundingBox()
+    expect(Math.abs((dots?.y ?? 0) + (dots?.height ?? 0) / 2 - (tray?.y ?? 0))).toBeLessThanOrEqual(1)
+    expect(dots?.width).toBe(tray?.width)
+    expect(await enter.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(63, 81, 181)')
     release()
     await expect(type).toHaveValue('')
     await expect(enter).toBeEnabled({ timeout: 15_000 })
@@ -4996,6 +5037,13 @@ test('waits to type while the watch does not deliver, keeping what was typed', a
     await watch.down()
     await expect(enter).toBeDisabled()
     await expect(type).toBeDisabled()
+    // Waiting on the computer, they dim, Enter as every other key, with no
+    // work to show.
+    await expect(page.locator('.keybar > .seam')).toHaveCount(0)
+    const fill = (key: Locator) => key.evaluate((e) => getComputedStyle(e).backgroundColor)
+    const tab = page.getByRole('button', { name: 'Tab', exact: true })
+    await expect.poll(async () => (await fill(enter)) === (await fill(tab))).toBe(true)
+    expect(await fill(enter)).not.toBe('rgb(63, 81, 181)')
     await expect(page.locator('.bar-top .strip')).toHaveText('The computer does not answer. Trying again…')
     await expect(type).toHaveValue('typed before the watch went down')
     await watch.up()

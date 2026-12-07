@@ -66,13 +66,12 @@
     --on-snack: #ffffff;
     --snack-action: #9fa8da;
 
-    /* The terminal: the computer at home, seen through a window. Its 16
-       colours are the agent's, as a dark terminal draws them. */
+    /* The terminal: the computer at home, seen through a console, and the
+       seam over its tray. Its 16 colours are the agent's, as a dark
+       terminal draws them. */
     --term-bg: #1b1b1b;
     --term-fg: #e8e8e8;
-    --term-dim: rgb(255 255 255 / 0.6);
     --term-rule: rgb(255 255 255 / 0.08);
-    --term-key: rgb(255 255 255 / 0.06);
     --t0: #3a3f47;
     --t1: #f2777a;
     --t2: #8fd18a;
@@ -93,11 +92,13 @@
     /* One family, the platform's own: Segoe on Windows, SF on Apple's,
        Roboto on Android, and Han text in simplified forms. Four sizes and
        three weights, the heavier for what names, never lighter than
-       regular. */
+       regular. The mono face draws box lines a column wide before the Han
+       face, which draws them two. */
     --sans:
       "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB",
       "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-    --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "Noto Sans Mono CJK SC", monospace;
+    --mono:
+      ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace;
     --type-title: 600 20px / 28px var(--sans);
     --type-heading: 600 16px / 22px var(--sans);
     --type-row: 500 16px / 22px var(--sans);
@@ -166,11 +167,13 @@
     --snack-action: #3f51b5;
   }
 
-  /* What sits on the computer's window reads as on a dark page, in either
-     theme: the dark theme's values for text and controls. */
+  /* What sits on the computer's console, its rows and its tray, reads as
+     on a dark page, in either theme: the dark theme's values for text,
+     controls and what is drawn on a sheet. */
   .screen.window > .scroll,
-  .screen.window .dock-in > :not(.request-row) {
+  .screen.window > .dock {
     color-scheme: dark;
+    --sheet: rgb(255 255 255 / 0.05);
     --text-1: rgb(255 255 255 / 0.87);
     --text-2: rgb(255 255 255 / 0.6);
     --text-3: rgb(255 255 255 / 0.38);
