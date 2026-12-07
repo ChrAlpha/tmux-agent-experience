@@ -52,21 +52,24 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
   those from other agents and background tasks) and its reply, rendered as
   Markdown, with a way to copy it. tmag shows at most 16 KiB of a reply:
   Show all unfolds the rest of one it cut under where you read, and Copy
-  takes it whole. While a turn runs, what the agent says it works on, as it
-  titles its pane, for how long, the tool it has run for a minute or more,
-  and the last rows of its screen. Its header goes on to the next session
-  that needs you, and names the sessions it is tied to; on a tablet or a
-  computer, it shows the session in tmux, switching the terminal you used
-  last at the computer to its pane. Its menu starts another agent where it
-  runs, or ends this one: its Screen opens with the agent's own `/quit` in
-  the line over the keys, which you send with Enter once you see what its
-  prompt holds (a line of your own there stays, and End waits for it). Below
-  them:
+  takes it whole. The turns end in what it does now. While a turn runs, a
+  line of what the agent says it works on, as it titles its pane, for how
+  long and the tool it has run for a minute or more, which opens its
+  screen. While it asks, a card for each request it waits on: a permission
+  (Allow, or Deny with a reason), a question (pick an option or write your
+  own answer), a plan (Approve, or Keep planning); one the page can no
+  longer answer says so, and opens the screen where the agent still asks.
+  A session opens at the start of its last turn where that turn is longer
+  than the screen, else at the end, and a button over the foot goes to the
+  end while you read elsewhere, saying what it asks there. Its header goes
+  on to the next session that needs you, and names the sessions it is tied
+  to; on a tablet or a computer, it shows the session in tmux, switching
+  the terminal you used last at the computer to its pane. Its menu starts
+  another agent where it runs, or ends this one: its Screen opens with the
+  agent's own `/quit` in the line over the keys, which you send with Enter
+  once you see what its prompt holds (a line of your own there stays, and
+  End waits for it). Below them:
   - a box to prompt it, and Stop while a turn runs;
-  - a card for each request it waits on: a permission (Allow, or Deny with a
-    reason), a question (pick an option or write your own answer), a plan
-    (Approve, or Keep planning); one the page can no longer answer says so,
-    and opens the screen where the agent still asks;
   - Screen, which shows what the pane that shows the session shows, in its
     terminal's colours, fitted to the phone's width, with keys to answer what
     it asks there (a trust dialog, a login, a menu): tmag types them only
@@ -81,7 +84,8 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
     records an agent's asks.
 
   Screen and Changes are part of the page's address, so a reload or a link
-  keeps them. On a tablet or a computer, the sessions stay beside what you
+  keeps them. Over either, what the session asks is one line, which opens
+  its card at the end of the turns. On a tablet or a computer, the sessions stay beside what you
   open, and a screen is read every two seconds while its window has the
   focus, every six while it shows beside the one you work in.
 - **Keys**: with a keyboard, `n` goes on to the next session that needs

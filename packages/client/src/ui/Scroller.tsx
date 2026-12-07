@@ -1,62 +1,83 @@
 import type { ComponentChildren } from 'preact'
 import { createContext } from 'preact'
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'preact/hooks'
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Down } from './icons'
+import { cls } from './kit/cls'
 import { useEdges } from './kit/Screen'
 
-// follow keeps a scroller at its end when what it shows changes, as long as
-// the person has not scrolled away from it, or brings it there; hold keeps
-// it where the person reads while what they unfold grows under it.
-const Follow = createContext({ follow: (_pin?: boolean) => {}, hold: () => {} })
+/**
+ * follow brings the newest of what a scroller shows into view as the person
+ * reads it: all of it, at the end, where it fits the room between the bar
+ * and the dock, else from its top; with no unit, the end. It moves only
+ * while the person follows: they have not touched what scrolls since it
+ * last moved, or they are at its end; `now` moves it whatever they did, as
+ * after they sent something.
+ */
+export type Follow = (unit?: Element | null, now?: boolean) => void
 
-export const useFollow = () => useContext(Follow).follow
-export const useHold = () => useContext(Follow).hold
+const Followed = createContext<Follow>(() => {})
 
-// Scroller is what scrolls on a screen that keeps its place at its end: the
-// turns, a screen. onReading hears whether the person scrolled away from the
-// end to read.
-export function Scroller({
-  children,
-  onReading,
-}: {
-  children: ComponentChildren
-  onReading?: (reading: boolean) => void
-}) {
+export const useFollow = () => useContext(Followed)
+
+// Scroller is what scrolls on a screen whose newest part is at its end: the
+// turns, a screen. Nothing the page lays out depends on where it is
+// scrolled to, so that scrolling never moves what it scrolls under. What
+// it last brought into view stays there, as what it shows grows or its room
+// changes, until the person touches it; at its end it stays at its end as
+// its room changes, as a keyboard opens. Where `newest` is given, a control
+// over its foot goes to the end while that is out of view, naming what the
+// session asks there, if it asks something.
+export function Scroller({ children, newest }: { children: ComponentChildren; newest?: string }) {
   const ref = useRef<HTMLElement>(null)
-  const stick = useRef(true)
-  // Where the page itself last scrolled to: the scroll event that follows
-  // is the page's, though what grows meanwhile, a card in the dock, takes
-  // the end further away before it arrives.
-  const ours = useRef<number | undefined>(undefined)
+  // What the page last brought into view, null for the end, and whether it
+  // keeps it there: until the person touches what scrolls.
+  const unit = useRef<Element | null>(null)
+  const kept = useRef(true)
+  const atEnd = useRef(true)
+  const [away, setAway] = useState(false)
   useEdges(ref)
-  const follow = useCallback((pin = false) => {
-    const el = ref.current
-    if (pin) stick.current = true
-    if (!el || !stick.current) return
-    const was = el.scrollTop
-    el.scrollTop = el.scrollHeight
-    if (el.scrollTop !== was) ours.current = el.scrollTop
-  }, [])
-  // What the person unfolds at the end grows under where they read: the
-  // scroller stays there, and follows the end again only if what unfolded
-  // left it within reach of it, as once it lays out.
-  const hold = useCallback(() => {
-    const el = ref.current
-    if (!el || !stick.current) return
-    stick.current = false
-    requestAnimationFrame(() => {
-      stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
-      if (!stick.current) onReading?.(true)
-    })
-  }, [onReading])
-  const both = useMemo(() => ({ follow, hold }), [follow, hold])
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a scroller starts at its end, which the person reads from
-  useLayoutEffect(() => onReading?.(false), [])
-  useLayoutEffect(() => {
-    // A keyboard that opens makes the scroller shorter, and what it shows
-    // grows by itself too: the screen under a running turn, read later.
+  const read = useCallback(() => {
     const el = ref.current
     if (!el) return
-    const resized = new ResizeObserver(() => follow())
+    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2
+    setAway(!atEnd.current)
+  }, [])
+  // place shows a unit as follow does, or the end where it is gone.
+  const place = useCallback(
+    (u: Element | null) => {
+      const el = ref.current
+      if (!el) return
+      const pad = getComputedStyle(el)
+      const over = Number.parseFloat(pad.paddingTop)
+      const under = Number.parseFloat(pad.paddingBottom)
+      const shown = u?.isConnected ? u : null
+      const top = shown ? shown.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 0
+      const fits = !shown || el.scrollHeight - under - top <= el.clientHeight - over - under
+      el.scrollTop = fits ? el.scrollHeight : top - over
+      read()
+    },
+    [read],
+  )
+  const follow = useCallback<Follow>(
+    (u = null, now = false) => {
+      if (!now && !kept.current && !atEnd.current) return
+      unit.current = u
+      kept.current = true
+      place(u)
+    },
+    [place],
+  )
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    // The end stays the end as its room changes, as a keyboard opens under
+    // what the person answers; else what it keeps in view stays there as
+    // what it shows grows or its room changes.
+    const resized = new ResizeObserver((entries) => {
+      if (atEnd.current && entries.some((e) => e.target === el)) place(null)
+      else if (kept.current) place(unit.current)
+      else read()
+    })
     const observe = () => {
       resized.disconnect()
       resized.observe(el)
@@ -65,26 +86,34 @@ export function Scroller({
     observe()
     const replaced = new MutationObserver(observe)
     replaced.observe(el, { childList: true })
+    // The person's own touch lets go of what the page kept in view.
+    const touched = () => {
+      kept.current = false
+    }
+    const touches = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+    for (const t of touches) el.addEventListener(t, touched, { passive: true })
     return () => {
       replaced.disconnect()
       resized.disconnect()
+      for (const t of touches) el.removeEventListener(t, touched)
     }
-  }, [follow])
+  }, [place, read])
   return (
-    <main
-      class="scroll"
-      ref={ref}
-      onScroll={(e) => {
-        const el = e.currentTarget
-        const page = ours.current !== undefined && Math.abs(el.scrollTop - ours.current) < 1
-        ours.current = undefined
-        if (page) return
-        const at = el.scrollHeight - el.scrollTop - el.clientHeight < 120
-        if (at !== stick.current) onReading?.(!at)
-        stick.current = at
-      }}
-    >
-      <Follow.Provider value={both}>{children}</Follow.Provider>
-    </main>
+    <>
+      <main class="scroll" ref={ref} onScroll={read}>
+        <Followed.Provider value={follow}>{children}</Followed.Provider>
+      </main>
+      {newest !== undefined && away && (
+        <button
+          class={cls('to-newest', newest && 'needs')}
+          type="button"
+          aria-label={newest ? `Go to what it asks: ${newest}` : 'Go to the end'}
+          onClick={() => follow(null, true)}
+        >
+          {newest}
+          <Down />
+        </button>
+      )}
+    </>
   )
 }

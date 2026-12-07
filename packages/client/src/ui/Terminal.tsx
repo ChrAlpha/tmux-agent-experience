@@ -60,8 +60,6 @@ function columnWidth(): number {
   return advance
 }
 
-const blank = (line: Run[]) => line.every((r) => !r.text.trim())
-
 // useLines reads a screen into lines of runs of styled text: in the colours
 // its escapes name where it has them, else its text as it is.
 function useLines(text: string, ansi?: string): Run[][] {
@@ -117,36 +115,6 @@ export function Terminal({ text, ansi, width }: { text: string; ansi?: string; w
         </code>
       </pre>
       {clipped && <p class="terminal-note">Lines wider than this screen are cut at the right.</p>}
-    </div>
-  )
-}
-
-// Glance is a glance at what a pane does, in the same window: the last rows
-// of its screen that hold something, in the page's small mono type, which
-// reads at arm's length, each line cut at the right where it is wider than
-// the window. The whole screen, fitted, is the Screen tab's.
-export function Glance({ text, ansi, rows }: { text: string; ansi?: string; rows: number }) {
-  const all = useLines(text, ansi)
-  let last = all.length
-  while (last > 0 && blank(all[last - 1] ?? [])) last--
-  const lines = all.slice(Math.max(0, last - rows), last)
-  return (
-    <div class="terminal-window glance">
-      <pre class="terminal">
-        <code>
-          {lines.map((line, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: a screen's lines are its rows
-            <span key={i} class="line">
-              {line.some((r) => r.text)
-                ? line.map((r, j) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: a line's runs are its columns
-                    <Span key={j} r={r} />
-                  ))
-                : ' '}
-            </span>
-          ))}
-        </code>
-      </pre>
     </div>
   )
 }

@@ -48,16 +48,6 @@
   .terminal .u.s {
     text-decoration: underline line-through;
   }
-  /* A glance: the last rows in the page's small mono type, each line cut
-     at the right with an ellipsis. */
-  .glance .terminal {
-    font: var(--type-mono-small);
-  }
-  .glance .line {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .terminal-note {
     color: var(--text-2);
     font: var(--type-caption);

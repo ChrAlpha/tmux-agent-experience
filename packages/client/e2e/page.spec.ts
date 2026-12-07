@@ -1031,17 +1031,13 @@ test('ends a row that shows more in a chevron at its right edge, and a word in o
   expect(await turned(full)).toBe(false)
   await full.click()
   await expect.poll(() => turned(full)).toBe(true)
-  // Over its screen, the cards fold into a row too.
+  // Over its screen, what it asks is a row that opens its card.
   await page.getByRole('button', { name: 'Screen' }).click()
-  const fold = page.locator('.fold')
-  await expect(fold).toHaveText('Allow Bash?')
-  const folded = await chevron(fold)
-  expect(folded.short).toBeLessThanOrEqual(1)
-  expect(folded.after).toBeGreaterThan(16)
-  await fold.click()
-  await expect(fold).toHaveAttribute('aria-expanded', 'true')
-  await expect.poll(() => turned(fold)).toBe(true)
-  await page.getByRole('button', { name: 'Turns' }).click()
+  const ask = page.getByRole('link', { name: 'Allow Bash?' })
+  const asked = await chevron(ask)
+  expect(asked.short).toBeLessThanOrEqual(1)
+  expect(asked.after).toBeGreaterThan(16)
+  await ask.click()
   await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
   // A word that shows more carries its chevron right after it.
@@ -1052,6 +1048,162 @@ test('ends a row that shows more in a chevron at its right edge, and a word in o
     expect(word).toBeGreaterThanOrEqual(2)
     expect(word).toBeLessThanOrEqual(8)
   }
+})
+
+// paragraphs is a reply of n paragraphs, each a few lines on a phone.
+const paragraphs = (n: number, name: string) =>
+  Array.from(
+    { length: n },
+    (_, i) =>
+      `${name}, paragraph ${i}: the parser reads each token once, keeps its offset, and says where a bracket was left open.`,
+  ).join('\n\n')
+
+// readUp scrolls what scrolls up to its top a little at a time, as a
+// finger does, by less than a card folding into a line would take from the
+// dock, and gives where it got to and the heights the dock had on the way.
+const readUp = (page: Page) =>
+  page.locator('main.scroll').evaluate(async (e) => {
+    e.dispatchEvent(new WheelEvent('wheel'))
+    const dock = e.parentElement?.querySelector(':scope > .dock')
+    const heights = new Set<number>()
+    for (let i = 0; i < 600 && e.scrollTop > 0; i++) {
+      e.scrollTop -= 80
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      heights.add(Math.round(dock?.getBoundingClientRect().height ?? 0))
+    }
+    return { top: e.scrollTop, heights: [...heights] }
+  })
+
+/** Whether what scrolls shows its end. */
+const atEnd = (page: Page) =>
+  page.locator('main.scroll').evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 2)
+
+test('ends the turns in what a session asks, which the person reads up from, the dock holding still', async ({
+  page,
+}, info) => {
+  await paired(page)
+  // As many turns as a read gives, the last 20, so that what earlier tests
+  // left in the session's transcript is not what the person reads up.
+  for (let i = 0; i < 20; i++)
+    addTurn(api, {
+      id: `p-up-${i}-${info.project.name}`,
+      prompt: `Read up ${i} on ${info.project.name}`,
+      reply: paragraphs(2, `up ${i}`),
+    })
+  await open(page, api)
+  await prompt(page, 'block')
+  // Its card ends the turns, in view, and the dock holds the box to prompt
+  // alone.
+  const card = page.locator('.timeline .card')
+  await expect(card.getByRole('heading')).toHaveText('Allow Bash?')
+  await expect(card).toBeInViewport()
+  await expect(page.locator('.dock .card, .dock .ask-row')).toHaveCount(0)
+  expect(await atEnd(page)).toBe(true)
+  await expect(page.locator('.to-newest')).toHaveCount(0)
+  // Read up a little at a time, the turns reach their top, and nothing at
+  // the foot changes on the way.
+  const { top, heights } = await readUp(page)
+  expect(top).toBe(0)
+  expect(heights).toHaveLength(1)
+  await expect(page.locator('.timeline .older, .timeline .turn').first()).toBeInViewport()
+  // Away from it, a pill says what it asks, and goes back to it.
+  const back = page.locator('.to-newest')
+  await expect(back).toHaveText('asks permission')
+  await expect(back).toHaveCSS('background-color', 'rgb(216, 27, 96)')
+  await back.click()
+  await expect(card).toBeInViewport()
+  await expect(back).toHaveCount(0)
+  await card.getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
+test('opens a session at the start of its last turn where that turn is longer than the room, else at the end', async ({
+  page,
+}, info) => {
+  await paired(page)
+  const long = `Write it long on ${info.project.name}`
+  addTurn(api, { id: `p-long-${info.project.name}`, prompt: long, reply: paragraphs(30, 'long') })
+  await open(page, api)
+  // Its prompt shows right under the bar, and a way to the end over the foot.
+  const first = page.locator('.turn').last().locator('.prompt').first()
+  await expect(first).toHaveText(long)
+  await expect(first).toBeInViewport()
+  const bar = await page.locator('.screen > .bar-top').boundingBox()
+  await expect
+    .poll(async () => Math.round(((await first.boundingBox())?.y ?? 0) - (bar?.y ?? 0) - (bar?.height ?? 0)))
+    .toBe(12)
+  expect(await atEnd(page)).toBe(false)
+  const back = page.locator('.to-newest')
+  await expect(back).toHaveText('')
+  await expect(back).toHaveAccessibleName('Go to the end')
+  await back.click()
+  await expect.poll(() => atEnd(page)).toBe(true)
+  await expect(back).toHaveCount(0)
+  // A short last turn shows at the end, under what came before it.
+  addTurn(api, { id: `p-short-${info.project.name}`, prompt: `And short on ${info.project.name}`, reply: 'Done.' })
+  await page.reload()
+  await expect(page.locator('.turn').last().locator('.reply')).toHaveText('Done.')
+  await expect.poll(() => atEnd(page)).toBe(true)
+  await expect(page.locator('.to-newest')).toHaveCount(0)
+})
+
+test('stays at the end of the turns as a keyboard takes their room, and where the person reads away from it', async ({
+  page,
+}, info) => {
+  await paired(page)
+  for (let i = 0; i < 20; i++)
+    addTurn(api, {
+      id: `p-keys-${i}-${info.project.name}`,
+      prompt: `Answer me ${i} on ${info.project.name}`,
+      reply: paragraphs(2, `keys ${i}`),
+    })
+  await open(page, api)
+  const reply = page.locator('.turn').last().locator('.reply')
+  await expect(reply).toContainText('keys 19, paragraph 1')
+  await expect.poll(() => atEnd(page)).toBe(true)
+  // The keyboard opens under the end of the reply the person answers, which
+  // stays in view though the turn no longer fits what is left of the room.
+  const size = page.viewportSize() ?? { width: 390, height: 844 }
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await box.click()
+  await page.setViewportSize({ width: size.width, height: 400 })
+  await expect.poll(() => atEnd(page)).toBe(true)
+  await page.setViewportSize(size)
+  await expect.poll(() => atEnd(page)).toBe(true)
+  // Read up from it, the keyboard leaves the turns where they are.
+  const scroll = page.locator('main.scroll')
+  const up = await scroll.evaluate((e) => {
+    e.dispatchEvent(new WheelEvent('wheel'))
+    e.scrollTop -= 200
+    return e.scrollTop
+  })
+  await box.click()
+  await page.setViewportSize({ width: size.width, height: 400 })
+  await expect.poll(() => scroll.evaluate((e) => e.scrollTop)).toBe(up)
+  await page.setViewportSize(size)
+})
+
+test('opens the card of what a session asks from a row over its screen and its changes', async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'block')
+  await expect(page.locator('.timeline .card')).toHaveCount(1)
+  for (const tab of serves('changes') ? ['Screen', 'Changes'] : ['Screen']) {
+    await page.getByRole('button', { name: tab }).click()
+    // One line in the dock, whatever is shown above it.
+    const row = page.locator('.dock .ask-row')
+    await expect(row).toHaveText('Allow Bash?')
+    expect((await row.boundingBox())?.height).toBe(48)
+    await expect(page.locator('.dock .card')).toHaveCount(0)
+    await row.click()
+    await expect(page.getByRole('button', { name: 'Turns' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.timeline .card.focus')).toBeInViewport()
+    await expect(page.locator('.dock .ask-row')).toHaveCount(0)
+  }
+  await page.locator('.card.focus').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  // Answered here, it is not a request the link names that is no longer open.
+  await expect(page.locator('.card.muted')).toHaveCount(0)
 })
 
 test('stops a turn, and shows the screen of its pane', async ({ page }) => {
@@ -1086,7 +1238,7 @@ test('moves only in the running line while an agent works, not in the list of wh
   await expect(page.locator('.running')).toHaveCount(0)
 })
 
-test('says what a working agent works on, as its title says, with the last rows of its screen', async ({ page }) => {
+test('says what a working agent works on, as its title says', async ({ page }) => {
   test.skip(!titles(), 'tmag reads the title with the screen after 0.8.0')
   await paired(page, '', 'two')
   await page.goto(`/#/two/s/${ops.session}`)
@@ -1097,38 +1249,29 @@ test('says what a working agent works on, as its title says, with the last rows 
   const titled = () => tmuxOn('two', 'display-message', '-p', '-t', pane.id, '#{pane_title}').trim()
   await expect.poll(titled).toMatch(/^✳ (?!Claude Code$)/)
   await expect(page.locator('.running .word')).toHaveText(titled().replace(/^✳ /, ''))
-  await expect(page.locator('.running .tail .terminal')).toBeVisible()
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(page.locator('.running')).toHaveCount(0)
 })
 
-test("shows the last rows of a working agent's screen in small mono type, each line cut at the right", async ({
+test("says in a line what a working agent does, with none of its screen's rows, and opens its screen from there", async ({
   page,
-}, info) => {
+}) => {
   test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
   await paired(page)
   await open(page, api)
-  await prompt(page, 'sleep while its screen is glanced at')
-  const tail = page.locator('.running .tail .terminal')
-  await expect(tail).toBeVisible()
-  // The agent writes a line far wider than the phone to its terminal, which
-  // the world's other tests write to as well.
-  const tty = tmux('display-message', '-p', '-t', `main:${api.name}`, '#{pane_tty}').trim()
-  appendFileSync(tty, `\r\n${'wide '.repeat(60)}glanced on ${info.project.name}\r\n`)
-  const wide = tail.locator('.line', { hasText: `glanced on ${info.project.name}` })
-  await expect(wide).toHaveCount(1)
-  const look = await tail.evaluate((pre) => {
-    const s = getComputedStyle(pre)
-    return [s.fontSize, s.lineHeight, pre.getBoundingClientRect().height]
-  })
-  expect(look).toEqual(['12px', '18px', 6 * 18 + 2 * 8])
-  // Cut at the window's right with an ellipsis, on a row of its own.
-  const line = await wide.evaluate((e) => ({
-    cut: e.scrollWidth > e.clientWidth,
-    ellipsis: getComputedStyle(e).textOverflow,
-    height: e.getBoundingClientRect().height,
-  }))
-  expect(line).toEqual({ cut: true, ellipsis: 'ellipsis', height: 18 })
+  await prompt(page, 'sleep while its line is read')
+  const line = page.locator('.timeline > .running a.running-line')
+  await expect(line.locator('.word')).toHaveText('working')
+  // One line: the rows at the foot of an agent's screen are its own box
+  // to prompt, which tells nothing of what it does.
+  expect(await line.locator('.running-text').evaluate((e) => e.getBoundingClientRect().height)).toBe(21)
+  await expect(page.locator('.timeline .terminal')).toHaveCount(0)
+  // A row that opens its screen ends in a chevron at its right edge.
+  expect((await chevron(line)).short).toBeLessThanOrEqual(1)
+  await line.click()
+  await expect(page.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('pre.terminal')).toBeVisible()
+  await page.getByRole('button', { name: 'Turns' }).click()
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(page.locator('.running')).toHaveCount(0)
 })
@@ -1854,16 +1997,18 @@ test('opens the request a link names, and says when it is no longer open', async
   await expect(page.locator('.card')).toHaveCount(1)
   const request = session(api)?.requests[0]?.id ?? ''
   // Over what the directory changed, the request takes one line; the link
-  // that names it shows it with the turns.
+  // that names it shows it at the end of the turns, in view.
   if (serves('changes')) {
     await page.getByRole('button', { name: 'Changes' }).click()
-    await expect(page.getByRole('button', { name: /Allow Bash\?/ })).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.getByRole('link', { name: 'Allow Bash?' })).toBeVisible()
   }
   await page.goto(`/#/s/${api.session}/r/${request}`)
   await expect(page.getByRole('button', { name: 'Turns' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.card.focus').getByRole('heading')).toHaveText('Allow Bash?')
+  await expect(page.locator('.timeline .card.focus').getByRole('heading')).toHaveText('Allow Bash?')
+  await expect(page.locator('.card.focus')).toBeInViewport()
   await page.goto(`/#/s/${api.session}/r/answered-before`)
-  await expect(page.locator('.card.muted')).toHaveText('The request this link names is no longer open.')
+  await expect(page.locator('.timeline .card.muted')).toHaveText('The request this link names is no longer open.')
+  await expect(page.locator('.card.muted')).toBeInViewport()
   await page.locator('.card:not(.muted)').getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
