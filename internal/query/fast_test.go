@@ -352,7 +352,7 @@ func TestTurnsReadOneSessionAlone(t *testing.T) {
 	scratchTmux(t)
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	transcript := `{"type":"user","promptId":"t1","origin":{"kind":"human"},"message":{"role":"user","content":"hi"}}` + "\n" +
-		`{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n"
+		`{"type":"assistant","message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m1","role":"assistant","content":[{"type":"text","text":"hello"}]}}` + "\n"
 	if err := os.WriteFile(path, []byte(transcript), 0o600); err != nil {
 		t.Fatal(err)
 	}

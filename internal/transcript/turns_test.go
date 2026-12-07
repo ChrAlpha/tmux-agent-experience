@@ -20,9 +20,9 @@ const (
 	claudeQueued   = `{"type":"attachment","isSidechain":false,"attachment":{"type":"queued_command","prompt":"<cross-session-message from-name=\"tmag\">\nalso the year\n</cross-session-message>","commandMode":"prompt","origin":{"kind":"peer","from":"unknown","name":"tmag","body":"also the year"}}}`
 	claudeTyped    = `{"type":"attachment","isSidechain":false,"attachment":{"type":"queued_command","prompt":"and the month","commandMode":"prompt","origin":{"kind":"human"},"humanTurn":true}}`
 	claudeTmagPeer = `{"type":"user","promptId":"p11","isMeta":true,"isSidechain":false,"origin":{"kind":"peer","from":"unknown","name":"claude 1787a44e via tmag","body":"[tmag] From claude 1787a44e, another agent. No answer needed.\nping"},"message":{"role":"user","content":"Another Claude session sent a message:\n<cross-session-message from-name=\"claude 1787a44e via tmag\">\n…"}}`
-	claudePong     = `{"type":"assistant","isSidechain":false,"message":{"id":"m5","role":"assistant","content":[{"type":"text","text":"pong"}]}}`
+	claudePong     = `{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m5","role":"assistant","content":[{"type":"text","text":"pong"}]}}`
 	claudeTask     = `{"type":"user","promptId":"p12","isSidechain":false,"origin":{"kind":"task-notification","producer":"session-task"},"promptSource":"system","message":{"role":"user","content":"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n<summary>Background command \"Sleep\" completed (exit code 0)</summary>\n</task-notification>"}}`
-	claudeNoted    = `{"type":"assistant","isSidechain":false,"message":{"id":"m6","role":"assistant","content":[{"type":"text","text":"Noted."}]}}`
+	claudeNoted    = `{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m6","role":"assistant","content":[{"type":"text","text":"Noted."}]}}`
 	claudeStop     = `{"type":"user","promptId":"p2","isSidechain":false,"message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}`
 	claudeBash     = `{"type":"user","promptId":"p3","isSidechain":false,"message":{"role":"user","content":"<bash-input>ls</bash-input>"}}`
 	claudeBashOut  = `{"type":"user","promptId":"p3","isSidechain":false,"message":{"role":"user","content":"<bash-stdout>go.mod</bash-stdout><bash-stderr></bash-stderr>"}}`
@@ -81,6 +81,12 @@ func TestClaudeTurns(t *testing.T) {
 	same(t, "a turn the agent ran for a shell command, and a local command that is none",
 		turnsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudeBash, claudeBashOut, claudeThink, claudeTool, claudeResult, claudeLocal, claudeLocalOut),
 		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p3", Prompts: []Prompt{}, Reply: ""}})
+	same(t, "a scheduled task's turn, whose messages are not the turn's before",
+		turnsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudeScheduled, claudeChecking, claudeCheck, claudeChecked, claudeGreen),
+		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p5", Prompts: []Prompt{}, Reply: "The build is green."}})
+	same(t, "what is recorded under a turn's prompt after it ended",
+		turnsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudePrompt2, claudeFinalA, claudeOther, claudeShell, claudeIdleCompact),
+		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p2", Prompts: []Prompt{{Text: "second"}}, Reply: "Found it."}})
 	same(t, "a running turn with no text yet", turnsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudePrompt2, claudeTool),
 		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p2", Prompts: []Prompt{{Text: "second"}}, Reply: ""}})
 	same(t, "no turn", turnsOf(t, ClaudeJSONL, 5, claudeOther), nil)
@@ -121,7 +127,7 @@ func TestTurnsBounds(t *testing.T) {
 	for i := range maxPrompts + 5 {
 		lines = append(lines, `{"type":"attachment","isSidechain":false,"attachment":{"type":"queued_command","prompt":"q`+string(rune('a'+i))+`","origin":{"kind":"human"}}}`)
 	}
-	lines = append(lines, `{"type":"assistant","isSidechain":false,"message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"`+long+`"}]}}`)
+	lines = append(lines, `{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m1","role":"assistant","content":[{"type":"text","text":"`+long+`"}]}}`)
 	got := turnsOf(t, ClaudeJSONL, 1, lines...)
 	if len(got) != 1 {
 		t.Fatalf("got %d turns", len(got))
@@ -153,7 +159,7 @@ func TestATurnSaysWhenItsReplyWasCut(t *testing.T) {
 	turn := func(id, reply string) []string {
 		return []string{
 			`{"type":"user","promptId":"` + id + `","isSidechain":false,"origin":{"kind":"human"},"message":{"role":"user","content":"go on"}}`,
-			`{"type":"assistant","isSidechain":false,"message":{"id":"m` + id + `","role":"assistant","content":[{"type":"text","text":"` + reply + `"}]}}`,
+			`{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m` + id + `","role":"assistant","content":[{"type":"text","text":"` + reply + `"}]}}`,
 		}
 	}
 	long := strings.Repeat("中", maxText/3+1)
@@ -183,7 +189,7 @@ func TestWholeGivesATurnByItsID(t *testing.T) {
 	turn := func(id, prompt, reply string) []string {
 		return []string{
 			`{"type":"user","promptId":"` + id + `","isSidechain":false,"origin":{"kind":"human"},"message":{"role":"user","content":"` + prompt + `"}}`,
-			`{"type":"assistant","isSidechain":false,"message":{"id":"m` + id + `","role":"assistant","content":[{"type":"text","text":"` + reply + `"}]}}`,
+			`{"type":"assistant","isSidechain":false,"message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m` + id + `","role":"assistant","content":[{"type":"text","text":"` + reply + `"}]}}`,
 		}
 	}
 	long := strings.Repeat("中", maxText/3+1)

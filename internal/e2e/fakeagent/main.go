@@ -736,7 +736,7 @@ func writeTurn(agent, session, path, turn, prompt, answer string) {
 			"message": map[string]any{"role": "user", "content": prompt}}
 	case agent == "claude":
 		entry = map[string]any{"type": "assistant", "isSidechain": false, "message": map[string]any{"id": "msg-" + turn, "role": "assistant",
-			"content": []map[string]string{{"type": "text", "text": answer}}}}
+			"model": "fake", "stop_reason": "end_turn", "content": []map[string]string{{"type": "text", "text": answer}}}}
 	case answer == "":
 		appendLine(path, map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": turn}})
 		entry = map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": turn,

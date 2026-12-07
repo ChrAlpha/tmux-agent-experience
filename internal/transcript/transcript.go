@@ -46,8 +46,9 @@ type Turn struct {
 	// it had one, then those that arrived while it ran.
 	Prompts []Prompt `json:"prompts"`
 	// Reply is the text of the turn's final message once the turn ends, ""
-	// when it ended without one. While the turn runs it is what the
-	// transcript holds so far; Codex writes it when the turn ends.
+	// when it ended without one. While the turn runs, Pi's is what its
+	// session file holds so far; Claude Code's and Codex's is "" until that
+	// final message is written.
 	Reply string `json:"reply"`
 	// Cut says Turns cut Reply at its bound, which Last does not: what
 	// Reply ends with tells nothing of it.

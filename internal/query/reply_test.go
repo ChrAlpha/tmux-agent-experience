@@ -47,7 +47,7 @@ func TestLastReplyWaitsForTheReplyToBeWritten(t *testing.T) {
 		t.Parallel()
 		store, write := setup(t)
 		time.AfterFunc(500*time.Millisecond, func() {
-			write(`{"type":"assistant","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"hello"}]}}`)
+			write(`{"type":"assistant","message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m1","role":"assistant","content":[{"type":"text","text":"hello"}]}}`)
 		})
 		if _, r, err := LastReply(context.Background(), store, "session-1"); err != nil || r.ID != "t1" || r.Reply != "hello" {
 			t.Fatalf("a reply written after the turn ended: %+v %v", r, err)
