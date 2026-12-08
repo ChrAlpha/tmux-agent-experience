@@ -1,7 +1,7 @@
 // Where the page is, as its address's hash says: the inbox of every
 // computer's sessions, a session of one,
 // its turns, its screen or its changes, or a request of it, the start sheet
-// of one, in a directory, a pane of one, a place agents left on one, the
+// of one, in a directory, resuming there or not, a pane of one, a place agents left on one, the
 // computers this device works with, or pairing another. A computer is named in the hash by its name;
 // the computer that serves the page by none.
 
@@ -10,7 +10,7 @@ export type Route =
   | { name: 'settings' }
   | { name: 'add' }
   | { name: 'session'; at: string; id: string; request?: string; view?: View }
-  | { name: 'start'; at: string; dir?: string }
+  | { name: 'start'; at: string; dir?: string; resume?: true }
   | { name: 'pane'; at: string; pane: string }
   | { name: 'place'; at: string; dir: string }
 
@@ -57,9 +57,10 @@ export function parse(hash: string): Route {
     if ((r === 'screen' || r === 'changes') && request === undefined) return { name: 'session', at, id, view: r }
     if (r === 'r' && request && !more.length) return { name: 'session', at, id, request }
   }
-  if (what === 'start' && r === undefined) {
+  if (what === 'start' && request === undefined) {
     if (id === undefined) return { name: 'start', at }
-    if (id.startsWith('/')) return { name: 'start', at, dir: id }
+    if (id.startsWith('/') && r === undefined) return { name: 'start', at, dir: id }
+    if (id.startsWith('/') && r === 'resume') return { name: 'start', at, dir: id, resume: true }
   }
   if (what === 'p' && id && r === undefined) return { name: 'pane', at, pane: id }
   if (what === 'd' && id?.startsWith('/') && r === undefined) return { name: 'place', at, dir: id }
@@ -79,7 +80,7 @@ export function hash(r: Route): string {
     case 'session':
       return `#/${on(r.at)}s/${encodeURIComponent(r.id)}${r.request ? `/r/${encodeURIComponent(r.request)}` : r.view ? `/${r.view}` : ''}`
     case 'start':
-      return `#/${on(r.at)}start${r.dir ? `/${encodeURIComponent(r.dir)}` : ''}`
+      return `#/${on(r.at)}start${r.dir ? `/${encodeURIComponent(r.dir)}${r.resume ? '/resume' : ''}` : ''}`
     case 'pane':
       return `#/${on(r.at)}p/${encodeURIComponent(r.pane)}`
     case 'place':
