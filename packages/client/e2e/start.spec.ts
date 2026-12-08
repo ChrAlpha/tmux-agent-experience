@@ -1,70 +1,143 @@
-import { mkdirSync, rmSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { basename } from 'node:path'
-import { expect } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import type { Startable } from '../src/contract'
 import {
   api,
-  back,
-  choose,
   desktop,
   docs,
-  edgesOf,
   hold,
-  keylinesOf,
-  onLine,
   ops,
   paired,
   picked,
   placesAs,
-  ringOf,
-  settled,
+  repository,
   stalled,
   startFailed,
   startIn,
-  tap,
   test,
   tint,
-  washOf,
 } from './helpers'
-import { pairingCode, paneOf, person, serves, session, startable, tmux } from './world'
+import { type At, credential, pairingCode, paneOf, person, redeem, serves, session, startable, tmux } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
 // share the agents.
 test.describe.configure({ mode: 'serial' })
 
-test("lights the start sheet's Where and a directory to pick on a wash that keeps to their hairlines, where the column stands apart", async ({
-  browser,
-}) => {
-  test.skip(!serves('dirs') || !serves('start'), 'tmag lists directories after 0.8.0')
+/** The start sheet, a dialog over the page that showed. */
+const sheet = (page: Page) => page.getByRole('dialog', { name: /^(Start|Resume) an agent$/ })
+
+/** The sheet's Start, or Resume. */
+const startButton = (page: Page, name: 'Start' | 'Resume' = 'Start') => page.getByRole('button', { name, exact: true })
+
+/** The agent the sentence names, which opens the agents and templates the computer offers. */
+const agentToken = (page: Page) => page.getByRole('button', { name: /^Agent\b/ })
+
+/** The computer the sentence names, where the page works with several. */
+const computerToken = (page: Page) => page.getByRole('button', { name: /^Computer .*, change it$/ })
+
+/** The verb the sentence starts with, where the agent resumes: Start, or Resume. */
+const verbToken = (page: Page) =>
+  page.getByRole('button', { name: /(new conversation|conversation it had), change it$/ })
+
+/** The first prompt. */
+const firstPrompt = (page: Page) => page.getByRole('textbox', { name: 'First prompt' })
+
+/** Chooses one of the ways a choice of the sheet may go, by its cell, whose radio is read and not seen. */
+const opt = (page: Page, name: string) =>
+  page.locator('label.opt', { has: page.getByRole('radio', { name, exact: true }) }).click()
+
+/** Picks an agent or a template from the sentence's agent. */
+async function agentPick(page: Page, name: string) {
+  await agentToken(page).click()
+  await page.getByRole('menuitemradio', { name, exact: true }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+}
+
+/** Closes the menu a token opened, and leaves the sheet open. */
+async function dismiss(page: Page) {
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await expect(sheet(page)).toBeVisible()
+}
+
+/** Picks a computer from the sentence's computer. */
+async function computerPick(page: Page, name: string) {
+  await computerToken(page).click()
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${name}\\b`) }).click()
+}
+
+/** Turns the sentence's verb to Resume, or back to Start. */
+async function verbPick(page: Page, verb: 'Start' | 'Resume') {
+  await verbToken(page).click()
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${verb}\\b`) }).click()
+}
+
+// pairedTwice gives the page a credential of the first computer at its own
+// address and at /again/, a second address of the same computer, as
+// pairing it there would have, before the page first loads.
+async function pairedTwice(page: Page) {
+  const saved = [
+    { name: '', credential: await credential() },
+    { name: 'again', credential: await redeem(pairingCode(), 'again' as At) },
+  ]
+  await page.addInitScript((s) => {
+    if (!localStorage.getItem('tmag.computers')) localStorage.setItem('tmag.computers', JSON.stringify(s))
+  }, saved)
+}
+
+// acts answers every start with a refusal and keeps what each asked.
+async function acts(page: Page): Promise<Record<string, unknown>[]> {
+  const asked: Record<string, unknown>[] = []
+  await page.route(
+    (url) => url.pathname.endsWith('/v2/act'),
+    (route) => {
+      asked.push(route.request().postDataJSON())
+      return route.fulfill({
+        status: 409,
+        json: { schema: 'tmag/v2', error: { code: 'refused:busy', message: 'not now' } },
+      })
+    },
+  )
+  return asked
+}
+
+test('draws the sheet over the list as a sentence of tokens, and starts with the keyboard', async ({ browser }) => {
+  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const { context, page } = await desktop(browser)
-  // Where the column stands apart from the screen's edges, a row's box and
-  // its hairlines stand on the keylines; its wash keeps to that box,
-  // square, and what it says keeps a step inside it.
-  await startIn(page, api)
-  const where = picked(page)
-  await expect(where).toBeVisible()
-  await settled(where)
-  const keylines = await keylinesOf(where)
-  const hover = await tint(page, '--hover')
-  await where.hover()
-  const lit = await washOf(where, '::before')
-  expect(lit).toMatchObject({ fill: hover, radius: '0px' })
-  expect(onLine(lit, keylines)).toBe(true)
-  expect(await where.evaluate((e) => getComputedStyle(e).borderTopWidth)).toBe('1px')
-  expect((await edgesOf(where.locator('.icon').first())).left - lit.left).toBeGreaterThanOrEqual(12)
-  expect(lit.right - (await edgesOf(where.locator('.where-change'))).right).toBeGreaterThanOrEqual(12)
-  expect(await ringOf(page, where, where, '::before')).toEqual({ own: 'none', wash: 'solid' })
-  await where.click()
-  const folder = page.locator('.recent .folder').first()
-  await expect(folder).toBeVisible()
-  await settled(folder)
-  await folder.hover()
-  const folded = await washOf(folder, '::before')
-  expect(folded).toMatchObject({ fill: hover, radius: '0px' })
-  expect(onLine(folded, keylines)).toBe(true)
-  expect(onLine(await edgesOf(page.locator('.recent .folders > li').first()), keylines)).toBe(true)
-  expect((await edgesOf(folder.locator('.icon').first())).left - folded.left).toBeGreaterThanOrEqual(12)
-  expect(await ringOf(page, folder, folder, '::before')).toEqual({ own: 'none', wash: 'solid' })
+  const asked = await acts(page)
+  await page.goto('/')
+  await expect(page.getByRole('complementary', { name: 'Sessions' })).toBeVisible()
+  // c opens it, over the list, which stays where it was beneath.
+  await page.keyboard.press('c')
+  await expect(sheet(page)).toBeVisible()
+  await expect(page).toHaveURL(/#\/start$/)
+  await sheet(page).evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
+  const box = await sheet(page).boundingBox()
+  expect(Math.round(box?.width ?? 0)).toBe(560)
+  expect(Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2)).toBe(640)
+  // It reads as a sentence whose words are tinted capsules the person may change.
+  await expect(page.locator('.sentence')).toContainText(/^Start .+ in .+ on /)
+  const wash = await tint(page, '--accent-tint')
+  for (const token of [agentToken(page), picked(page)]) {
+    await expect(token).toHaveCSS('border-radius', '999px')
+    await expect(token).toHaveCSS('background-color', wash)
+  }
+  // Beside a list, the first prompt takes the keyboard, and Start ends where the sheet does.
+  await expect(firstPrompt(page)).toBeFocused()
+  const start = await startButton(page).boundingBox()
+  expect(Math.abs((start?.x ?? 0) + (start?.width ?? 0) - ((box?.x ?? 0) + (box?.width ?? 0) - 14))).toBeLessThan(1)
+  await expect(sheet(page).locator('.sh-hint')).toContainText(/to start$/)
+  // Cmd or Ctrl with Enter starts, from the prompt too.
+  await firstPrompt(page).fill('with the keyboard')
+  await firstPrompt(page).press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter')
+  await expect(page.getByRole('alert')).toContainText('not now')
+  expect(asked).toEqual([expect.objectContaining({ verb: 'start', text: 'with the keyboard' })])
+  await expect(firstPrompt(page)).toHaveValue('with the keyboard')
+  // Escape closes it, and the page is where it was.
+  await page.keyboard.press('Escape')
+  await expect(sheet(page)).toHaveCount(0)
+  await expect(page).toHaveURL(/\/(#\/)?$/)
   await context.close()
 })
 
@@ -74,17 +147,22 @@ test('starts an agent from the page, and opens it', async ({ page }) => {
   const started = startable({ FAKE_SESSION: sid, FAKE_HOOKS: '1', FAKE_TURN_MS: '500' })
   try {
     await paired(page)
-    await page.goto('/')
-    await page.getByRole('link', { name: 'New agent', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
+    await page.goto('/#/start')
+    await expect(page.getByRole('heading', { name: 'Start an agent' })).toBeVisible()
     await picked(page).click()
     await page.getByRole('textbox', { name: 'Directory' }).fill(session(api)?.cwd ?? '')
-    const first = page.getByRole('textbox', { name: 'Prompt' })
-    await expect(first).toHaveAttribute('placeholder', 'Optional. Without one, it waits for your first prompt.')
-    await first.fill('from the start sheet')
-    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await expect(firstPrompt(page)).toHaveAttribute(
+      'placeholder',
+      /^What should .+ do\? Without a prompt, it waits for yours\.$/,
+    )
+    await firstPrompt(page).fill('from the start sheet')
+    await startButton(page).click()
     await expect(page).toHaveURL(new RegExp(`#/s/${sid}$`), { timeout: 30_000 })
-    await expect(page.locator('.reply .md').last()).toHaveText('answered: from the start sheet', { timeout: 15_000 })
+    await expect(sheet(page)).toHaveCount(0)
+    // The agent got the first prompt.
+    await expect.poll(() => readFileSync(started.out, 'utf8'), { timeout: 15_000 }).toContain('from the start sheet')
+    // The session (unit S) shows its answer.
+    await expect(page.locator('.md').last()).toHaveText('answered: from the start sheet', { timeout: 15_000 })
   } finally {
     started.stop()
   }
@@ -96,10 +174,12 @@ test('leaves the person where they went while a start they left ends', async ({ 
   const pane = paneOf(docs)
   const go = stalled(page, pane)
   await startIn(page, docs)
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
-  await back(page)
-  await tap(page, api)
+  await startButton(page).click()
+  await expect(sheet(page).getByRole('button', { name: 'Starting…' })).toBeDisabled()
+  await sheet(page).getByRole('button', { name: 'Cancel' }).click()
+  await page.goto(`/#/s/${api.session}`)
   go()
+  // What became of it shows among the notices (unit M), with the way to its pane (unit K).
   await page.getByRole('link', { name: 'Open its pane' }).click()
   await expect(page.getByRole('heading', { name: 'docs' })).toBeVisible()
   await page.goBack()
@@ -114,12 +194,14 @@ test('leaves the person on the start sheet of another computer while a start the
   const pane = paneOf(docs)
   const go = stalled(page, pane)
   await startIn(page, docs)
-  await expect(page.getByRole('radio', { name: 'localhost' })).toBeChecked()
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await expect(computerToken(page)).toHaveAccessibleName('Computer localhost, change it')
+  await startButton(page).click()
   await page.goto('/#/two/start')
-  await expect(page.getByRole('radio', { name: 'two' })).toBeChecked()
+  await expect(computerToken(page)).toHaveAccessibleName('Computer two, change it')
   go()
+  // It ends in the notices (unit M), not on the sheet of another computer.
   await expect(page.getByRole('link', { name: 'Open its pane' })).toBeVisible()
+  await expect(sheet(page).getByRole('alert')).toHaveCount(0)
   await expect(page).toHaveURL(/#\/two\/start$/)
 })
 
@@ -127,7 +209,10 @@ test('starts on the computer its link names, once that computer says it starts a
   test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page, '', 'two')
   await page.goto('/#/two/start')
-  await expect(page.getByRole('radio', { name: 'two' })).toBeChecked()
+  await expect(computerToken(page)).toHaveAccessibleName('Computer two, change it')
+  // The computers the page works with are the computer's menu, each with its tmag.
+  await computerToken(page).click()
+  await expect(page.getByRole('menuitemradio')).toHaveText([/^localhost\s*tmag /, /^two\s*tmag /])
 })
 
 test('says when a started agent did not get its prompt, and keeps the prompt for it', async ({ page }) => {
@@ -135,13 +220,14 @@ test('says when a started agent did not get its prompt, and keeps the prompt for
   await paired(page)
   await startFailed(page, 409, { code: 'refused:busy', message: 'it works' })
   await startIn(page, api)
-  await page.getByRole('textbox', { name: 'Prompt' }).fill('never given')
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await firstPrompt(page).fill('never given')
+  await startButton(page).click()
   await expect(page.getByRole('alert')).toContainText(
     'It started, but tmag did not give it your prompt, which waits in its message box: it cannot take a prompt while it works',
   )
   await page.getByRole('link', { name: 'Open it' }).click()
-  await expect(page.locator('header .name')).toHaveText('api')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  // Its message box (unit S) holds the prompt.
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('never given')
 })
 
@@ -152,14 +238,16 @@ test('says when it is unknown whether a started agent got its prompt, and keeps 
   await paired(page)
   await startFailed(page, 500, { code: 'error', message: 'delivered but not logged; do not repeat it' })
   await startIn(page, api)
-  await page.getByRole('textbox', { name: 'Prompt' }).fill('maybe given')
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await firstPrompt(page).fill('maybe given')
+  await startButton(page).click()
   await expect(page.getByRole('alert')).toContainText('It started, and whether it got the prompt is unknown')
   await page.getByRole('link', { name: 'Open it' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  // Its message box (unit S) holds no copy.
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('')
   // The sheet still holds it, for the person to see what it was.
-  await back(page)
-  await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveValue('maybe given')
+  await page.goBack()
+  await expect(firstPrompt(page)).toHaveValue('maybe given')
 })
 
 test('chooses where to start from where agents ran and the directories a path completes in', async ({ page }) => {
@@ -181,16 +269,17 @@ test('chooses where to start from where agents ran and the directories a path co
   // Opened from the keyboard, the picker takes what is typed next.
   await picked(page).focus()
   await page.keyboard.press('Enter')
+  await expect(picked(page)).toHaveAttribute('aria-expanded', 'true')
   const box = page.getByRole('textbox', { name: 'Directory' })
   await expect(box).toBeFocused()
   // What it offers first is where agents ran lately.
-  await expect(page.locator('.recent')).toContainText(cwd)
+  await expect(page.locator('.lc-recent')).toContainText(cwd)
   const use = page.getByRole('button', { name: 'Use this directory' })
   await expect(use).toBeEnabled()
   // Up goes above the directory chosen, to the ones beside it.
   await page.getByRole('button', { name: 'Up one level' }).click()
   await expect(box).toHaveValue(`${work}/`)
-  const listed = page.locator('.browse .folder')
+  const listed = page.locator('.lc-browse .lc-folder-name')
   await expect(listed).toHaveText(['api', 'docs', 'ops', 'web'])
   // The start of a name is no directory, and says nothing of it while it
   // completes; what it completes stays where it is while the computer says
@@ -205,18 +294,26 @@ test('chooses where to start from where agents ran and the directories a path co
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   expect(await listed.first().boundingBox()).toEqual(aimed)
   await expect(use).toBeDisabled()
-  await expect(page.locator('.picker')).not.toContainText('No directory has this path.')
+  await expect(page.locator('.lc-dirs')).not.toContainText('No directory has this path.')
   await box.fill(`${work}/`)
-  await page.locator('.browse').getByRole('button', { name: 'api', exact: true }).click()
+  await page.locator('.lc-browse').getByRole('button', { name: 'api', exact: true }).click()
   await expect(box).toHaveValue(`${cwd}/`)
   await page.getByRole('button', { name: 'Up one level' }).click()
   await expect(box).toHaveValue(`${work}/`)
-  // Enter uses the directory typed and starts nothing; the person is back on its row.
+  // Enter uses the directory typed and starts nothing; the person is back on the sentence's directory.
   await box.fill(cwd)
   await box.press('Enter')
   await expect(picked(page)).toContainText('api')
+  await expect(picked(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(picked(page)).toBeFocused()
-  await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
+  await expect(sheet(page)).toBeVisible()
+  // Escape closes the picker, not the sheet.
+  await picked(page).press('Enter')
+  await expect(box).toBeFocused()
+  await box.press('Escape')
+  await expect(box).toHaveCount(0)
+  await expect(picked(page)).toBeFocused()
+  await expect(sheet(page)).toBeVisible()
   // On a path the computer has yet to say is a directory, Enter uses it once it says so.
   const web = hold()
   await page.route(
@@ -231,6 +328,7 @@ test('chooses where to start from where agents ran and the directories a path co
   await box.press('Enter')
   await expect(use).toBeDisabled()
   web.go()
+  await expect(picked(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(picked(page)).toHaveAttribute('aria-label', `Directory ${work}/web, change it`)
   // A directory tmag lists only part of may hold what it does not list.
   await page.route(
@@ -240,7 +338,7 @@ test('chooses where to start from where agents ran and the directories a path co
   )
   await picked(page).click()
   await box.fill('/big/x')
-  await expect(page.locator('.browse .none')).toContainText('it lists only part of a directory this large')
+  await expect(page.locator('.lc-none')).toContainText('it lists only part of a directory this large')
   // One tmag cannot read says why, and is not used.
   await page.route(
     (url) => url.pathname === '/v2/dirs' && url.searchParams.get('dir') === '/locked',
@@ -251,15 +349,15 @@ test('chooses where to start from where agents ran and the directories a path co
       }),
   )
   await box.fill('/locked/')
-  await expect(page.locator('.browse .notice.danger')).toHaveText('open /locked: permission denied')
+  await expect(page.locator('.lc-browse .lc-note.is-failed')).toHaveText('open /locked: permission denied')
   await expect(use).toBeDisabled()
   // A path that names no directory starts nothing, and says so once.
   await box.fill(`${work}/nowhere`)
-  await expect(page.locator('.picker')).toContainText('No directory has this path.')
+  await expect(page.locator('.lc-dirs')).toContainText('No directory has this path.')
   await expect(listed).toHaveCount(0)
-  await expect(page.locator('.browse .none')).toHaveCount(0)
+  await expect(page.locator('.lc-none')).toHaveCount(0)
   await expect(use).toBeDisabled()
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await startButton(page).click()
   await expect(page.getByRole('alert')).toContainText(`${work}/nowhere`)
   await expect(page.getByRole('alert')).toContainText('is no')
   // It takes the person to the path, and leaves once they mend it.
@@ -288,14 +386,14 @@ test('names the places agents ran by project and branch, and tells alike ones ap
   }))
   await page.goto('/#/start')
   await picked(page).click()
-  const rows = page.locator('.recent .folder')
-  await expect(rows.locator('.folder-name')).toHaveText(['api', 'api', 'api', 'notes'])
+  const rows = page.locator('.lc-recent .lc-place')
+  await expect(rows.locator('.lc-place-name')).toHaveText(['api', 'api', 'api', 'notes'])
   // A worktree is named by its branch, as its project's other places are.
-  await expect(rows.nth(0).locator('.place')).toHaveText('main')
-  await expect(rows.nth(1).locator('.place')).toHaveText('feat/search')
+  await expect(rows.nth(0).locator('.lc-branch')).toHaveText('main')
+  await expect(rows.nth(1).locator('.lc-branch')).toHaveText('feat/search')
   // Of places that name alike, each shows what tells it from the others; a
   // long path, whole, keeps its end in sight and runs past no edge.
-  await expect(rows.locator('.folder-path')).toHaveText([
+  await expect(rows.locator('.lc-place-path')).toHaveText([
     '…/src/api',
     '…/search',
     '…/archive/api',
@@ -303,15 +401,28 @@ test('names the places agents ran by project and branch, and tells alike ones ap
   ])
   const sideways = () =>
     page.evaluate(() => {
-      const scroll = document.querySelector('main.scroll') as HTMLElement
+      const scroll = document.querySelector('.launch .sh-body') as HTMLElement
       const root = document.documentElement
-      return scroll.scrollWidth > scroll.clientWidth || root.scrollWidth > root.clientWidth
+      return (
+        scroll.scrollWidth > scroll.clientWidth ||
+        root.scrollWidth > root.clientWidth ||
+        scroll.getBoundingClientRect().right > root.clientWidth
+      )
     })
   expect(await sideways()).toBe(false)
-  // A place picked is the one used.
+  // A place picked is the one used, and says its branch where it is offered a worktree.
   await rows.nth(1).click()
   await expect(picked(page)).toHaveAttribute('aria-label', `Directory ${tree}, change it`)
-  await expect(picked(page).locator('.place')).toHaveText('feat/search')
+  await expect(page.getByRole('radio', { name: 'This directory' })).toHaveAccessibleDescription(
+    '~/src/api/.worktrees/search · feat/search',
+  )
+  expect(await sideways()).toBe(false)
+  // A path longer than the sentence keeps its end in sight in its token.
+  await picked(page).click()
+  await rows.nth(3).click()
+  const token = await picked(page).boundingBox()
+  const body = await page.locator('.launch .sh-body').boundingBox()
+  expect((token?.x ?? 0) + (token?.width ?? 0)).toBeLessThanOrEqual((body?.x ?? 0) + (body?.width ?? 0))
   expect(await sideways()).toBe(false)
 })
 
@@ -336,44 +447,54 @@ test('offers the agents the computer has and its templates, and starts none it l
   )
   await startIn(page, docs)
   // Until the computer says which agents it has, it names none, and starts none.
-  const start = page.getByRole('button', { name: 'Start', exact: true })
-  await expect(page.locator('.choice.bones')).toHaveCount(2)
-  await expect(page.getByRole('radio')).toHaveCount(0)
+  const start = startButton(page)
+  await expect(agentToken(page)).toHaveAccessibleName('Agent, not known yet')
+  await expect(agentToken(page)).toBeDisabled()
   await expect(start).toBeDisabled()
   places.go()
-  await expect(page.getByRole('radio', { name: 'Pi', exact: true })).toBeChecked()
+  await expect(agentToken(page)).toHaveAccessibleName('Agent Pi, change it')
   await expect(start).toBeEnabled()
-  await expect(page.getByRole('radio', { name: 'Claude Code', exact: true })).not.toBeChecked()
-  await expect(page.getByRole('radio', { name: 'Codex', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('radio', { name: 'oh-my-pi', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('radio', { name: 'review · Claude Code' })).toBeEnabled()
+  // Its menu checks the one the sentence names.
+  await agentToken(page).click()
+  await expect(page.getByRole('menuitemradio')).toHaveText(['Claude Code', 'Pi', /^review\s*Claude Code$/, /^gone/])
+  await expect(page.getByRole('menuitemradio', { checked: true })).toHaveAccessibleName('Pi')
+  await expect(page.getByRole('menuitemradio', { name: 'review Claude Code' })).toBeEnabled()
   // A template whose program the computer lacks shows, says which, and cannot be chosen.
-  const gone = page.getByRole('radio', { name: 'gone · oh-my-pi' })
+  const gone = page.getByRole('menuitemradio', { name: /^gone/ })
   await expect(gone).toBeDisabled()
-  await expect(gone).toHaveAccessibleDescription('needs oh-my-pi')
-  await expect(page.getByRole('checkbox', { name: 'Pick a conversation to resume' })).toHaveCount(0)
-  // On a phone, Start is as wide as the sheet.
-  const box = await start.boundingBox()
-  const form = await page.locator('form.start-form').boundingBox()
-  expect(Math.abs((box?.width ?? 0) - (form?.width ?? -1))).toBeLessThan(1)
+  await expect(gone).toContainText('needs oh-my-pi')
+  await dismiss(page)
+  await expect(verbToken(page)).toHaveCount(0)
+  // On a phone, Cancel and Start share the sheet's foot, Start at its right.
+  const foot = await page.locator('.launch .sh-foot').boundingBox()
+  const at = await start.boundingBox()
+  const cancel = await sheet(page).getByRole('button', { name: 'Cancel' }).boundingBox()
+  expect((foot?.x ?? 0) + (foot?.width ?? 0) - ((at?.x ?? 0) + (at?.width ?? 0))).toBeLessThan(20)
+  expect(cancel?.y).toBe(at?.y)
   // A computer that has none of them says so, and starts only a template.
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await placesAs(page, (places) => ({ ...places, agents: [], templates: [{ name: 'review', agent: 'claude' }] }))
   await page.reload()
-  await expect(page.locator('.notice')).toHaveText(
+  await expect(sheet(page).locator('.lc-lacks')).toHaveText(
     'None of Claude Code, Codex, Pi or oh-my-pi is on the PATH tmag runs with on localhost.',
   )
-  await expect(page.getByRole('radio')).toHaveCount(1)
+  await expect(agentToken(page)).toHaveAccessibleName('Agent, choose one')
+  await agentToken(page).click()
+  await expect(page.getByRole('menuitemradio')).toHaveCount(1)
+  await dismiss(page)
   await expect(start).toBeDisabled()
-  await choose(page, 'review · Claude Code')
+  await agentPick(page, 'review Claude Code')
+  await expect(agentToken(page)).toHaveAccessibleName('Agent review, change it')
   await expect(start).toBeEnabled()
   // An older tmag says not which agents it has: every one is offered, and none resumes.
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await placesAs(page, ({ agents: _, ...older }) => older)
   await page.reload()
+  await agentToken(page).click()
   for (const name of ['Claude Code', 'Codex', 'Pi', 'oh-my-pi'])
-    await expect(page.getByRole('radio', { name, exact: true })).toBeVisible()
-  await expect(page.getByRole('checkbox', { name: 'Pick a conversation to resume' })).toHaveCount(0)
+    await expect(page.getByRole('menuitemradio', { name, exact: true })).toBeVisible()
+  await dismiss(page)
+  await expect(verbToken(page)).toHaveCount(0)
 })
 
 test('offers to resume through a template that resumes, though the computer lacks its agent by name', async ({
@@ -390,11 +511,10 @@ test('offers to resume through a template that resumes, though the computer lack
     ],
   }))
   await startIn(page, docs)
-  const resume = page.getByRole('checkbox', { name: 'Pick a conversation to resume' })
-  await choose(page, 'special · Pi')
-  await expect(resume).toBeVisible()
-  await choose(page, 'plain · Claude Code')
-  await expect(resume).toHaveCount(0)
+  await agentPick(page, 'special Pi')
+  await expect(verbToken(page)).toBeVisible()
+  await agentPick(page, 'plain Claude Code')
+  await expect(verbToken(page)).toHaveCount(0)
 })
 
 test("says in tmag's words why a start left no agent running", async ({ page }) => {
@@ -417,8 +537,8 @@ test("says in tmag's words why a start left no agent running", async ({ page }) 
     (route) => route.fulfill({ status: refused.status, json: { schema: 'tmag/v2', error: refused.error } }),
   )
   await startIn(page, docs)
-  await choose(page, 'oh-my-pi')
-  const start = page.getByRole('button', { name: 'Start', exact: true })
+  await agentPick(page, 'oh-my-pi')
+  const start = startButton(page)
   await start.click()
   await expect(page.getByRole('alert')).toHaveText(
     'Not started: omp is not on the PATH tmag runs with, the one the window it opens gets',
@@ -474,44 +594,73 @@ test('resumes a conversation of an agent on its own screen, where the person pic
     },
   )
   await startIn(page, docs)
-  await page.getByRole('textbox', { name: 'Prompt' }).fill('for a new conversation')
+  await firstPrompt(page).fill('for a new conversation')
   // What the person must mend takes them to it, and leaves once they do.
-  const worktree = page.getByRole('checkbox', { name: 'In a worktree of its own' })
+  const worktree = page.getByRole('radio', { name: 'New worktree' })
   const branch = page.getByRole('textbox', { name: 'Branch' })
-  await worktree.check()
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await opt(page, 'New worktree')
+  await startButton(page).click()
   await expect(page.getByRole('alert')).toHaveText('Name the branch its worktree is for.')
   await expect(branch).toBeFocused()
   await branch.fill('feat/resume')
   await expect(page.getByRole('alert')).toHaveCount(0)
   // A template resumes as its agent does.
-  const resume = page.getByRole('checkbox', { name: 'Pick a conversation to resume' })
-  await expect(resume).toBeVisible()
-  await choose(page, 'review · Claude Code')
-  await expect(resume).toBeVisible()
-  // Asked for, it takes no prompt and no worktree, says why, and stays under the finger.
-  const under = await resume.boundingBox()
-  await resume.check()
-  expect(await resume.boundingBox()).toEqual(under)
-  await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveCount(0)
-  await expect(worktree).toBeDisabled()
-  await expect(branch).toBeDisabled()
-  await expect(page.locator('.start-hint').last()).toHaveText(
+  await expect(verbToken(page)).toBeVisible()
+  await agentPick(page, 'review Claude Code')
+  await expect(verbToken(page)).toBeVisible()
+  // Asked for, it takes no prompt and no worktree, and says why.
+  await verbPick(page, 'Resume')
+  await expect(verbToken(page)).toHaveAccessibleName('Resume a conversation it had, change it')
+  await expect(page.getByRole('heading', { name: 'Resume an agent' })).toBeVisible()
+  await expect(firstPrompt(page)).toHaveCount(0)
+  await expect(worktree).toHaveCount(0)
+  await expect(branch).toHaveCount(0)
+  await expect(sheet(page).locator('.fld-note')).toHaveText(
     'Claude Code lists its conversations on its screen, which opens next: pick one there. A resume takes no first prompt or worktree.',
   )
-  await page.getByRole('button', { name: 'Resume', exact: true }).click()
+  await startButton(page, 'Resume').click()
   await expect(page.getByRole('alert')).toHaveText('Not started: claude is not on the PATH tmag runs with')
   expect(asked[0]).toEqual({ verb: 'start', template: 'review', dir: cwd, resume: true })
-  await choose(page, 'Pi')
-  await page.getByRole('button', { name: 'Resume', exact: true }).click()
-  // Its pane's screen opens, with keys to pick one there.
+  // Back to Start, what the person wrote is all there still.
+  await verbPick(page, 'Start')
+  await expect(firstPrompt(page)).toHaveValue('for a new conversation')
+  await expect(branch).toHaveValue('feat/resume')
+  await verbPick(page, 'Resume')
+  await agentPick(page, 'Pi')
+  await startButton(page, 'Resume').click()
+  // Its pane's screen opens.
   await expect.poll(() => decodeURIComponent(new URL(page.url()).hash)).toBe(`#/p/${pane.server}:${pane.id}`)
-  await expect(page.getByRole('heading', { name: basename(cwd) })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Escape' })).toBeVisible()
   expect(asked[1]).toEqual({ verb: 'start', agent: 'pi', dir: cwd, resume: true })
   // The prompt stays for the next agent the person starts.
   await startIn(page, docs)
-  await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveValue('for a new conversation')
+  await expect(firstPrompt(page)).toHaveValue('for a new conversation')
+  // The pane's screen (unit K) has keys to pick a conversation there.
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: basename(cwd) })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Escape' })).toBeVisible()
+})
+
+test('opens resuming from a link that resumes, which the person may turn back to a start', async ({ page }) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  await paired(page)
+  const cwd = session(docs)?.cwd ?? ''
+  await placesAs(page, (places) => ({ ...places, agents: [{ name: 'pi', resume: true }] }))
+  const asked = await acts(page)
+  await page.goto(`/#/start/${encodeURIComponent(cwd)}/resume`)
+  await expect(page.getByRole('heading', { name: 'Resume an agent' })).toBeVisible()
+  await expect(page.locator('.sentence')).toContainText(/^Resume Pi in /)
+  await startButton(page, 'Resume').click()
+  await expect(page.getByRole('alert')).toContainText('not now')
+  expect(asked).toEqual([{ verb: 'start', agent: 'pi', dir: cwd, resume: true }])
+  await verbPick(page, 'Start')
+  await expect(page.getByRole('heading', { name: 'Start an agent' })).toBeVisible()
+  await expect(firstPrompt(page)).toBeVisible()
+  // Where the agent resumes not, a link that resumes starts.
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await placesAs(page, (places) => ({ ...places, agents: [{ name: 'pi', resume: false }] }))
+  await page.reload()
+  await expect(page.getByRole('heading', { name: 'Start an agent' })).toBeVisible()
+  await expect(verbToken(page)).toHaveCount(0)
 })
 
 test('says where to pick the conversation of a resume the person left', async ({ page }) => {
@@ -529,11 +678,12 @@ test('says where to pick the conversation of a resume the person left', async ({
     },
   )
   await startIn(page, docs)
-  await page.getByRole('checkbox', { name: 'Pick a conversation to resume' }).check()
-  await page.getByRole('button', { name: 'Resume', exact: true }).click()
-  await back(page)
-  await tap(page, api)
+  await verbPick(page, 'Resume')
+  await startButton(page, 'Resume').click()
+  await sheet(page).getByRole('button', { name: 'Close' }).click()
+  await page.goto(`/#/s/${api.session}`)
   opened.go()
+  // What became of it shows among the notices (unit M), with the way to its pane (unit K).
   await expect(page.getByText('its conversations show on its screen, for you to pick one.')).toBeVisible()
   await page.getByRole('link', { name: 'Open its pane' }).click()
   await expect(page.getByRole('heading', { name: basename(cwd) })).toBeVisible()
@@ -554,10 +704,12 @@ test("opens an agent's own picker of conversations, where the person picks one w
   try {
     await paired(page)
     await startIn(page, docs)
-    await choose(page, 'Pi')
-    await page.getByRole('checkbox', { name: 'Pick a conversation to resume' }).check()
-    await page.getByRole('button', { name: 'Resume', exact: true }).click()
-    // Its pane's screen opens on the agent's picker, which takes the person's keys.
+    // The verb turns once the computer says its agents resume.
+    await expect(verbToken(page)).toBeVisible()
+    await agentPick(page, 'Pi')
+    await verbPick(page, 'Resume')
+    await startButton(page, 'Resume').click()
+    // Its pane's screen (unit K) opens on the agent's picker, which takes the person's keys.
     await expect(page).toHaveURL(/#\/p\//)
     picker = decodeURIComponent(new URL(page.url()).hash).split(':').pop() ?? ''
     await expect(page.getByText('Resume a session')).toBeVisible()
@@ -572,32 +724,60 @@ test("opens an agent's own picker of conversations, where the person picks one w
   }
 })
 
-test('opens the start sheet beside the sessions where there is room, Start at the right of it', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
+test('starts in a worktree of its own where an agent already runs, unless the person runs it beside', async ({
+  page,
+}) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
-  await page.setViewportSize({ width: 1280, height: 800 })
-  await page.goto('/')
-  await page.getByRole('link', { name: 'New agent', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
-  // The sessions stay beside it, the way back to them.
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0)
-  // Once the sheet has come in, Start ends where it does.
-  await page
-    .locator('.screen.start')
-    .evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
-  const start = await page.getByRole('button', { name: 'Start', exact: true }).boundingBox()
-  const form = await page.locator('form.start-form').boundingBox()
-  expect(Math.round(start?.width ?? 0)).toBe(200)
-  expect(Math.abs((start?.x ?? 0) + (start?.width ?? 0) - ((form?.x ?? 0) + (form?.width ?? 0)))).toBeLessThan(1)
+  const asked = await acts(page)
+  // Outside a repository, it says the two will edit the same files, and offers no worktree.
+  await startIn(page, api)
+  const callout = sheet(page).locator('.lc-beside')
+  await expect(callout).toHaveText('Claude Code runs in this directory: both will edit the same files.')
+  await expect(page.getByRole('radio')).toHaveCount(0)
+  await repository(api, async (dir) => {
+    await page.reload()
+    // In a repository whose work tree it runs in, a worktree of its own is chosen.
+    const tree = page.getByRole('radio', { name: 'New worktree' })
+    const beside = page.getByRole('radio', { name: 'Run beside it' })
+    await expect(tree).toBeChecked()
+    await expect(callout).toHaveText(
+      'Claude Code runs in this work tree. A worktree of its own keeps the two from editing the same files.',
+    )
+    await expect(page.getByRole('textbox', { name: 'Branch' })).toHaveAttribute(
+      'placeholder',
+      'A branch of api, new or not',
+    )
+    await page.getByRole('textbox', { name: 'Branch' }).fill('feat/beside')
+    await startButton(page).click()
+    await expect(page.getByRole('alert')).toContainText('not now')
+    expect(asked.at(-1)).toEqual({ verb: 'start', agent: 'claude', dir, worktree: 'feat/beside' })
+    // Beside it, it starts in the directory, and says what that means.
+    await opt(page, 'Run beside it')
+    await expect(callout).toHaveText('Claude Code runs in this work tree: both will edit the same files.')
+    await expect(page.getByRole('textbox', { name: 'Branch' })).toHaveCount(0)
+    await startButton(page).click()
+    expect(asked.at(-1)).toEqual({ verb: 'start', agent: 'claude', dir })
+    // What the person chose stays where they choose another directory.
+    await picked(page).click()
+    await page.getByRole('textbox', { name: 'Directory' }).fill(session(docs)?.cwd ?? '')
+    await page.getByRole('button', { name: 'Use this directory' }).click()
+    await expect(page.getByRole('radio')).toHaveCount(0)
+    await picked(page).click()
+    await page.getByRole('textbox', { name: 'Directory' }).fill(dir)
+    await page.getByRole('button', { name: 'Use this directory' }).click()
+    await expect(beside).toBeChecked()
+  })
 })
 
 test('starts nothing on another computer than the one a link names', async ({ page }) => {
   await paired(page)
   await page.goto(`/#/lab/start/${encodeURIComponent(session(api)?.cwd ?? '')}`)
-  await expect(page.locator('main p.empty')).toContainText('This page does not work with a computer named lab.')
-  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Add it' })).toBeVisible()
+  await expect(sheet(page)).toBeVisible()
+  await expect(startButton(page)).toHaveCount(0)
+  // What a link to a computer the page does not work with says is unit M's.
+  await expect(sheet(page)).toContainText('This page does not work with a computer named lab.')
+  await expect(sheet(page).getByRole('button', { name: 'Add it' })).toBeVisible()
 })
 
 test('starts in the very directory its link names', async ({ page }) => {
@@ -619,8 +799,8 @@ test('starts in the very directory its link names', async ({ page }) => {
       },
     )
     await page.goto(`/#/start/${encodeURIComponent(dir)}`)
-    await page.getByRole('textbox', { name: 'Prompt' }).fill('in the one with a space')
-    await page.getByRole('button', { name: 'Start', exact: true }).click()
+    await firstPrompt(page).fill('in the one with a space')
+    await startButton(page).click()
     await expect(page.getByRole('alert')).toBeVisible()
     expect(asked).toBe(dir)
   } finally {
@@ -633,7 +813,7 @@ test('keeps the directory it showed once the person acts on it, though the place
   await paired(page)
   // The person writes a prompt for it, or says to use it.
   for (const act of [
-    () => page.getByRole('textbox', { name: 'Prompt' }).fill('for the directory it showed'),
+    () => firstPrompt(page).fill('for the directory it showed'),
     async () => {
       await picked(page).click()
       await page.getByRole('button', { name: 'Use this directory' }).click()
@@ -663,14 +843,16 @@ test('keeps the directory it showed once the person acts on it, though the place
     await page.goto('/#/start')
     await page.reload()
     // Until the computer says where its agents ran, it starts nothing.
-    await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeDisabled()
+    await expect(startButton(page)).toBeDisabled()
     await expect(picked(page)).toBeVisible()
     const shown = (await picked(page).getAttribute('aria-label')) ?? ''
     await act()
     release()
     // The places came: the template they name shows.
-    await expect(page.getByRole('radio', { name: 'later · Claude Code' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled()
+    await agentToken(page).click()
+    await expect(page.getByRole('menuitemradio', { name: 'later Claude Code' })).toBeVisible()
+    await dismiss(page)
+    await expect(startButton(page)).toBeEnabled()
     await expect(picked(page)).toHaveAttribute('aria-label', shown)
     expect(shown).not.toContain('/elsewhere')
   }
@@ -702,19 +884,25 @@ test('keeps the computer it first showed, though another answers later', async (
     },
   )
   await page.goto('/#/start')
-  await expect(page.getByRole('radio', { name: 'two' })).toBeChecked()
+  await expect(computerToken(page)).toHaveAccessibleName('Computer two, change it')
   await picked(page).click()
   await page.getByRole('textbox', { name: 'Directory' }).fill(session(ops)?.cwd ?? '')
   release()
-  await expect(page.getByRole('radio', { name: 'localhost' })).toBeVisible()
-  await expect(page.getByRole('radio', { name: 'two' })).toBeChecked()
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await computerToken(page).click()
+  await expect(page.getByRole('menuitemradio', { name: /^localhost\b/ })).toBeVisible()
+  await dismiss(page)
+  await expect(computerToken(page)).toHaveAccessibleName('Computer two, change it')
+  await startButton(page).click()
   await expect(page.getByRole('alert')).toBeVisible()
   expect(asked).toEqual([{ path: '/two/v2/act', dir: session(ops)?.cwd ?? '' }])
+  // Turned to another computer, it starts from that one's own defaults.
+  await computerPick(page, 'localhost')
+  await expect(computerToken(page)).toHaveAccessibleName('Computer localhost, change it')
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })
 
 test('shows at the address it keeps what a link showed at another address of the same computer', async ({ page }) => {
-  await paired(page)
+  await pairedTwice(page)
   let release = () => {}
   const held = new Promise<void>((r) => {
     release = r
@@ -726,24 +914,19 @@ test('shows at the address it keeps what a link showed at another address of the
       await route.continue()
     },
   )
-  await page.goto('/#/add')
-  await page.getByRole('textbox', { name: 'Name' }).fill('again')
-  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
-  await page.getByRole('button', { name: 'Pair' }).click()
   await page.goto(`/#/again/s/${api.session}`)
-  await expect(page.locator('header .name')).toHaveText('api')
+  // The session's message box is unit S's.
   await page.getByRole('textbox', { name: 'Message' }).fill('written at the other address')
-  // The first address says which computer it is: the same one.
+  // The first address says which computer it is: the same one; the notices (unit M) say so.
   release()
   await expect(page.getByRole('alert')).toContainText('That is localhost, which the page already works with.')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
-  await expect(page.locator('header .name')).toHaveText('api')
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('written at the other address')
 })
 
 test('starts nothing once the computers change under the sheet, until the person starts over', async ({ page }) => {
   test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
-  await paired(page)
+  await pairedTwice(page)
   let release = () => {}
   const held = new Promise<void>((r) => {
     release = r
@@ -755,19 +938,15 @@ test('starts nothing once the computers change under the sheet, until the person
       await route.continue()
     },
   )
-  await page.goto('/#/add')
-  await page.getByRole('textbox', { name: 'Name' }).fill('again')
-  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
-  await page.getByRole('button', { name: 'Pair' }).click()
   const dir = encodeURIComponent(session(api)?.cwd ?? '')
   await page.goto(`/#/again/start/${dir}`)
-  await page.getByRole('textbox', { name: 'Prompt' }).fill('for the computer it showed')
+  await firstPrompt(page).fill('for the computer it showed')
   // The first address says which computer it is: the one at again.
   release()
-  await expect(page.getByText('The computers changed while this sheet was open')).toBeVisible()
+  await expect(sheet(page)).toContainText('The computers changed while this sheet was open')
   await expect(page).toHaveURL(new RegExp(`#/start/${dir}$`))
-  await expect(page.getByRole('button', { name: 'Start', exact: true })).toHaveCount(0)
+  await expect(startButton(page)).toHaveCount(0)
   await page.getByRole('button', { name: 'Start over' }).click()
-  await expect(picked(page)).toContainText(session(api)?.cwd ?? '')
-  await expect(page.getByRole('textbox', { name: 'Prompt' })).toHaveValue('for the computer it showed')
+  await expect(picked(page)).toHaveAttribute('aria-label', `Directory ${session(api)?.cwd ?? ''}, change it`)
+  await expect(firstPrompt(page)).toHaveValue('for the computer it showed')
 })
