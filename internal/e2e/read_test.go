@@ -11,7 +11,8 @@ import (
 )
 
 // read --turns gives a session's turns from the agent's own transcript in
-// any state, oldest first: each prompt and the reply read --last gives.
+// any state, oldest first: each prompt, as it was sent where Claude Code
+// folded it as a paste, and the reply read --last gives.
 func TestReadTurns(t *testing.T) {
 	for _, agent := range []string{"claude", "codex", "pi"} {
 		t.Run(agent, func(t *testing.T) {
@@ -34,7 +35,7 @@ func TestReadTurns(t *testing.T) {
 			if got := turns("5"); len(got) != 0 {
 				t.Fatalf("turns before the first prompt: %+v", got)
 			}
-			for _, prompt := range []string{"hello", "line one\nagain"} {
+			for _, prompt := range []string{"hello", "line one\ntwo\nthree\nagain"} {
 				if r := h.tmag(prompt, "send", h.target(pane), "--wait", "-"); r.code != 0 {
 					t.Fatalf("send %q: %d %s", prompt, r.code, r.out)
 				}
@@ -42,12 +43,12 @@ func TestReadTurns(t *testing.T) {
 			s, _ := h.sessionOf(sidA)
 			want := []transcript.Turn{
 				{ID: "t1", Prompts: []transcript.Prompt{{Text: "hello"}}, Reply: "answered: hello"},
-				{ID: s.Turn, Prompts: []transcript.Prompt{{Text: "line one\nagain"}}, Reply: "answered: again"},
+				{ID: s.Turn, Prompts: []transcript.Prompt{{Text: "line one\ntwo\nthree\nagain"}}, Reply: "answered: again"},
 			}
 			if got := turns("5"); !reflect.DeepEqual(got, want) {
 				t.Fatalf("turns:\n got %+v\nwant %+v", got, want)
 			}
-			if r := h.tmag("", "read", sidA[:8], "--turns", "1"); r.code != 0 || r.out != "> line one\n> again\nanswered: again\n" {
+			if r := h.tmag("", "read", sidA[:8], "--turns", "1"); r.code != 0 || r.out != "> line one\n> two\n> three\n> again\nanswered: again\n" {
 				t.Fatalf("read --turns 1: %d %q", r.code, r.out)
 			}
 

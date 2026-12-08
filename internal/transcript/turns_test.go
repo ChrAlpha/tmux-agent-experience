@@ -31,6 +31,15 @@ const (
 	claudeCompact  = `{"type":"user","promptId":"p2","isSidechain":false,"isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"This session is being continued from a previous conversation."}}`
 )
 
+// Claude Code 2.1.337 writes a paste it folded in its prompt box, typed or
+// queued, between tags that name it, as tmag send pastes a prompt of four
+// lines into an idle session.
+const (
+	claudePasted       = `{"type":"user","promptId":"p6","isSidechain":false,"origin":{"kind":"human"},"message":{"role":"user","content":"\n\n<pasted_content id=\"d759\">\nnine\nReply with only the word nine.\nNo other text.\nThanks.\n</pasted_content id=\"d759\">\n"}}`
+	claudePastedQueued = `{"type":"attachment","isSidechain":false,"attachment":{"type":"queued_command","prompt":"and these:\n\n<pasted_content id=\"d759\">\na\nb\nc\nd\n</pasted_content id=\"d759\">\n","commandMode":"prompt","origin":{"kind":"human"},"humanTurn":true}}`
+	claudePastedReply  = `{"type":"assistant","isSidechain":false,"message":{"model":"claude-haiku-5-5","stop_reason":"end_turn","id":"m7","role":"assistant","content":[{"type":"text","text":"nine"}]}}`
+)
+
 // Codex 0.167 logs each prompt as a UserMessage item of its turn, a steer
 // too.
 const (
@@ -90,6 +99,33 @@ func TestClaudeTurns(t *testing.T) {
 	same(t, "a running turn with no text yet", turnsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudePrompt2, claudeTool),
 		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p2", Prompts: []Prompt{{Text: "second"}}, Reply: ""}})
 	same(t, "no turn", turnsOf(t, ClaudeJSONL, 5, claudeOther), nil)
+	same(t, "pastes, typed and queued, as they were given",
+		turnsOf(t, ClaudeJSONL, 5, claudePasted, claudeTool, claudePastedQueued, claudePastedReply),
+		[]Turn{{ID: "p6", Prompts: []Prompt{
+			{Text: "nine\nReply with only the word nine.\nNo other text.\nThanks."},
+			{Text: "and these:a\nb\nc\nd"},
+		}, Reply: "nine"}})
+}
+
+// A paste reads as Claude Code shows the prompt it is in: where it stood,
+// without its tags or the line breaks they add, and only between a pair of
+// tags that name it alike.
+func TestUnpasted(t *testing.T) {
+	for _, c := range []struct{ name, in, want string }{
+		{"a prompt pasted whole", "\n\n<pasted_content id=\"0a9f\">\nA\nB\n</pasted_content id=\"0a9f\">\n", "A\nB"},
+		{"typed around it", "look\n\n\n\n<pasted_content id=\"0a9f\">\nA\n</pasted_content id=\"0a9f\">\n\n\nwhy?", "look\n\nA\nwhy?"},
+		{"two pastes", "\n\n<pasted_content id=\"0a9f\">\nA\n</pasted_content id=\"0a9f\">\nand\n\n<pasted_content id=\"0a9f\">\nB\n</pasted_content id=\"0a9f\">\n", "AandB"},
+		{"a paste that ended a line", "\n\n<pasted_content id=\"0a9f\">\nA\n\n</pasted_content id=\"0a9f\">\n", "A\n"},
+		{"an empty paste", "x\n\n<pasted_content id=\"0a9f\">\n\n</pasted_content id=\"0a9f\">\ny", "xy"},
+		{"no paste", "plain\ntext\n", "plain\ntext\n"},
+		{"tags quoted, of no id Claude Code gives", "<pasted_content id=\"zz\">\nA\n</pasted_content id=\"zz\">", "<pasted_content id=\"zz\">\nA\n</pasted_content id=\"zz\">"},
+		{"a paste that names another closing it", "<pasted_content id=\"0a9f\">\nA\n</pasted_content id=\"1b2c\">\n", "<pasted_content id=\"0a9f\">\nA\n</pasted_content id=\"1b2c\">\n"},
+		{"an opening tag at the end", "see <pasted_content id=\"0a", "see <pasted_content id=\"0a"},
+	} {
+		if got := unpasted(c.in); got != c.want {
+			t.Errorf("%s: unpasted(%q) = %q, want %q", c.name, c.in, got, c.want)
+		}
+	}
 }
 
 func TestCodexTurns(t *testing.T) {

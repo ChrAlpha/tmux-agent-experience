@@ -394,8 +394,9 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   ended the turn with it; every user entry, whatever it holds, belongs to
   the turn its `promptId`, the hooks' `prompt_id`, names; a prompt is a
   user entry with an `origin`, a peer message a meta entry whose
-  `origin.kind` is `peer`, and a message that arrives while a turn runs a
-  `queued_command` attachment), Codex 0.167's rollout
+  `origin.kind` is `peer`, a message that arrives while a turn runs a
+  `queued_command` attachment, and a paste the prompt box folded written
+  between `pasted_content` tags), Codex 0.167's rollout
   (`task_started`, a `UserMessage` item for each prompt, and `task_complete`
   with `turn_id` and `last_agent_message`), and Pi 1.5.0's and oh-my-pi
   18.18.6's session files (an entry per message, a user message's entry id
