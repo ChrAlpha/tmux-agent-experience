@@ -1,11 +1,12 @@
 import './KeyBar.css'
-import { batch } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
+import { useRef } from 'preact/hooks'
 import type { Computer } from '../computer'
 import type { Key } from '../contract'
 import { outcome } from '../explain'
 import { Lamp, native } from './axiom'
 import { KeyBackspace, KeyDown, KeyEnter, KeyLeft, KeyRight, KeyShift, KeySpace, KeyUp } from './icons'
+import { useKeys } from './keys'
 import { cls } from './kit/cls'
 import type { Say } from './kit/Snackbar'
 import { Dots } from './kit/State'
@@ -77,32 +78,20 @@ const rows: Cap[][][] = [
 // session may be out of date, as the page's strip says, the keys wait,
 // dimmed. The line, and the keys it sent last, are the computer's, by
 // target: they hold what the person typed, or the quit command End put
-// there, and the keys on their way, whatever the page shows meanwhile.
+// there, and the keys on their way, whatever the page shows meanwhile. /
+// goes to the line from a keyboard, and Escape leaves it.
 export function KeyBar({ c, target, say }: { c: Computer; target: string; say: Say }) {
-  const read = c.screenOf(target).value
-  const screen = read.value?.screen
+  const screen = c.screenOf(target).value.value?.screen
   const line = c.lineOf(target)
   const live = c.live.value
-  const stale = !live || !!read.error
-  const busy = !stale && (line.sending.value || (read.began ?? 0) <= line.typed.value)
-  const waiting = stale || busy
+  const wait = c.keysWait(target)
+  const busy = wait === 'busy'
+  const field = useRef<HTMLInputElement>(null)
+  useKeys({ '/': live && !!screen && (() => field.current?.focus()) })
 
-  async function press(key: Key) {
-    if (!screen || waiting) return
-    line.sending.value = true
-    const text = line.text.value
-    try {
-      await c.act({ verb: 'keys', target, screen, keys: [key], ...(text ? { text } : {}) })
-      // What the person wrote meanwhile stays for the next key.
-      if (line.text.value.startsWith(text)) line.text.value = line.text.value.slice(text.length)
-    } catch (e) {
-      say(outcome(e, 'keys'), true)
-    }
-    batch(() => {
-      line.typed.value = c.begun
-      line.sending.value = false
-    })
-    c.loadScreen(target)
+  function press(key: Key) {
+    if (wait) return
+    c.press(target, key).catch((e) => say(outcome(e, 'keys'), true))
   }
 
   if (!screen) return null
@@ -113,10 +102,11 @@ export function KeyBar({ c, target, say }: { c: Computer; target: string; say: S
         class="keyline"
         onSubmit={(e) => {
           e.preventDefault()
-          void press('Enter')
+          press('Enter')
         }}
       >
         <input
+          ref={field}
           class="field line"
           aria-label="Type"
           placeholder="Type, then press a key"
@@ -127,6 +117,9 @@ export function KeyBar({ c, target, say }: { c: Computer; target: string; say: S
           disabled={!live}
           value={line.text.value}
           onInput={(e) => (line.text.value = e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !e.isComposing) e.currentTarget.blur()
+          }}
         />
       </form>
       <div class="keys" aria-busy={busy}>
@@ -144,7 +137,7 @@ export function KeyBar({ c, target, say }: { c: Computer; target: string; say: S
                       class={cls('key', k.kind)}
                       aria-label={k.name}
                       title={k.name}
-                      disabled={waiting}
+                      disabled={!!wait}
                       onClick={() => press(k.key)}
                     >
                       {k.label}

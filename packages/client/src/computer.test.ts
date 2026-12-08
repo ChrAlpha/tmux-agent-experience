@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Computer, type Hooks } from './computer'
-import type { ChangesDoc } from './contract'
+import type { ChangesDoc, InfoDoc } from './contract'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -477,5 +477,236 @@ describe('left', () => {
     c.loadLeft('/r', 'at1')
     await new Promise((r) => setTimeout(r, 50))
     expect(asked).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('keys', () => {
+  // keyed is a computer whose watch delivers and that types keys, as info
+  // says, with s1's screen read: tmag answers each read at once with a screen
+  // of its own, unless the test holds reads, and each keys action as the
+  // test lets it go.
+  async function keyed(info: Partial<InfoDoc> = {}) {
+    const acts: { body: Record<string, unknown>; go: (r: Response) => void }[] = []
+    const held: (() => void)[] = []
+    const w = { reads: 0, hold: false }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>((input, init) => {
+        if (new URL(String(input), 'http://page').pathname === '/v2/act')
+          return new Promise((go) => acts.push({ body: JSON.parse(String(init?.body)), go }))
+        const n = ++w.reads
+        const doc = answer({ schema: 'tmag/v2', text: `screen ${n}`, screen: `screen ${n}` })
+        return w.hold ? new Promise((go) => held.push(() => go(doc))) : Promise.resolve(doc)
+      }),
+    )
+    const c = new Computer({ name: '', credential }, hooks)
+    c.info.value = { version: '0.10.2', instance: 'i1', operations: ['read', 'keys'], ...info }
+    c.live.value = true
+    await c.loadScreen('s1')
+    // act is the nth keys action, once it was asked.
+    const act = async (n: number) => {
+      await vi.waitFor(() => expect(acts.length).toBeGreaterThan(n))
+      const a = acts[n] as (typeof acts)[number]
+      return { body: a.body, go: (doc: unknown, status = 200) => a.go(answer(doc, status)) }
+    }
+    return { c, w, acts, held, act }
+  }
+  const receipt = (extra: Record<string, unknown> = {}) => ({ schema: 'tmag/v2', seq: 7, via: 'pane', ...extra })
+  const shown = (c: Computer) => c.screenOf('s1').value.value?.screen
+
+  it('types the keys a computer lists, else those every tmag that types keys types', () => {
+    const c = new Computer({ name: '', credential }, hooks)
+    c.info.value = { version: '0.10.2', instance: 'i1', operations: ['keys'] }
+    for (const key of ['Enter', 'BTab', 'C-c', 'y', 'n', '0', '9']) expect(c.canKey(key), key).toBe(true)
+    for (const key of ['a', 'Home', 'C-d', '!']) expect(c.canKey(key), key).toBe(false)
+    c.info.value = { version: '0.11.0', instance: 'i1', operations: ['keys'], keys: ['Enter', 'Home', 'a'] }
+    for (const key of ['Enter', 'Home', 'a']) expect(c.canKey(key), key).toBe(true)
+    expect(c.canKey('y')).toBe(false)
+    // One that types no keys types none of them.
+    c.info.value = { version: '0.11.0', instance: 'i1', operations: ['read'], keys: ['a'] }
+    expect(c.canKey('a')).toBe(false)
+  })
+
+  it('shows the screen tmag read once the keys were typed, and reads it no more', async () => {
+    const { c, w, act } = await keyed()
+    const line = c.lineOf('s1')
+    line.text.value = 'ls'
+    const pressed = c.press('s1', 'Enter')
+    expect(c.keysWait('s1')).toBe('busy')
+    const first = await act(0)
+    expect(first.body).toEqual({ verb: 'keys', target: 's1', screen: 'screen 1', keys: ['Enter'], text: 'ls' })
+    // What the person writes meanwhile stays for the next key.
+    line.text.value = 'ls -l'
+    first.go(receipt({ read: { text: 'after', screen: 'after 1' } }))
+    await pressed
+    expect(shown(c)).toBe('after 1')
+    expect(c.keysWait('s1')).toBeUndefined()
+    expect(line.text.value).toBe(' -l')
+    expect(w.reads).toBe(1)
+  })
+
+  it('reads the screen again where tmag read none, and keys wait for it', async () => {
+    const { c, w, held, act } = await keyed()
+    w.hold = true
+    const pressed = c.press('s1', 'y')
+    ;(await act(0)).go(receipt())
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    expect(c.keysWait('s1')).toBe('busy')
+    held[0]?.()
+    await pressed
+    expect(shown(c)).toBe('screen 2')
+    expect(c.keysWait('s1')).toBeUndefined()
+  })
+
+  it('sends the keys pressed while keys are on their way after them, in one action, on the screen read since', async () => {
+    const { c, acts, act } = await keyed()
+    c.lineOf('s1').text.value = 'typed'
+    const pressed = c.press('s1', '1')
+    // Those that follow wait, and are done with as they are taken.
+    for (const key of ['2', '3', 'Enter']) await expect(c.press('s1', key)).resolves.toBeUndefined()
+    ;(await act(0)).go(receipt({ read: { text: 'after', screen: 'after 1' } }))
+    const second = await act(1)
+    expect(second.body).toEqual({ verb: 'keys', target: 's1', screen: 'after 1', keys: ['2', '3', 'Enter'] })
+    c.press('s1', 'y')
+    second.go(receipt())
+    // Where tmag read no screen, the page reads it before the keys that followed go on it.
+    expect((await act(2)).body).toEqual({ verb: 'keys', target: 's1', screen: 'screen 2', keys: ['y'] })
+    ;(await act(2)).go(receipt({ read: { text: 'after', screen: 'after 3' } }))
+    await pressed
+    expect(acts).toHaveLength(3)
+    expect(c.lineOf('s1').pending).toEqual([])
+    expect(c.keysWait('s1')).toBeUndefined()
+  })
+
+  it('takes no more keys to follow than one action types', async () => {
+    const { c, act } = await keyed()
+    const pressed = c.press('s1', 'y')
+    for (let i = 0; i < 40; i++) c.press('s1', String(i % 10))
+    expect(c.lineOf('s1').pending).toHaveLength(32)
+    ;(await act(0)).go(receipt({ read: { text: 'after', screen: 'after 1' } }))
+    const second = await act(1)
+    expect(second.body.keys).toHaveLength(32)
+    second.go(receipt({ read: { text: 'after', screen: 'after 2' } }))
+    await pressed
+  })
+
+  it('drops the keys that follow keys tmag did not type, and reads the screen again', async () => {
+    const { c, w, acts, act } = await keyed()
+    const pressed = c.press('s1', 'y')
+    c.press('s1', 'n')
+    ;(await act(0)).go(
+      { schema: 'tmag/v2', error: { code: 'refused:changed', message: 'the screen changed since it was read' } },
+      409,
+    )
+    await expect(pressed).rejects.toMatchObject({ code: 'refused:changed' })
+    expect(c.lineOf('s1').pending).toEqual([])
+    await vi.waitFor(() => expect(w.reads).toBe(2))
+    await vi.waitFor(() => expect(c.keysWait('s1')).toBeUndefined())
+    expect(acts).toHaveLength(1)
+  })
+
+  it('drops the keys that follow keys slow to be typed, or a screen it could not read', async () => {
+    const { c, w, acts, act } = await keyed()
+    let now = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      const slow = c.press('s1', 'y')
+      c.press('s1', 'n')
+      now += 1_501
+      ;(await act(0)).go(receipt({ read: { text: 'after', screen: 'after 1' } }))
+      await slow
+      expect(acts).toHaveLength(1)
+      expect(c.lineOf('s1').pending).toEqual([])
+      // Nor on a screen that could not be read again.
+      let typed = 0
+      vi.mocked(fetch).mockImplementation(async (input) => {
+        if (new URL(String(input), 'http://page').pathname === '/v2/act') {
+          typed++
+          return answer(receipt())
+        }
+        w.reads++
+        return answer({ schema: 'tmag/v2', error: { code: 'backend', message: 'not now' } }, 503)
+      })
+      const unread = c.press('s1', 'y')
+      c.press('s1', 'n')
+      await unread
+      expect(typed).toBe(1)
+      expect(c.keysWait('s1')).toBe('stale')
+      expect(c.lineOf('s1').pending).toEqual([])
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('keeps a screen keys read over one a read that began before them gives later', async () => {
+    const { c, w, held, act } = await keyed()
+    w.hold = true
+    void c.loadScreen('s1')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    const pressed = c.press('s1', 'y')
+    ;(await act(0)).go(receipt({ read: { text: 'after', screen: 'after 1' } }))
+    await pressed
+    held[0]?.()
+    await vi.waitFor(() => expect(w.reads).toBe(2))
+    await new Promise((r) => setTimeout(r, 10))
+    expect(shown(c)).toBe('after 1')
+    expect(c.keysWait('s1')).toBeUndefined()
+  })
+
+  // What tmag read once keys were typed may be older than a screen the page
+  // read while they were on their way: it never shows over that, and keys
+  // that follow go on a screen the page reads after them.
+  it('reads the screen again where the page read it while keys were on their way, before keys that follow go on it', async () => {
+    const { c, w, act } = await keyed()
+    const seen: (string | undefined)[] = []
+    const stop = c.screenOf('s1').subscribe((r) => seen.push(r.value?.screen))
+    const pressed = c.press('s1', 'y')
+    c.press('s1', 'n')
+    const first = await act(0)
+    await c.loadScreen('s1')
+    first.go(receipt({ read: { text: 'after', screen: 'after 1' } }))
+    const second = await act(1)
+    expect(second.body).toEqual({ verb: 'keys', target: 's1', screen: 'screen 3', keys: ['n'] })
+    second.go(receipt({ read: { text: 'after', screen: 'after 2' } }))
+    await pressed
+    stop()
+    expect(seen).toEqual(['screen 1', 'screen 2', 'screen 3', 'after 2'])
+    expect(w.reads).toBe(3)
+  })
+
+  it('reads the screen once more after a read that began while keys were on their way, before keys that follow go on it', async () => {
+    const { c, w, held, act } = await keyed()
+    const seen: (string | undefined)[] = []
+    const stop = c.screenOf('s1').subscribe((r) => seen.push(r.value?.screen))
+    const pressed = c.press('s1', 'y')
+    c.press('s1', 'n')
+    const first = await act(0)
+    w.hold = true
+    void c.loadScreen('s1')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    first.go(receipt({ read: { text: 'after', screen: 'after 1' } }))
+    // The read still on its way when they arrived is let go once the page asked to read again.
+    await vi.waitFor(() => expect(c.lineOf('s1').typed.value).toBeGreaterThan(0))
+    held[0]?.()
+    await vi.waitFor(() => expect(held).toHaveLength(2))
+    expect(c.keysWait('s1')).toBe('busy')
+    held[1]?.()
+    const second = await act(1)
+    expect(second.body).toEqual({ verb: 'keys', target: 's1', screen: 'screen 3', keys: ['n'] })
+    second.go(receipt({ read: { text: 'after', screen: 'after 2' } }))
+    await pressed
+    stop()
+    expect(seen).toEqual(['screen 1', 'screen 2', 'screen 3', 'after 2'])
+  })
+
+  it('waits while the watch does not deliver, or the screen could not be read', async () => {
+    const { c, acts } = await keyed()
+    c.live.value = false
+    expect(c.keysWait('s1')).toBe('stale')
+    await c.press('s1', 'y')
+    expect(acts).toHaveLength(0)
+    c.live.value = true
+    c.screenOf('s1').value = { ...c.screenOf('s1').value, error: new Error('not now') }
+    expect(c.keysWait('s1')).toBe('stale')
   })
 })

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { along, type Press, pressed } from './keys'
+import { along, type Press, pressed, type Typed, typing } from './keys'
 
 // What is open on the page, as the selector the guard asks of the document finds it.
 let shown: string[] = []
@@ -47,8 +47,14 @@ describe('pressed', () => {
     expect(pressed(press('n', { isComposing: true }))).toBeUndefined()
   })
 
-  it('leaves every key to what the person types in', () => {
-    for (const field of ['input', 'textarea', 'select', '[contenteditable]:not([contenteditable="false"])'])
+  it("leaves every key to what the person types in, a pane's screen among them", () => {
+    for (const field of [
+      'input',
+      'textarea',
+      'select',
+      '[contenteditable]:not([contenteditable="false"])',
+      '.terminal',
+    ])
       expect(pressed(press('j', { target: on(field) as unknown as EventTarget })), field).toBeUndefined()
   })
 
@@ -75,5 +81,83 @@ describe('along', () => {
 
   it('goes nowhere in a list of none', () => {
     expect(along(0, -1, 1)).toBe(-1)
+  })
+})
+
+describe('typing', () => {
+  // What a computer of 0.10.2 or before types, and one that lists what it types.
+  const legacy = new Set(['Enter', 'Escape', 'Tab', 'BTab', 'Up', 'Down', 'Left', 'Right', 'Space', 'BSpace', 'C-c'])
+  for (const k of ['y', 'n', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']) legacy.add(k)
+  const old = (key: string) => legacy.has(key)
+  const all = (key: string) =>
+    old(key) || ['Home', 'End', 'PPage', 'NPage', 'DC', 'C-d', 'C-a', 'C-e', 'C-u'].includes(key) || /^[!-~]$/.test(key)
+
+  const key = (k: string, extra: Partial<Typed> = {}): Typed => ({
+    key: k,
+    isComposing: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...extra,
+  })
+
+  it('types the keys a keyboard names by the names tmux gives them', () => {
+    const names: [string, string][] = [
+      ['Enter', 'Enter'],
+      ['Escape', 'Escape'],
+      ['Tab', 'Tab'],
+      ['ArrowUp', 'Up'],
+      ['ArrowDown', 'Down'],
+      ['ArrowLeft', 'Left'],
+      ['ArrowRight', 'Right'],
+      ['Home', 'Home'],
+      ['End', 'End'],
+      ['PageUp', 'PPage'],
+      ['PageDown', 'NPage'],
+      ['Backspace', 'BSpace'],
+      ['Delete', 'DC'],
+      [' ', 'Space'],
+    ]
+    for (const [k, name] of names) expect(typing(key(k), all, '', false), k).toEqual({ key: name })
+    expect(typing(key('Tab', { shiftKey: true }), all, '', false)).toEqual({ key: 'BTab' })
+  })
+
+  it('types with Ctrl what a terminal does, and leaves ^C over a selection to copy it', () => {
+    for (const k of ['c', 'd', 'a', 'e', 'u', 'C'])
+      expect(typing(key(k, { ctrlKey: true }), all, '', false), k).toEqual({ key: `C-${k.toLowerCase()}` })
+    expect(typing(key('c', { ctrlKey: true }), all, '', true)).toBeUndefined()
+    expect(typing(key('d', { ctrlKey: true }), all, '', true)).toEqual({ key: 'C-d' })
+    expect(typing(key('v', { ctrlKey: true }), all, '', false)).toBeUndefined()
+    // A computer of before types ^C alone of them.
+    expect(typing(key('c', { ctrlKey: true }), old, '', false)).toEqual({ key: 'C-c' })
+    expect(typing(key('d', { ctrlKey: true }), old, '', false)).toBeUndefined()
+  })
+
+  it('types a character the computer types, and puts one it does not in the line', () => {
+    expect(typing(key('a'), all, '', false)).toEqual({ key: 'a' })
+    expect(typing(key('/'), all, '', false)).toEqual({ key: '/' })
+    expect(typing(key('y'), old, '', false)).toEqual({ key: 'y' })
+    for (const k of ['a', '/', 'é', '中', '😀']) expect(typing(key(k), old, '', false), k).toEqual({ text: k })
+    expect(typing(key('é'), all, '', false)).toEqual({ text: 'é' })
+  })
+
+  it('puts every character after a line in the line, in the order typed, and keys still go as keys', () => {
+    for (const k of ['y', '1', ' ', 'a']) expect(typing(key(k), all, 'ls', false), k).toEqual({ text: k })
+    expect(typing(key('Enter'), all, 'ls', false)).toEqual({ key: 'Enter' })
+  })
+
+  it('leaves the screen on Shift+Escape, and goes to it on Escape', () => {
+    expect(typing(key('Escape', { shiftKey: true }), all, '', false)).toEqual({ leave: true })
+    expect(typing(key('Escape'), all, '', false)).toEqual({ key: 'Escape' })
+  })
+
+  it('leaves to the browser and the system what is theirs, and keys the computer does not type', () => {
+    for (const extra of [{ metaKey: true }, { altKey: true }, { isComposing: true }, { ctrlKey: true, altKey: true }])
+      expect(typing(key('c', extra), all, '', false), JSON.stringify(extra)).toBeUndefined()
+    for (const k of ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'F5', 'Dead', 'Process', 'Unidentified'])
+      expect(typing(key(k), all, '', false), k).toBeUndefined()
+    for (const k of ['Home', 'End', 'PageUp', 'PageDown', 'Delete'])
+      expect(typing(key(k), old, '', false), k).toBeUndefined()
   })
 })

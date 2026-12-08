@@ -19,6 +19,8 @@ import {
   type DirDoc,
   type InfoDoc,
   type InvitationDoc,
+  type KeysDoc,
+  keyNames,
   minimum,
   older,
   type PatchDoc,
@@ -106,6 +108,12 @@ export const lastTurns = 20
 /** How often the page reads what a computer's sessions run, while one works: the lists' clock. */
 export const beat = 15_000
 
+/** The most keys one keys action types, as tmag bounds them. */
+const maxKeys = 32
+
+/** How long keys may take to be typed, and their screen read again, for keys pressed meanwhile to follow them. */
+const following = 1_500
+
 /** What the store does as a computer learns of itself. */
 export interface Hooks {
   /** What the page keeps of it changed. */
@@ -118,15 +126,16 @@ export interface Hooks {
 
 /**
  * The line over a target's keys: what the person has not sent yet, whether
- * keys are on their way, and how many reads had begun once they arrived or
- * might have. The three last as long as each other, so that a screen shown
- * again neither offers a line already on its way nor types on a read older
- * than the keys.
+ * keys are on their way, how many reads had begun once they arrived or
+ * might have, and the keys pressed meanwhile, which follow them. They last
+ * as long as each other, so that a screen shown again neither offers a line
+ * already on its way nor types on a read older than the keys.
  */
 export interface KeyLine {
   text: Signal<string>
   sending: Signal<boolean>
   typed: Signal<number>
+  pending: string[]
 }
 
 export class Computer {
@@ -206,7 +215,7 @@ export class Computer {
   readonly #lines = new Map<string, KeyLine>()
   readonly #comments = new Map<string, Signal<readonly Comment[]>>()
   readonly #writing = new Map<string, Signal<Comment | null>>()
-  readonly #running = new Map<Signal<unknown>, { again: boolean }>()
+  readonly #running = new Map<Signal<unknown>, { again: boolean; began: number; done: Promise<void> }>()
   #begun = 0
   /** The next read of what its sessions run, once one is due. */
   #beat: ReturnType<typeof setTimeout> | undefined
@@ -643,9 +652,94 @@ export class Computer {
 
   /** The line over a target's keys, a session's or a pane's, and the keys it sent last, while the page runs. */
   lineOf(target: string): KeyLine {
-    const line = this.#lines.get(target) ?? { text: signal(''), sending: signal(false), typed: signal(0) }
+    const line = this.#lines.get(target) ?? { text: signal(''), sending: signal(false), typed: signal(0), pending: [] }
     this.#lines.set(target, line)
     return line
+  }
+
+  /** Whether it types a key: one it lists, or where it lists none, one every tmag that types keys types. */
+  canKey(key: string): boolean {
+    if (!this.can('keys')) return false
+    return (this.info.value?.keys ?? (keyNames as readonly string[])).includes(key)
+  }
+
+  /**
+   * Why keys for a target wait, if they do: 'stale' while its screen could
+   * not be read again, or the watch does not deliver, when what the page
+   * shows may be out of date; 'busy' while keys are on their way, until a
+   * read that began after they arrived shows the screen.
+   */
+  keysWait(target: string): 'stale' | 'busy' | undefined {
+    const read = this.screenOf(target).value
+    if (!this.live.value || read.error) return 'stale'
+    const line = this.lineOf(target)
+    if (line.sending.value || (read.began ?? 0) <= line.typed.value) return 'busy'
+    return undefined
+  }
+
+  // press types a key into what a target shows for the person, as tmag keys
+  // does, on the screen the page shows: the line over the keys first, if it
+  // holds anything. Keys pressed while keys are on their way follow them, as
+  // many as one action types, in one action on the screen tmag read once
+  // those were typed, or else on one the page reads after them, as it does
+  // where it read the screen meanwhile; unless typing those and reading
+  // their screen took longer than following, the screen could not be read,
+  // or the watch stopped delivering: then they are dropped, as they are once
+  // keys were not typed, since nothing is typed on a screen the person did
+  // not see. A key pressed while keys wait otherwise is dropped too. It ends
+  // once the keys, and those that followed them, were typed, or with why
+  // they were not; a key that follows others ends at once.
+  async press(target: string, key: string): Promise<void> {
+    const line = this.lineOf(target)
+    if (line.sending.value) {
+      if (line.pending.length < maxKeys) line.pending.push(key)
+      return
+    }
+    const slot = this.screenOf(target)
+    let screen = slot.value.value?.screen
+    if (!screen || this.keysWait(target)) return
+    line.sending.value = true
+    let keys = [key]
+    let text = line.text.value
+    try {
+      for (;;) {
+        const since = Date.now()
+        const shown = slot.value
+        const at = this.#begun
+        const done = await this.act<KeysDoc>({ verb: 'keys', target, screen, keys, ...(text ? { text } : {}) })
+        // What the person wrote meanwhile stays for the next key.
+        if (line.text.value.startsWith(text)) line.text.value = line.text.value.slice(text.length)
+        // A screen tmag read once they were typed shows at once, unless the
+        // page read the screen meanwhile, or reads it as asked since they
+        // went, which may have shown it later than tmag did; else the page
+        // reads it, before keys that follow go on it.
+        const after = done?.read
+        const readSince = slot.value !== shown || (this.#running.get(slot)?.began ?? 0) > at
+        if (typeof after?.text === 'string' && !readSince) {
+          batch(() => {
+            line.typed.value = this.#begun
+            slot.value = { value: after, began: ++this.#begun }
+          })
+        } else {
+          line.typed.value = this.#begun
+          await this.loadScreen(target)
+        }
+        const read = slot.value
+        screen = read.value?.screen
+        if (!line.pending.length || !screen || read.error || !this.live.value || Date.now() - since > following) return
+        keys = line.pending.splice(0, maxKeys)
+        text = ''
+      }
+    } catch (e) {
+      line.typed.value = this.#begun
+      void this.loadScreen(target)
+      throw e
+    } finally {
+      batch(() => {
+        line.pending.length = 0
+        line.sending.value = false
+      })
+    }
   }
 
   /** What the person says of the lines of a session's changes, until it goes in a prompt. */
@@ -692,36 +786,42 @@ export class Computer {
   }
 
   // read runs load now, or once more after the run in flight for the same
-  // slot, so that what it shows is never older than what asked for it. What
-  // it read goes to got as it shows. A forgotten computer reads nothing.
-  #read<T>(into: Signal<Read<T>>, load: (token: string) => Promise<T>, got?: (value: T) => void) {
-    if (this.#gone) return
+  // slot, so that what it shows is never older than what asked for it, and
+  // ends once what it read shows. What it read goes to got as it shows; a
+  // read that began before what the slot shows, as a screen keys read since
+  // is, shows nothing. A forgotten computer reads nothing.
+  #read<T>(into: Signal<Read<T>>, load: (token: string) => Promise<T>, got?: (value: T) => void): Promise<void> {
+    if (this.#gone) return Promise.resolve()
     const run = this.#running.get(into)
     if (run) {
       run.again = true
-      return
+      return run.done
     }
-    const next = { again: false }
+    const next = { again: false, began: 0, done: Promise.resolve() }
     this.#running.set(into, next)
-    void (async () => {
+    next.done = (async () => {
       do {
         next.again = false
         if (this.#gone) break
         const began = ++this.#begun
+        next.began = began
         try {
           const value = await this.#authorized(load)
           if (this.#gone) break
+          if ((into.value.began ?? 0) > began) continue
           batch(() => {
             into.value = { value, began }
             got?.(value)
           })
         } catch (e) {
           if (this.#gone) break
+          if ((into.value.began ?? 0) > began) continue
           into.value = { ...into.value, error: e as Error }
         }
       } while (next.again)
       this.#running.delete(into)
     })()
+    return next.done
   }
 
   loadTurns(id: string) {
@@ -738,8 +838,9 @@ export class Computer {
     if (into?.value.length) into.value = unread(into.value, turns, find(this.view.value, id))
   }
 
-  loadScreen(target: string) {
-    this.#read(this.screenOf(target), (t) => api.get<ScreenDoc>(this.base, t, 'read', { target, lines: 120 }))
+  /** Reads what a target shows; it ends once that shows. */
+  loadScreen(target: string): Promise<void> {
+    return this.#read(this.screenOf(target), (t) => api.get<ScreenDoc>(this.base, t, 'read', { target, lines: 120 }))
   }
 
   // reply reads the whole reply of a session's turn, which a read of its

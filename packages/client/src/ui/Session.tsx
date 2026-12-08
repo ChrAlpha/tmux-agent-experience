@@ -157,7 +157,7 @@ export function Session({ c, id, request, view }: { c: Computer; id: string; req
             <p class="empty">It ended, or tmag no longer knows it.</p>
           </State>
         ) : mode === 'screen' ? (
-          <ScreenView c={c} target={id} />
+          <ScreenView c={c} target={id} say={say} />
         ) : mode === 'changes' ? (
           <Changes c={c} id={id} s={s} put={() => pick('turns')} />
         ) : (
