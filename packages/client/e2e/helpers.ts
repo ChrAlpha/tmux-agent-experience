@@ -52,7 +52,7 @@ export const row = (page: Page, a: Agent) => page.locator('li.row', { has: page.
 export const tap = (page: Page, a: Agent) => row(page, a).locator('.row-link').click()
 
 /** Goes back, as the page's own back does. */
-export const back = (page: Page) => page.getByRole('button', { name: 'Back' }).click()
+export const back = (page: Page) => page.getByRole('button', { name: 'Back', exact: true }).click()
 
 /** The start sheet in the directory of an agent's session. */
 export const startIn = (page: Page, a: Agent, at = '') =>
@@ -213,7 +213,7 @@ export async function idle(a: Agent) {
 
 export async function prompt(page: Page, text: string) {
   await page.getByRole('textbox', { name: 'Message' }).fill(text)
-  await page.getByRole('button', { name: 'Send' }).click()
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
 }
 
 // paragraphs is a reply of n paragraphs, each a few lines on a phone.
