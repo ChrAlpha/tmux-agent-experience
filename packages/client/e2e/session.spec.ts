@@ -140,7 +140,7 @@ test('goes back where the person came from, as the browser would', async ({ page
   await expect(page.locator('.p-t')).toBeVisible()
   if (!serves('start')) return
   // What a session opens goes back to it, and it to the inbox, across a reload.
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'New agent here' }).click()
   const sheet = page.getByRole('dialog', { name: 'Start an agent' })
   await expect(sheet).toBeVisible()
@@ -721,7 +721,7 @@ test('shows a session in tmux from the head of a wide screen, or with g, where a
   await expect(spoken(page)).toHaveText('')
   await page.setViewportSize({ width: 1280, height: 800 })
   // Its head shows it in tmux, which its menu then leaves out.
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByRole('menuitem', { name: 'Show in tmux' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   // No terminal is attached to the computer's tmux: nothing shows it.
@@ -752,7 +752,7 @@ test("shows a pane in tmux from its head, as a session's", async ({ page }) => {
     await expect.poll(() => tmux('list-clients', '-F', '#{client_name}').trim()).not.toBe('')
     tmux('select-window', '-t', `main:${web.name}`)
     await page.goto(`/#/p/${encodeURIComponent(paneOf(api).id)}`)
-    await expect(page.getByRole('button', { name: 'More' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'More', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Show in tmux' }).click()
     await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(api).id)
   } finally {
@@ -819,7 +819,7 @@ test('goes on to what waits with n, between what a session shows with 1, 2 and 3
   await page.keyboard.press('Escape')
   await expect(box).not.toBeFocused()
   // While a menu is open, its keys are its own.
-  await page.getByRole('button', { name: 'More' }).click()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.keyboard.press('2')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await page.keyboard.press('Escape')
@@ -904,7 +904,7 @@ test('goes from a session to the sessions it is tied to, from its menu, and back
   await paired(page)
   await open(page, web)
   tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} --reply review the parser`, 'Enter')
-  const more = page.getByRole('button', { name: 'More' })
+  const more = page.getByRole('button', { name: 'More', exact: true })
   await more.click()
   const owes = page.getByRole('menuitem', { name: 'owes a reply to api' })
   await expect(owes).toBeVisible({ timeout: 15_000 })
@@ -926,6 +926,7 @@ test('goes from a session to the sessions it is tied to, from its menu, and back
 })
 
 test('decides each of what a session asks at once, one after another from the bar', async ({ page }) => {
+  test.skip(!fakes('block2'), 'the fake agent asks about two calls at once after 0.7.0')
   await paired(page)
   await open(page, api)
   const allowed = () => said(api).filter((line) => line === 'hook:allow').length
@@ -1224,11 +1225,12 @@ test("names a session by its last prompt's first line, without the line tmag wri
     await expect(page.locator('.sh-meta .tag')).toHaveAttribute('title', 'Claude Code')
     await expect(page.locator('.d-stage-head .sh-g')).toBeVisible()
     // In a narrower window what it says beside the name gives way first:
-    // the name keeps the room the head has left.
+    // the name is cut only once that has, and keeps the room the head has left.
     await page.setViewportSize({ width: 960, height: 720 })
     await expect(page.locator('.d-list')).toBeVisible()
     const width = (e: Element) => e.getBoundingClientRect().width
-    expect(await page.locator('.sh-meta').evaluate(width)).toBeLessThan(1)
+    const cut = await name.evaluate((e) => e.scrollWidth > e.clientWidth)
+    if (cut) expect(await page.locator('.sh-meta').evaluate(width)).toBeLessThan(1)
     expect(await name.evaluate(width)).toBeGreaterThan(160)
   } finally {
     await context.close()

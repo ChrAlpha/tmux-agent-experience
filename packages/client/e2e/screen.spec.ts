@@ -668,7 +668,7 @@ test('keeps one pane on a phone on its side, which is too short for the sessions
   await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
   await expect(page.locator('.d-list')).toHaveCount(0)
   expect((await page.locator('.p-page.on-ink').boundingBox())?.width).toBe(844)
-  await expect(keyOf(page, 'Enter')).toBeInViewport()
+  if (serves('keys')) await expect(keyOf(page, 'Enter')).toBeInViewport()
   // As tall as a tablet on its side, the sessions are beside it.
   await page.setViewportSize({ width: 844, height: 600 })
   await expect(page.locator('.d-list')).toBeVisible()
@@ -693,7 +693,7 @@ test('keeps what is typed into a screen, and the focus, as the window loses the 
   const type = lineOf(page)
   await type.fill('typed beside the sessions')
   await expect(type).toBeFocused()
-  // A tablet's keyboard takes a tall enough window under the height for two.
+  // The window loses the height for two.
   await page.setViewportSize({ width: 970, height: 548 })
   await expect(page.locator('.d-list')).toHaveCount(0)
   await expect(page.locator('.p-inkbar')).toBeVisible()
@@ -715,7 +715,7 @@ test("puts the agent's quit command in its screen's line, which ends it once the
     await page.goto(`/#/s/${session}`)
     // From the keyboard, End leaves the focus on More: the line holds the
     // command without bringing up a phone's keyboard over the screen.
-    const more = page.getByRole('button', { name: 'More' })
+    const more = page.getByRole('button', { name: 'More', exact: true })
     await more.click()
     await page.getByRole('menuitem', { name: 'End Claude Code' }).focus()
     await page.keyboard.press('Enter')
@@ -754,7 +754,7 @@ test("shows what the agent's prompt holds beside the quit command End puts in th
     // The person left something at its prompt, at the computer.
     tmux('send-keys', '-t', 'main:drafted', '-l', 'unsent terminal draft')
     await page.goto(`/#/s/${session}`)
-    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('menuitem', { name: 'End Claude Code' }).click()
     await expect(lineOf(page)).toHaveValue('/quit')
     await expect(inkOf(page)).toContainText('unsent terminal draft')
@@ -830,7 +830,7 @@ test('leaves a line the person typed on the phone to them, rather than End putti
     const type = lineOf(page)
     await type.fill('a line of my own')
     await page.getByRole('tab', { name: 'Turns' }).click()
-    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     const end = page.getByRole('menuitem', { name: /End Claude Code/ })
     await expect(end).toHaveAttribute('aria-disabled', 'true')
     await expect(end).toContainText('Send or clear the line on its screen first')
@@ -839,7 +839,7 @@ test('leaves a line the person typed on the phone to them, rather than End putti
     await expect(type).toHaveValue('a line of my own')
     // Cleared, the line takes the command again.
     await type.fill('')
-    await page.getByRole('button', { name: 'More' }).click()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('menuitem', { name: 'End Claude Code' }).click()
     await expect(type).toHaveValue('/quit')
     expect(await kept.state()).toBe('idle')

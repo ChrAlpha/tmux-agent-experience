@@ -35,7 +35,6 @@ import {
   port,
   said,
   serves,
-  session,
   startServe,
   stopServe,
 } from './world'
@@ -1177,7 +1176,7 @@ test('says once, in the head, that a computer stopped answering, and shows its s
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  await expect.poll(() => session(api)?.state).toBe('blocked')
+  await expect(page.getByRole('button', { name: 'Allow' })).toBeEnabled()
   await back(page)
   await expect(row(page, api)).toBeVisible()
   stopServe()

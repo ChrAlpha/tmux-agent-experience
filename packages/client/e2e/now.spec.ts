@@ -64,9 +64,10 @@ const place = (page: Page, dir: string, at = '') =>
     has: page.locator(`a.row-link[href="#/${at ? `${at}/` : ''}d/${encodeURIComponent(dir)}"]`),
   })
 
-/** Answers what an agent asks, as the person does from tmux, and waits for the agent to have it. */
+/** Answers what an agent asks, once tmag lists it, as the person does from tmux, and waits for the agent to have it. */
 async function allow(a: Agent) {
-  const req = session(a)?.requests[0]?.id ?? ''
+  let req = ''
+  await expect.poll(() => (req = session(a)?.requests?.[0]?.id ?? '')).not.toBe('')
   person(`tmag answer ${a.session} ${req} allow`, a.at)
   await expect.poll(() => said(a).at(-1)).toBe('hook:allow')
 }

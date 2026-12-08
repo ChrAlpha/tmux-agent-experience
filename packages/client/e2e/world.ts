@@ -151,8 +151,9 @@ export function attach(at: At = ''): () => void {
   return () => client.kill()
 }
 
-/** Whether the fake agent asks to approve a plan ("plan"), holds a turn on sleep ("sleep"), or quits on /quit ("quit"). */
-export const fakes = (what: 'plan' | 'sleep' | 'quit') => (process.env.TMAG_E2E_FAKE ?? '').split(',').includes(what)
+/** Whether the fake agent asks to approve a plan ("plan"), about two calls at once ("block2"), holds a turn on sleep ("sleep"), or quits on /quit ("quit"). */
+export const fakes = (what: 'plan' | 'block2' | 'sleep' | 'quit') =>
+  (process.env.TMAG_E2E_FAKE ?? '').split(',').includes(what)
 
 /** What an agent was given and how its dialogs were answered, line by line. */
 export const said = (a: Agent): string[] =>
@@ -346,11 +347,12 @@ export default async function setup() {
     process.env.TMAG_E2E_FRESH = ''
   }
   // What the fake agent built from that source does that an older one did
-  // not: ask to approve a plan, hold a turn that sleep starts until it is
-  // ended, and quit on /quit.
+  // not: ask to approve a plan, ask about two calls at once, hold a turn
+  // that sleep starts until it is ended, and quit on /quit.
   const fake = readFileSync(join(src, 'internal', 'e2e', 'fakeagent', 'main.go'), 'utf8')
   process.env.TMAG_E2E_FAKE = [
     fake.includes('ExitPlanMode') && 'plan',
+    fake.includes('"block2"') && 'block2',
     fake.includes('"sleep"') && 'sleep',
     fake.includes('"/quit"') && 'quit',
   ]
