@@ -175,11 +175,7 @@ export function Dirs({
       </div>
       {lists && parent && (
         <div class="lc-browse">
-          {unread && (
-            <p class="lc-note is-failed" role="alert">
-              {explain(listing.error)}
-            </p>
-          )}
+          {unread && <p class="lc-note is-failed">{explain(listing.error)}</p>}
           <ul class="lc-list">
             {subdirs.slice(0, shownAtOnce).map((d) => (
               <li key={d.name}>
