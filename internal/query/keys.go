@@ -7,18 +7,30 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/helper"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 )
 
-// KeyNames are the keys tmag keys presses, by tmux's names: what a person
-// answers a dialog of an agent's with.
-var KeyNames = []string{
-	"Enter", "Escape", "Tab", "BTab", "Up", "Down", "Left", "Right", "Space", "BSpace", "C-c",
-	"y", "n", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+// NamedKeys are the keys tmag keys presses by tmux's names: what a person
+// answers an agent's dialog with, and moves and edits in its prompt with.
+var NamedKeys = []string{
+	"Enter", "Escape", "Tab", "BTab", "Up", "Down", "Left", "Right", "Home", "End", "PPage", "NPage",
+	"Space", "BSpace", "DC", "C-c", "C-d", "C-a", "C-e", "C-u", "C-w", "C-l",
 }
+
+// KeyNames are the keys tmag keys presses: the named keys, then each
+// printable ASCII character but space, "!" to "~", which types itself.
+var KeyNames = func() []string {
+	keys := slices.Clone(NamedKeys)
+	for c := byte('!'); c <= '~'; c++ {
+		keys = append(keys, string(rune(c)))
+	}
+	return keys
+}()
 
 // maxKeys and maxKeysText bound what one keys command types.
 const (
@@ -71,7 +83,7 @@ func Keys(ctx context.Context, log *eventlog.Log, target, screen, text string, k
 	}
 	for _, k := range keys {
 		if !slices.Contains(KeyNames, k) {
-			return Delivery{}, fmt.Errorf("%w: %q is none of %v", ErrKeys, k, KeyNames)
+			return Delivery{}, fmt.Errorf("%w: %q is none of %v or !-~", ErrKeys, k, NamedKeys)
 		}
 	}
 	v, caller, err := prepare(ctx, log)
@@ -136,4 +148,54 @@ func Keys(ctx context.Context, log *eventlog.Log, target, screen, text string, k
 		return nil
 	})
 	return d, err
+}
+
+// settleFor bounds how long SettleScreen waits for keys to show, reading the
+// pane every settleEvery.
+const (
+	settleFor   = 75 * time.Millisecond
+	settleEvery = 15 * time.Millisecond
+)
+
+// SettleScreen reads the pane p once keys typed on screen show: a shot of as
+// many lines as screen names, as read --lines --json takes it, and that
+// number. The shot is the first that shows another screen, or the last one
+// taken once settleFor has passed without one, when a shot still running is
+// killed; it is what the person reads, and types on, next. No lock holds the
+// pane: what the agent draws after the shot is another screen. It reports
+// false when it took no shot by then, when a shot failed otherwise, as when
+// the keys closed the pane, or when parent ended.
+func SettleScreen(parent context.Context, p Pane, screen string) (tmux.Shot, int, bool) {
+	lines := screenLines(screen)
+	_, typedOn, _ := strings.Cut(screen, ":")
+	srv := tmux.Server{Socket: p.Server}
+	// helper.Command kills a command helper.Drain before its deadline, and so
+	// every shot from settleFor on.
+	ctx, cancel := context.WithTimeout(parent, settleFor+helper.Drain)
+	defer cancel()
+	tick := time.NewTicker(settleEvery)
+	defer tick.Stop()
+	var last tmux.Shot
+	took := false
+	end := func(err error) (tmux.Shot, int, bool) {
+		if took && errors.Is(err, context.DeadlineExceeded) && parent.Err() == nil {
+			return last, lines, true
+		}
+		return tmux.Shot{}, 0, false
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return end(ctx.Err())
+		case <-tick.C:
+		}
+		shot, err := srv.Shot(ctx, p.ID, lines)
+		if err != nil {
+			return end(err)
+		}
+		if shot.Digest != typedOn {
+			return shot, lines, true
+		}
+		last, took = shot, true
+	}
 }

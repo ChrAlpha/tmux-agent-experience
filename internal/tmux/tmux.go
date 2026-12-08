@@ -442,23 +442,46 @@ func (s Server) Discard(ctx context.Context, buf string) {
 }
 
 // Type pastes buffer buf, bracketed, without Enter and deleting it, then
-// presses keys, by tmux's names, in one tmux command; buf "" pastes nothing.
+// presses keys in one tmux command; buf "" pastes nothing. A key of one byte
+// is that byte, a longer one a key by tmux's name.
 func (s Server) Type(ctx context.Context, pane, buf string, keys []string) error {
-	var args []string
-	if buf != "" {
-		args = append(args, "paste-buffer", "-p", "-d", "-b", buf, "-t", pane)
-	}
-	if len(keys) > 0 {
-		if args != nil {
-			args = append(args, ";")
-		}
-		args = append(append(args, "send-keys", "-t", pane), keys...)
-	}
+	args := typeArgs(pane, buf, keys)
 	if args == nil {
 		return nil
 	}
 	_, err := s.Run(ctx, args...)
 	return err
+}
+
+// typeArgs is Type's tmux command. A byte goes by its hex code (send-keys
+// -H), so that ";" never ends a command and "-" is never an option; a run of
+// bytes, or of names, goes in one send-keys.
+func typeArgs(pane, buf string, keys []string) []string {
+	var args []string
+	if buf != "" {
+		args = append(args, "paste-buffer", "-p", "-d", "-b", buf, "-t", pane)
+	}
+	for len(keys) > 0 {
+		raw := len(keys[0]) == 1
+		n := 1
+		for n < len(keys) && (len(keys[n]) == 1) == raw {
+			n++
+		}
+		if args != nil {
+			args = append(args, ";")
+		}
+		args = append(args, "send-keys", "-t", pane)
+		if raw {
+			args = append(args, "-H")
+			for _, k := range keys[:n] {
+				args = append(args, hex.EncodeToString([]byte(k)))
+			}
+		} else {
+			args = append(append(args, "--"), keys[:n]...)
+		}
+		keys = keys[n:]
+	}
+	return args
 }
 
 // Interrupt presses Escape in the pane, the key every agent tmag knows stops

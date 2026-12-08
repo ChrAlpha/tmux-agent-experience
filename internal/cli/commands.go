@@ -472,15 +472,8 @@ func (a *app) cmdRead(args []string) int {
 		if err != nil {
 			return a.failOn("read", pos[0], err)
 		}
-		// ansi, cursor, width and height show the reader what the digest
-		// tells apart, a menu's selection among them, at the pane's size;
-		// title, what the agent says it works on, comes from the same shot
-		// and is no part of the screen.
-		doc := map[string]any{"pane": t.Pane, "lines": *lines, "text": shot.Text, "ansi": shot.Ansi, "cursor": shot.Cursor,
-			"width": shot.Width, "height": shot.Height, "screen": query.Screen(*lines, shot)}
-		if title := query.TitleOf(shot.Title, shot.Path); title != "" {
-			doc["title"] = title
-		}
+		doc := screenDoc(*lines, shot)
+		doc["pane"] = t.Pane
 		a.emit(doc)
 		return ExitOK
 	}
@@ -490,6 +483,20 @@ func (a *app) cmdRead(args []string) int {
 	}
 	fmt.Fprint(a.stdout, text)
 	return ExitOK
+}
+
+// screenDoc is what read --lines --json gives of a shot of a pane's last
+// lines: ansi, cursor, width and height show the reader what the digest in
+// screen tells apart, a menu's selection among them, at the pane's size;
+// title, what the agent says it works on, comes from the same shot and is no
+// part of the screen.
+func screenDoc(lines int, shot tmux.Shot) map[string]any {
+	doc := map[string]any{"lines": lines, "text": shot.Text, "ansi": shot.Ansi, "cursor": shot.Cursor,
+		"width": shot.Width, "height": shot.Height, "screen": query.Screen(lines, shot)}
+	if title := query.TitleOf(shot.Title, shot.Path); title != "" {
+		doc["title"] = title
+	}
+	return doc
 }
 
 // printTurns writes turns as a person reads them: each prompt quoted, with
@@ -635,7 +642,9 @@ func (a *app) deadline(ctx context.Context, timeout time.Duration, err error) er
 }
 
 // cmdKeys types into a pane for the person, while it still shows the screen
-// they read: text as a bracketed paste, then the keys named.
+// they read: text as a bracketed paste, then the keys named. With --json the
+// receipt carries, as read, the screen the keys made, as read --lines --json
+// gives it, for the person to read and type on next.
 func (a *app) cmdKeys(args []string) int {
 	fs := flag.NewFlagSet("keys", flag.ContinueOnError)
 	fs.BoolVar(&a.json, "json", false, "")
@@ -661,7 +670,15 @@ func (a *app) cmdKeys(args []string) int {
 	case err != nil:
 		return a.failOn("keys", pos[0], err)
 	}
-	a.reportDelivery("typed into", d)
+	if !a.json {
+		a.reportDelivery("typed into", d)
+		return ExitOK
+	}
+	doc := deliveryDoc(d)
+	if shot, lines, ok := query.SettleScreen(ctx, *d.Pane, *screen); ok {
+		doc["read"] = screenDoc(lines, shot)
+	}
+	a.emit(doc)
 	return ExitOK
 }
 
@@ -1049,14 +1066,19 @@ func (a *app) reportWait(s query.Session, state, kind, turn string, started bool
 	fmt.Fprintf(a.stdout, "%s %s\n", a.names()(s.ID), state)
 }
 
+// deliveryDoc is where a verb went, as --json gives it.
+func deliveryDoc(d query.Delivery) map[string]any {
+	doc := map[string]any{"session": d.Session, "pane": d.Pane, "via": d.Via, "seq": d.Seq}
+	if d.Held {
+		doc["held"] = true // the receiver's person approves it first
+	}
+	return doc
+}
+
 // reportDelivery prints where a verb went.
 func (a *app) reportDelivery(what string, d query.Delivery) {
 	if a.json {
-		doc := map[string]any{"session": d.Session, "pane": d.Pane, "via": d.Via, "seq": d.Seq}
-		if d.Held {
-			doc["held"] = true // the receiver's person approves it first
-		}
-		a.emit(doc)
+		a.emit(deliveryDoc(d))
 	} else {
 		where := d.Via
 		if d.Pane != nil {

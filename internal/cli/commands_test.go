@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -151,5 +152,20 @@ func TestAResumeReceiptNamesNoSession(t *testing.T) {
 	a.reportStart(st)
 	if got, want := stdout.String(), "opened the resume picker in %3 (/src/api) seq 7\n"; got != want {
 		t.Fatalf("the receipt reads %q, want %q", got, want)
+	}
+}
+
+// A screen reads the same in read --lines --json and in the read a keys
+// --json receipt carries: a shot's text, colours, cursor and size, the
+// screen keys types on, and a title only where the agent's names its work.
+func TestAScreenReadsAsReadGivesIt(t *testing.T) {
+	shot := tmux.Shot{Text: "a;-\n", Ansi: "\x1b[1ma;-\x1b[0m\n", Cursor: "3,0", Width: 80, Height: 24, Digest: strings.Repeat("0", 64), Title: "✳ Claude Code"}
+	want := map[string]any{"lines": 20, "text": shot.Text, "ansi": shot.Ansi, "cursor": "3,0", "width": 80, "height": 24, "screen": "20:" + shot.Digest}
+	if got := screenDoc(20, shot); !maps.Equal(got, want) {
+		t.Fatalf("screenDoc = %v, want %v", got, want)
+	}
+	shot.Title = "✳ Review the parser"
+	if got := screenDoc(20, shot); got["title"] != "Review the parser" {
+		t.Fatalf("screenDoc of a titled pane = %v", got)
 	}
 }
