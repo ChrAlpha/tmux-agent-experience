@@ -155,7 +155,7 @@ function Section({
       </h2>
       <ul class={places ? 'list' : 'rows'}>{folds ? rows.slice(0, fold) : rows}</ul>
       {folds && (
-        <button class="more-rows" type="button" onClick={() => setOpen(true)}>
+        <button class="more-rows plane-row" type="button" onClick={() => setOpen(true)}>
           {rows.length - fold} more
           <Down />
         </button>
@@ -323,7 +323,7 @@ function LeftRow({ l, path, apart, several }: { l: Left; path: string; apart?: s
   return (
     <li>
       <a
-        class="folder placed"
+        class="folder placed plane-row"
         href={hash({ name: 'start', at: c.name, dir: place.dir })}
         aria-label={`${w.name}: new agent in ${path}${w.branch ? `, ${w.branch}` : ''}${note ? `, ${note}` : ''}${several ? ` on ${title(c)}` : ''}`}
       >

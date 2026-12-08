@@ -216,7 +216,7 @@ function FileRow({ f, base, open, toggle }: { f: Changed; base: Base | undefined
   const how = changes[by] ?? { kind: 'modified', word: 'modified' }
   const t = tag(f, base)
   return (
-    <button class="file" type="button" aria-expanded={open} onClick={toggle}>
+    <button class="file plane-row" type="button" aria-expanded={open} onClick={toggle}>
       <span class={cls('status', how.kind)} aria-hidden="true">
         {by}
       </span>

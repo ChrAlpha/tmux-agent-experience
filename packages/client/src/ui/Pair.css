@@ -71,10 +71,9 @@
     text-transform: uppercase;
   }
   /* The way to say a code is from another computer: a quiet button, its
-     words on the keyline, which wrap where the column is narrow. */
+     words wrapping where the column is narrow. */
   .pair .elsewhere {
     align-self: flex-start;
-    margin-left: calc(-1 * var(--s3));
     white-space: normal;
     text-align: left;
   }

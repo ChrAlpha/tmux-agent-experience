@@ -2064,12 +2064,32 @@ const edgesOf = (el: Locator) =>
     return { left: r.left, right: r.right }
   })
 
-/** A page in a desktop's window, 1280 by 800, with a mouse, paired as `paired` pairs one. */
+/** The keylines of the column an element stands in: the edges of what scrolls, inside its gutters and clear of its scrollbar. */
+const keylinesOf = (el: Locator) =>
+  el.evaluate((e) => {
+    const scroll = e.closest('.scroll') as HTMLElement
+    const left = scroll.getBoundingClientRect().left + scroll.clientLeft
+    const s = getComputedStyle(scroll)
+    return {
+      left: left + Number.parseFloat(s.paddingLeft),
+      right: left + scroll.clientWidth - Number.parseFloat(s.paddingRight),
+    }
+  })
+
+/** Waits for the screen an element is on to finish coming in, so that what is measured of it stands still. */
+const settled = (el: Locator) =>
+  el.evaluate((e) => Promise.all((e.closest('.screen')?.getAnimations() ?? []).map((a) => a.finished)))
+
+/** Whether two edges stand on one line, within the half pixel layout rounds to. */
+const onLine = (a: { left: number; right: number }, b: { left: number; right: number }) =>
+  Math.abs(a.left - b.left) < 0.5 && Math.abs(a.right - b.right) < 0.5
+
+/** A page in a desktop's window, 1280 by 800, with a mouse, paired as `paired` pairs one, and its credential. */
 async function desktop(browser: Browser) {
   const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, hasTouch: false })
   const page = await context.newPage()
-  await paired(page)
-  return { context, page }
+  const [mine] = await paired(page)
+  return { context, page, mine }
 }
 
 /** A colour of the page's tokens, as the browser computes it. */
@@ -2124,26 +2144,98 @@ test('lights a row under a mouse on its wash, past the keylines its words keep, 
   await context.close()
 })
 
-test("lights the start sheet's Where and a directory to pick on a wash a little past the keylines, where the column stands apart", async ({
+test("lights the start sheet's Where and a directory to pick on a wash that keeps to their hairlines, where the column stands apart", async ({
   browser,
 }) => {
   test.skip(!serves('dirs') || !serves('start'), 'tmag lists directories after 0.8.0')
   const { context, page } = await desktop(browser)
-  // Where the column stands apart from the screen's edges, a row's wash
-  // runs a little past its keylines, rounded.
+  // Where the column stands apart from the screen's edges, a row's box and
+  // its hairlines stand on the keylines; its wash keeps to that box,
+  // square, and what it says keeps a step inside it.
   await startIn(page, api)
   const where = picked(page)
   await expect(where).toBeVisible()
+  await settled(where)
+  const keylines = await keylinesOf(where)
   const hover = await tint(page, '--hover')
   await where.hover()
-  expect(await washOf(where, '::before')).toMatchObject({ start: 12, end: 12, fill: hover, radius: '4px' })
+  const lit = await washOf(where, '::before')
+  expect(lit).toMatchObject({ fill: hover, radius: '0px' })
+  expect(onLine(lit, keylines)).toBe(true)
+  expect(await where.evaluate((e) => getComputedStyle(e).borderTopWidth)).toBe('1px')
+  expect((await edgesOf(where.locator('.icon').first())).left - lit.left).toBeGreaterThanOrEqual(12)
+  expect(lit.right - (await edgesOf(where.locator('.where-change'))).right).toBeGreaterThanOrEqual(12)
   expect(await ringOf(page, where, where, '::before')).toEqual({ own: 'none', wash: 'solid' })
   await where.click()
   const folder = page.locator('.recent .folder').first()
   await expect(folder).toBeVisible()
+  await settled(folder)
   await folder.hover()
-  expect(await washOf(folder, '::before')).toMatchObject({ start: 12, end: 12, fill: hover, radius: '4px' })
+  const folded = await washOf(folder, '::before')
+  expect(folded).toMatchObject({ fill: hover, radius: '0px' })
+  expect(onLine(folded, keylines)).toBe(true)
+  expect(onLine(await edgesOf(page.locator('.recent .folders > li').first()), keylines)).toBe(true)
+  expect((await edgesOf(folder.locator('.icon').first())).left - folded.left).toBeGreaterThanOrEqual(12)
   expect(await ringOf(page, folder, folder, '::before')).toEqual({ own: 'none', wash: 'solid' })
+  await context.close()
+})
+
+test("keeps what lights under a mouse on a computer's keylines and its devices' hairlines", async ({ browser }) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  const { context, page, mine } = await desktop(browser)
+  const other = mine && (await credentialBy(mine, 'tablet'))
+  await page.goto('/')
+  const it = (await computers(page)).first()
+  const tablet = device(it, other?.id ?? '-')
+  const revoke = tablet.getByRole('button', { name: 'Revoke tablet' })
+  await expect(revoke).toBeVisible()
+  await settled(revoke)
+  const keylines = await keylinesOf(revoke)
+  // A device's row spans the keylines, as the hairline between devices
+  // does; the way to revoke it ends where they end, its word on the line
+  // the row's words keep at its end.
+  expect(onLine(await edgesOf(tablet), keylines)).toBe(true)
+  const lit = await edgesOf(revoke)
+  expect(Math.abs(lit.right - keylines.right)).toBeLessThan(0.5)
+  const label = await edgesOf(tablet.locator('.label'))
+  expect(label.left - keylines.left).toBeGreaterThanOrEqual(12)
+  // Forget is a button as the ways to pair another device and to add a
+  // computer are, its box on the keyline as theirs.
+  const forget = it.getByRole('button', { name: 'Forget this computer' })
+  await expect(forget).toHaveClass(/\btonal\b/)
+  for (const b of [
+    forget,
+    it.getByRole('button', { name: 'Pair another device' }),
+    page.getByRole('link', { name: 'Add a computer' }),
+  ]) {
+    expect(Math.abs((await edgesOf(b)).left - keylines.left)).toBeLessThan(0.5)
+  }
+  // Alerts are a row, washed on the keylines, its words where the devices' are.
+  const alerts = it.locator('.alerts-row')
+  await alerts.hover()
+  const washed = await washOf(alerts, '::before')
+  expect(washed.fill).toBe(await tint(page, '--hover'))
+  expect(onLine(washed, keylines)).toBe(true)
+  expect(Math.abs((await edgesOf(alerts.locator('.alerts-title'))).left - label.left)).toBeLessThan(0.5)
+  await context.close()
+})
+
+test("puts the ways to copy a reply and to show all of it on the reply's keyline, as the boxes in it", async ({
+  browser,
+}, info) => {
+  const { context, page } = await desktop(browser)
+  addTurn(api, {
+    id: `p-foot-${info.project.name}`,
+    prompt: 'Show the command.',
+    reply: 'Run this:\n\n```sh\ngo test ./internal/...\n```\n\nThen push.',
+  })
+  await open(page, api)
+  const copy = page.getByRole('button', { name: 'Copy the reply' }).last()
+  await expect(copy).toBeVisible()
+  await settled(copy)
+  const block = page.locator('.reply').last().locator('figure.code-block')
+  expect(Math.abs((await edgesOf(copy)).left - (await edgesOf(block)).left)).toBeLessThan(0.5)
+  expect(Math.abs((await edgesOf(copy)).left - (await keylinesOf(copy)).left)).toBeLessThan(0.5)
   await context.close()
 })
 
