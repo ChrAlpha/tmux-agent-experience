@@ -1,8 +1,8 @@
 // Where the page is, as its address's hash says: the inbox of every
 // computer's sessions, a session of one,
 // its turns, its screen or its changes, or a request of it, the start sheet
-// of one, in a directory, a pane of one, the computers this device works
-// with, or pairing another. A computer is named in the hash by its name;
+// of one, in a directory, a pane of one, a place agents left on one, the
+// computers this device works with, or pairing another. A computer is named in the hash by its name;
 // the computer that serves the page by none.
 
 export type Route =
@@ -12,6 +12,7 @@ export type Route =
   | { name: 'session'; at: string; id: string; request?: string; view?: View }
   | { name: 'start'; at: string; dir?: string }
   | { name: 'pane'; at: string; pane: string }
+  | { name: 'place'; at: string; dir: string }
 
 /** What a session shows besides its turns, which it shows by default. */
 export type View = 'screen' | 'changes'
@@ -20,7 +21,7 @@ export type View = 'screen' | 'changes'
 export const computerName = /^[a-z0-9-]{1,32}$/
 
 /** The words that follow a computer's name in a hash, which none may be named. */
-const words = new Set(['s', 'r', 'p', 'start'])
+const words = new Set(['s', 'r', 'p', 'd', 'start'])
 
 /**
  * The words a hash uses, which no computer may be named from now on:
@@ -61,6 +62,7 @@ export function parse(hash: string): Route {
     if (id.startsWith('/')) return { name: 'start', at, dir: id }
   }
   if (what === 'p' && id && r === undefined) return { name: 'pane', at, pane: id }
+  if (what === 'd' && id?.startsWith('/') && r === undefined) return { name: 'place', at, dir: id }
   return { name: 'inbox' }
 }
 
@@ -80,5 +82,7 @@ export function hash(r: Route): string {
       return `#/${on(r.at)}start${r.dir ? `/${encodeURIComponent(r.dir)}` : ''}`
     case 'pane':
       return `#/${on(r.at)}p/${encodeURIComponent(r.pane)}`
+    case 'place':
+      return `#/${on(r.at)}d/${encodeURIComponent(r.dir)}`
   }
 }

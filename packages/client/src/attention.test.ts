@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { collected, follow, iconOf, left, needs, onward, treeOf, triage } from './attention'
+import { collected, count, follow, glyphOf, iconOf, left, needs, onward, treeOf, triage } from './attention'
 import type { Place, Session } from './contract'
 
 const session = (id: string, state: Session['state'], extra: Partial<Session> = {}): Session => ({
@@ -156,5 +156,31 @@ describe('left', () => {
   it('keeps a place by its work tree, or by itself out of any', () => {
     expect(treeOf(place('/r/.worktrees/a/src', '10:00', '/r/.worktrees/a'))).toBe('/r/.worktrees/a')
     expect(treeOf(place('/tmp/x', '10:00'))).toBe('/tmp/x')
+  })
+})
+
+describe('glyphOf', () => {
+  it('draws what waits on the person by why it waits', () => {
+    expect(glyphOf(session('a', 'blocked'), 'asks', false)).toBe('blocked')
+    expect(glyphOf(session('a', 'idle', { kind: 'error' }), 'failed', false)).toBe('failed')
+    expect(glyphOf(session('a', 'idle'), 'done', false)).toBe('unseen')
+  })
+
+  it('draws the rest by state, a working one quiet where the page guesses it waits', () => {
+    expect(glyphOf(session('a', 'working'), null, false)).toBe('working')
+    expect(glyphOf(session('a', 'working'), null, true)).toBe('quiet')
+    expect(glyphOf(session('a', 'unknown'), null, false)).toBe('starting')
+    expect(glyphOf(session('a', 'idle'), null, false)).toBe('idle')
+  })
+})
+
+describe('count', () => {
+  it('counts each session once, working, quiet and starting together, and no idle one or place', () => {
+    expect(count(['blocked', 'blocked', 'failed', 'unseen', 'working', 'quiet', 'starting', 'idle', 'place'])).toEqual({
+      blocked: 2,
+      failed: 1,
+      working: 3,
+      unseen: 1,
+    })
   })
 })

@@ -1,242 +1,215 @@
-/* The page's tokens: classic Material Design's colours as signals on
-   Material's greys, the platform's type in a few roles, a 4 px grid, two
-   radii, and short motion, light and dark.
-   Content leads and what orients recedes: type and space carry structure,
-   colour carries state and the one thing to do on a screen, depth carries
-   only what floats, motion only what changed. The computer at home is seen
-   through a window, the terminal, dark in both themes. */
+/* The page's tokens. Cool neutrals at hue 255 and one tailored blue; colour
+   is spent only on what waits on the person: orange asks, red failed, blue
+   ended unseen and the one thing to do on a screen. Working, quiet and idle
+   are neutral, told apart by shape and luminance. Material carries the
+   channel: paper for documents, glass for the bars over them, and ink, one
+   dark material in both themes, for a pane's screen. Every pair of text and
+   ground here clears WCAG 4.5:1 (marks 3:1) and every colour is in sRGB. */
 @layer tokens {
   :root {
-    color-scheme: light dark;
+    color-scheme: light;
+    --font-sans:
+      system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue",
+      "Noto Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --font-mono:
+      ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono",
+      "Liberation Mono", Consolas, monospace;
+    /* A column of the mono face as a share of its size, measured once (ink.ts). */
+    --ch-ratio: 0.6;
 
-    /* The plane, and paper at the depths it floats at. */
-    --paper: #fafafa;
-    --sheet: #ffffff;
-    --sheet-raised: #ffffff;
-    --text-1: #212121;
-    --text-2: #616161;
-    --text-3: #9e9e9e;
-    /* Separators felt more than seen; the outline of a control, firmer. */
-    --rule: rgb(0 0 0 / 0.08);
-    --line: rgb(0 0 0 / 0.16);
-    --hover: rgb(0 0 0 / 0.04);
-    --press: rgb(0 0 0 / 0.08);
-    --code: rgb(0 0 0 / 0.04);
-    --code-inline: rgb(0 0 0 / 0.06);
-    /* What the person said, on a tint of its own: no colour, which is kept
-       for state. */
-    --bubble: rgb(0 0 0 / 0.05);
-    /* The chosen segment of a segmented control, raised off its track. */
-    --segment: var(--sheet);
-    /* Idle, and a computer that answers: Blue Grey, colour only as a quiet
-       signal. */
-    --idle: #546e7a;
-    --field: rgb(0 0 0 / 0.04);
-    --disabled-fill: rgb(0 0 0 / 0.08);
+    --r-1: 4px;
+    --r-2: 6px;
+    --r-3: 8px;
+    --r-4: 10px;
+    --r-5: 12px;
+    --r-6: 16px;
+    --r-cap: 999px;
 
-    /* Roles, each a fill and an ink for text: Indigo 500 for what the
-       person does and has chosen, Pink 600 for what waits on them, Cyan 800
-       for what works, Red 700 for what failed or cannot be undone. Idle is
-       the absence of colour; green lives only in diffs. */
-    --accent: #3f51b5;
-    --accent-ink: #3949ab;
-    --wash: rgb(63 81 181 / 0.08);
-    --needs: #d81b60;
-    --needs-ink: #c2185b;
-    --works: #00838f;
-    --works-ink: #006064;
-    --danger: #d32f2f;
-    --danger-ink: #c62828;
-    /* A mark of a role without words (a row's dot, a card's, the dots of
-       work) takes its fill on the light plane, and its ink on a dark
-       one, where a fill is too dark to read as a mark: Indigo 500 and
-       Red 700 on #121212 are 2.7:1. */
-    --accent-mark: var(--accent);
-    --needs-mark: var(--needs);
-    --works-mark: var(--works);
-    --danger-mark: var(--danger);
-    --add: #2e7d32;
-    --added: #e8f5e9;
-    --removed: #ffebee;
-    --on-fill: #ffffff;
-    /* The snackbar is the inverse of what it floats over: dark on the
-       light plane; light on the dark one, and over the computer's window,
-       whose dark a dark snackbar would sink into. */
-    --snack: #323232;
-    --on-snack: #ffffff;
-    --snack-action: #9fa8da;
+    --h-head: 48px;
+    --h-status: 24px;
+    --h-island: 52px;
+    --h-ctl: 36px;
+    --h-ctl-sm: 28px;
+    --h-ctl-xs: 24px;
+    --gutter: 32px;
+    --spine: 16px;
+    --col: 680px;
+    --col-wide: 1000px;
+    --list-w: 320px;
 
-    /* The terminal: the computer at home, seen through a console, and the
-       seam over its tray. Its 16 colours are the agent's, as a dark
-       terminal draws them. */
-    --term-bg: #1b1b1b;
-    --term-fg: #e8e8e8;
-    --term-rule: rgb(255 255 255 / 0.08);
-    --t0: #3a3f47;
-    --t1: #f2777a;
-    --t2: #8fd18a;
-    --t3: #e6c463;
-    --t4: #7aa6f2;
-    --t5: #d49ae6;
-    --t6: #70c9d2;
-    --t7: #c8c8cc;
-    --t8: #6b6b74;
-    --t9: #ff8f8f;
-    --t10: #a8e6a1;
-    --t11: #f5d97a;
-    --t12: #9dbdff;
-    --t13: #e6b3f5;
-    --t14: #8fe0e8;
-    --t15: #f5f5f7;
+    /* The phone's frame: the system's safe areas, its bars' heights. */
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --h-nav: 44px;
+    --h-lens: 36px;
+    --island-bottom: max(12px, var(--safe-b));
 
-    /* One family, the platform's own: Segoe on Windows, SF on Apple's,
-       Roboto on Android, and Han text in simplified forms. Four sizes and
-       three weights, the heavier for what names, never lighter than
-       regular. The mono face draws box lines a column wide before the Han
-       face, which draws them two. */
-    --sans:
-      "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB",
-      "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
-    --mono:
-      ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Noto Sans Mono CJK SC", monospace;
-    --type-title: 600 20px / 28px var(--sans);
-    --type-heading: 600 16px / 22px var(--sans);
-    --type-row: 500 16px / 22px var(--sans);
-    --type-body: 400 16px / 24px var(--sans);
-    --type-reading: 400 16px / 1.55 var(--sans);
-    --type-section: 500 14px / 20px var(--sans);
-    --type-secondary: 400 14px / 20px var(--sans);
-    --type-label: 500 14px / 20px var(--sans);
-    --type-caption: 400 13px / 18px var(--sans);
-    --type-mono: 400 13px / 20px var(--mono);
-    --type-mono-small: 400 12px / 16px var(--mono);
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ease-spring: cubic-bezier(0.34, 1.3, 0.64, 1);
+    --d-1: 120ms;
+    --d-2: 200ms;
+    --d-3: 320ms;
+    --d-guard: 350ms;
 
-    /* Space on a 4 px grid; the page's margins; control sizes. */
-    --s1: 4px;
-    --s2: 8px;
-    --s3: 12px;
-    --s4: 16px;
-    --s5: 20px;
-    --s6: 24px;
-    --s8: 32px;
-    --s12: 48px;
-    --margin: max(20px, env(safe-area-inset-left));
-    --margin-end: max(20px, env(safe-area-inset-right));
-    /* A row's box stands on the keylines, where its hairlines end. On a
-       phone its wash runs past them to the screen's edges, and its words
-       keep the keylines; wider, where a column stands apart from the
-       screen's edges, its wash keeps to its box, and its words keep a step
-       inside it. */
-    --wash-inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
-    --row-pad: 0px;
-    --control: 44px;
-    /* A row's leading slot, for its dot, and where its words start. */
-    --lead: 16px;
-    --indent: calc(var(--lead) + var(--s2));
-    --control-compact: 36px;
-    --bar: 56px;
-    --measure: 720px;
-    --narrow: 640px;
-    --list: 360px;
+    /* Ink: a pane's screen, the same in both themes. */
+    --ink: oklch(15.5% 0.012 255);
+    --ink-2: oklch(19.5% 0.012 255);
+    --ink-3: oklch(22.5% 0.014 255);
+    --ink-key: oklch(27% 0.012 255);
+    --ink-key-hi: oklch(33% 0.012 255);
+    --ink-line: oklch(100% 0 0 / 0.08);
+    --ink-text: oklch(90% 0.008 255);
+    --ink-dim: oklch(64% 0.015 255);
+    --ink-accent: oklch(72% 0.14 252);
+    --ink-demand: oklch(80% 0.15 68);
+    --ink-lh: 1.2;
+    --ink-pad: 12px;
+    /* The 16 colours a screen names, as a terminal on ink draws them. */
+    --t0: oklch(30% 0.012 255);
+    --t1: oklch(71% 0.18 25);
+    --t2: oklch(77% 0.15 150);
+    --t3: oklch(86% 0.14 92);
+    --t4: oklch(72% 0.13 252);
+    --t5: oklch(74% 0.13 320);
+    --t6: oklch(80% 0.1 222);
+    --t7: oklch(90% 0.008 255);
+    --t8: oklch(56% 0.015 255);
+    --t9: oklch(78% 0.16 25);
+    --t10: oklch(84% 0.15 150);
+    --t11: oklch(91% 0.13 95);
+    --t12: oklch(80% 0.11 252);
+    --t13: oklch(82% 0.11 320);
+    --t14: oklch(87% 0.08 222);
+    --t15: oklch(97% 0.004 255);
 
-    /* Square on the plane; 4 px on what the person presses or types in and
-       on what sits in a line; 8 px on what floats. */
-    --r-control: 4px;
-    --r-paper: 8px;
+    --floor: oklch(97.8% 0.004 255);
+    --surface: oklch(99.6% 0.002 255);
+    --raised: oklch(100% 0 0);
+    --raised-hover: oklch(98.2% 0.003 255);
+    --sunken: oklch(95.8% 0.005 255);
+    --code-bg: oklch(97.4% 0.004 255);
+    --line: oklch(91.5% 0.006 255);
+    --line-strong: oklch(86% 0.008 255);
 
-    /* One curve for what comes and changes, which settles fast, and one for
-       what leaves; short times: feedback first, a page at most. */
-    --ease-out: cubic-bezier(0.165, 0.84, 0.44, 1);
-    --ease-exit: cubic-bezier(0.7, 0, 0.84, 0);
-    --t-quick: 100ms;
-    --t-fade: 150ms;
-    --t-move: 200ms;
-    --t-page: 240ms;
-  }
+    --text-1: oklch(22% 0.014 255);
+    --text-2: oklch(45% 0.014 255);
+    --text-3: oklch(53% 0.012 255);
+    --faint: oklch(65% 0.01 255);
 
-  @media (min-width: 600px) {
-    :root {
-      --margin: max(24px, env(safe-area-inset-left));
-      --margin-end: max(24px, env(safe-area-inset-right));
-      --wash-inset: 0;
-      --row-pad: var(--s3);
-    }
-  }
+    --accent: oklch(53% 0.168 254);
+    --accent-fill: oklch(55% 0.175 254);
+    --accent-fill-hover: oklch(51% 0.162 254);
+    --accent-tint: oklch(53% 0.168 254 / 0.085);
+    --accent-ring: oklch(53% 0.168 254 / 0.22);
+    --on-accent: oklch(100% 0 0);
+    --demand: oklch(65% 0.17 50);
+    --demand-text: oklch(55% 0.145 50);
+    --demand-tint: oklch(65% 0.17 50 / 0.1);
+    --failed: oklch(56% 0.2 27);
+    --failed-fill: oklch(55% 0.2 27);
 
-  @media (min-width: 1280px) {
-    :root {
-      --list: 400px;
-    }
-  }
+    --add-fg: oklch(50% 0.13 150);
+    --del-fg: oklch(54% 0.17 27);
+    --add-bg: oklch(96.2% 0.03 150);
+    --del-bg: oklch(96.4% 0.017 20);
+    --add-bg-2: oklch(91.5% 0.06 150);
+    --del-bg-2: oklch(92% 0.04 20);
+    --hunk-bg: oklch(96.6% 0.01 255);
 
-  /* Over the computer's window, the snackbar is light in either theme. */
-  .screen.window > .snack-slot {
-    --snack: #e0e0e0;
-    --on-snack: #212121;
-    --snack-action: #3f51b5;
-  }
+    --row-hover: oklch(20% 0.02 255 / 0.045);
+    --row-sel: oklch(20% 0.03 255 / 0.075);
+    --prompt-tint: oklch(96.2% 0.007 255);
+    --seg-thumb: oklch(100% 0 0);
+    --status-bg: oklch(96.6% 0.005 255);
 
-  /* What sits on the computer's console, its rows and its tray, reads as
-     on a dark page, in either theme: the dark theme's values for text,
-     controls and what is drawn on a sheet. */
-  .screen.window > .scroll,
-  .screen.window > .dock {
-    color-scheme: dark;
-    --sheet: rgb(255 255 255 / 0.05);
-    --text-1: rgb(255 255 255 / 0.87);
-    --text-2: rgb(255 255 255 / 0.6);
-    --text-3: rgb(255 255 255 / 0.38);
-    --rule: rgb(255 255 255 / 0.1);
-    --line: rgb(255 255 255 / 0.18);
-    --hover: rgb(255 255 255 / 0.05);
-    --press: rgb(255 255 255 / 0.1);
-    --field: rgb(255 255 255 / 0.06);
-    --accent-ink: #9fa8da;
-    --needs-ink: #f48fb1;
-    --works-ink: #4dd0e1;
-    --danger-ink: #e57373;
-    --accent-mark: var(--accent-ink);
-    --needs-mark: var(--needs-ink);
-    --works-mark: var(--works-ink);
-    --danger-mark: var(--danger-ink);
-    color: var(--text-1);
+    --glass-bg: oklch(99.4% 0.002 255 / 0.74);
+    --glass-head: oklch(98.6% 0.003 255 / 0.78);
+    --glass-edge: oklch(22% 0.02 255 / 0.09);
+    --glass-spec: oklch(100% 0 0 / 0.85);
+
+    --syn-k: oklch(48% 0.15 300);
+    --syn-s: oklch(49% 0.09 165);
+    --syn-n: oklch(51% 0.108 235);
+    --syn-f: oklch(40% 0.09 255);
+
+    --shadow-1: 0 1px 2px oklch(22% 0.02 255 / 0.06), 0 0 1px oklch(22% 0.02 255 / 0.08);
+    --shadow-island: 0 12px 32px -12px oklch(22% 0.04 255 / 0.26), 0 3px 8px -3px oklch(22% 0.03 255 / 0.12);
+    --shadow-pop: 0 18px 40px -14px oklch(22% 0.04 255 / 0.3), 0 0 0 1px oklch(22% 0.02 255 / 0.08);
+    --shadow-sheet: 0 40px 80px -24px oklch(20% 0.04 255 / 0.4), 0 0 0 1px oklch(22% 0.02 255 / 0.08);
+    --shadow-ink:
+      0 0 0 1px oklch(15% 0.02 255 / 0.9), 0 28px 56px -28px oklch(18% 0.04 255 / 0.55),
+      0 4px 10px -4px oklch(18% 0.03 255 / 0.3);
+    --scrim: oklch(20% 0.02 255 / 0.26);
   }
 
   @media (prefers-color-scheme: dark) {
     :root {
-      --paper: #121212;
-      --sheet: #1e1e1e;
-      --sheet-raised: #242424;
-      --text-1: rgb(255 255 255 / 0.87);
-      --text-2: rgb(255 255 255 / 0.6);
-      --text-3: rgb(255 255 255 / 0.38);
-      --rule: rgb(255 255 255 / 0.08);
-      --line: rgb(255 255 255 / 0.16);
-      --hover: rgb(255 255 255 / 0.05);
-      --press: rgb(255 255 255 / 0.1);
-      --code: rgb(255 255 255 / 0.05);
-      --code-inline: rgb(255 255 255 / 0.08);
-      --bubble: rgb(255 255 255 / 0.08);
-      --segment: rgb(255 255 255 / 0.14);
-      --idle: #90a4ae;
-      --field: rgb(255 255 255 / 0.06);
-      --disabled-fill: rgb(255 255 255 / 0.08);
-      --accent-ink: #9fa8da;
-      --wash: rgb(159 168 218 / 0.12);
-      --needs-ink: #f48fb1;
-      --works-ink: #4dd0e1;
-      --danger-ink: #e57373;
-      --accent-mark: var(--accent-ink);
-      --needs-mark: var(--needs-ink);
-      --works-mark: var(--works-ink);
-      --danger-mark: var(--danger-ink);
-      --add: #81c784;
-      --added: rgb(129 199 132 / 0.12);
-      --removed: rgb(229 115 115 / 0.12);
-      --snack: #e0e0e0;
-      --on-snack: #212121;
-      --snack-action: #3f51b5;
-      --term-bg: #0b0b0b;
+      color-scheme: dark;
+      --floor: oklch(17% 0.008 255);
+      --surface: oklch(19.5% 0.009 255);
+      --raised: oklch(23% 0.01 255);
+      --raised-hover: oklch(25.5% 0.011 255);
+      --sunken: oklch(16.5% 0.009 255);
+      --code-bg: oklch(17.5% 0.009 255);
+      --line: oklch(27.5% 0.01 255);
+      --line-strong: oklch(34% 0.012 255);
+
+      --text-1: oklch(95% 0.005 255);
+      --text-2: oklch(74% 0.01 255);
+      --text-3: oklch(63% 0.012 255);
+      --faint: oklch(50% 0.012 255);
+
+      --accent: oklch(72% 0.14 252);
+      --accent-fill: oklch(56% 0.17 254);
+      --accent-fill-hover: oklch(60% 0.17 254);
+      --accent-tint: oklch(72% 0.14 252 / 0.12);
+      --accent-ring: oklch(72% 0.14 252 / 0.3);
+      --demand: oklch(80% 0.15 68);
+      --demand-text: oklch(80% 0.15 68);
+      --demand-tint: oklch(80% 0.15 68 / 0.12);
+      --failed: oklch(70% 0.18 25);
+      --failed-fill: oklch(56% 0.19 27);
+
+      --add-fg: oklch(78% 0.14 150);
+      --del-fg: oklch(74% 0.15 25);
+      --add-bg: oklch(24.5% 0.035 150);
+      --del-bg: oklch(24.5% 0.035 25);
+      --add-bg-2: oklch(31% 0.06 150);
+      --del-bg-2: oklch(31% 0.06 25);
+      --hunk-bg: oklch(22% 0.012 255);
+
+      --row-hover: oklch(100% 0 0 / 0.04);
+      --row-sel: oklch(100% 0 0 / 0.075);
+      --prompt-tint: oklch(23% 0.012 255);
+      --seg-thumb: oklch(31% 0.012 255);
+      --status-bg: oklch(16% 0.008 255);
+
+      --glass-bg: oklch(24% 0.011 255 / 0.7);
+      --glass-head: oklch(20% 0.01 255 / 0.74);
+      --glass-edge: oklch(100% 0 0 / 0.09);
+      --glass-spec: oklch(100% 0 0 / 0.1);
+
+      --syn-k: oklch(77% 0.11 300);
+      --syn-s: oklch(79% 0.1 165);
+      --syn-n: oklch(79% 0.1 235);
+      --syn-f: oklch(86% 0.06 255);
+
+      --shadow-1: 0 1px 2px oklch(0% 0 0 / 0.35), 0 0 0 1px oklch(100% 0 0 / 0.03);
+      --shadow-island: 0 14px 36px -12px oklch(0% 0 0 / 0.6), 0 3px 8px -3px oklch(0% 0 0 / 0.4);
+      --shadow-pop: 0 20px 44px -14px oklch(0% 0 0 / 0.7), 0 0 0 1px oklch(100% 0 0 / 0.08);
+      --shadow-sheet: 0 40px 80px -24px oklch(0% 0 0 / 0.75), 0 0 0 1px oklch(100% 0 0 / 0.08);
+      --shadow-ink: 0 0 0 1px oklch(100% 0 0 / 0.07), 0 24px 48px -24px oklch(0% 0 0 / 0.7);
+      --scrim: oklch(5% 0.01 255 / 0.55);
     }
+  }
+
+  /* A finger, and the phone's layout whatever points: 44 px targets, 16 px
+     inputs, the phone's gutters (frame.ts sets data-density). */
+  :root[data-density="coarse"] {
+    --h-ctl: 44px;
+    --h-ctl-sm: 36px;
+    --h-ctl-xs: 36px;
+    --gutter: 16px;
+    --spine: 14px;
   }
 }

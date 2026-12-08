@@ -1,3 +1,4 @@
 /* The order the page's styles apply in: tokens, then what every element
-   starts from, then the kit, then each screen's own. */
-@layer tokens, base, kit, screens;
+   starts from, then the primitives every view is drawn with, then each
+   view's own. */
+@layer tokens, base, primitives, views;

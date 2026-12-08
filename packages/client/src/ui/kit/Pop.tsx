@@ -1,0 +1,126 @@
+import { type ComponentChildren, createContext, type Ref } from 'preact'
+import { useContext, useEffect, useRef, useState } from 'preact/hooks'
+import { cls } from './cls'
+
+/** Closes the popover that holds what reads it. */
+const Close = createContext<() => void>(() => {})
+
+/** What a popover's anchor is given: whether it is open, the way to open or close it, and its element. */
+export interface Anchor {
+  open: boolean
+  toggle: () => void
+  ref: Ref<HTMLButtonElement>
+  'aria-expanded': boolean
+  'aria-haspopup': 'menu' | 'dialog'
+}
+
+// Pop is a popover under the control that opens it, solid, so it never
+// lays glass on glass: a menu of what may be done, or what the control
+// says more of. A press outside it, Escape, or a choice in its menu closes
+// it, and Escape gives the focus back to its control.
+export function Pop({
+  anchor,
+  children,
+  align = 'left',
+  up,
+  menu = true,
+  class: name,
+  label,
+}: {
+  anchor: (a: Anchor) => ComponentChildren
+  children: ComponentChildren | ((close: () => void) => ComponentChildren)
+  align?: 'left' | 'right'
+  up?: boolean
+  menu?: boolean
+  class?: string
+  label?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLSpanElement>(null)
+  const control = useRef<HTMLButtonElement>(null)
+  const pop = useRef<HTMLDivElement>(null)
+  const close = () => setOpen(false)
+  useEffect(() => {
+    if (!open) return
+    const first = pop.current?.querySelector<HTMLElement>('[role=menuitem]:not(:disabled), input, button')
+    first?.focus({ preventScroll: true })
+    const outside = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false)
+    }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setOpen(false)
+        control.current?.focus()
+        return
+      }
+      if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
+      const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)') ?? [])]
+      if (!items.length) return
+      e.preventDefault()
+      const at = items.indexOf(document.activeElement as HTMLElement)
+      const by = e.key === 'ArrowDown' ? 1 : -1
+      items[(at + by + items.length) % items.length]?.focus()
+    }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('keydown', key, true)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('keydown', key, true)
+    }
+  }, [open, menu])
+  return (
+    <span class="pop-anchor" ref={box}>
+      {anchor({
+        open,
+        toggle: () => setOpen((o) => !o),
+        ref: control,
+        'aria-expanded': open,
+        'aria-haspopup': menu ? 'menu' : 'dialog',
+      })}
+      {open &&
+        (menu ? (
+          <div ref={pop} class={cls('pop', `pop-${align}`, up && 'pop-up', name)} role="menu" aria-label={label}>
+            <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
+          </div>
+        ) : (
+          <div ref={pop} class={cls('pop', `pop-${align}`, up && 'pop-up', name)} role="dialog" aria-label={label}>
+            <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
+          </div>
+        ))}
+    </span>
+  )
+}
+
+// Item is a choice in a popover's menu, which closes it once chosen.
+export function Item({
+  onSelect,
+  children,
+  disabled,
+  danger,
+}: {
+  onSelect: () => void
+  children: ComponentChildren
+  disabled?: boolean
+  danger?: boolean
+}) {
+  const close = useContext(Close)
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      class={cls('pop-item', danger && 'is-danger')}
+      disabled={disabled}
+      onClick={() => {
+        close()
+        onSelect()
+      }}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** Sep separates groups of a menu's items. */
+export const Sep = () => <hr class="pop-sep" />

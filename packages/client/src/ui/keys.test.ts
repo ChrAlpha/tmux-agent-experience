@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { along, type Press, pressed, type Typed, typing } from './keys'
+import { along, apple, chorded, type Press, pressed, type Typed, typing } from './keys'
 
 // What is open on the page, as the selector the guard asks of the document finds it.
 let shown: string[] = []
@@ -58,11 +58,44 @@ describe('pressed', () => {
       expect(pressed(press('j', { target: on(field) as unknown as EventTarget })), field).toBeUndefined()
   })
 
-  it('hears nothing while a menu or a confirmation is open, which hear keys of their own', () => {
+  it('hears nothing while a menu or a dialog is open, which hear keys of their own', () => {
     shown = ['[role=menu]']
     expect(pressed(press('j'))).toBeUndefined()
-    shown = ['.confirm']
+    shown = ['[role=dialog]']
     expect(pressed(press('n'))).toBeUndefined()
+  })
+})
+
+describe('chorded', () => {
+  // The key that holds a chord on the keyboard the tests run with.
+  const held = apple ? { metaKey: true } : { ctrlKey: true }
+  const chord = (key: string, extra: Partial<Press> & { shiftKey?: boolean } = {}) =>
+    chorded({ ...press(key, { ...held, ...extra }), shiftKey: extra.shiftKey ?? false })
+
+  it('hears Enter and Backspace, with Shift or not, under the key that holds chords', () => {
+    expect(chord('Enter')).toBe('mod+Enter')
+    expect(chord('Backspace')).toBe('mod+Backspace')
+    expect(chord('Backspace', { shiftKey: true })).toBe('mod+shift+Backspace')
+    expect(chord('Enter', { shiftKey: true })).toBeUndefined()
+    expect(chord('a')).toBeUndefined()
+  })
+
+  it('hears no chord without its key, or with the other one or Alt', () => {
+    expect(chorded({ ...press('Enter'), shiftKey: false })).toBeUndefined()
+    expect(chord('Enter', { ctrlKey: true, metaKey: true })).toBeUndefined()
+    expect(chord('Enter', { altKey: true })).toBeUndefined()
+  })
+
+  it('allows from a field, and leaves Backspace to it, where it edits the text', () => {
+    const field = on('textarea') as unknown as EventTarget
+    expect(chord('Enter', { target: field })).toBe('mod+Enter')
+    expect(chord('Backspace', { target: field })).toBeUndefined()
+  })
+
+  it('leaves chords to a screen that has the keyboard, and hears none while a dialog is open', () => {
+    expect(chord('Enter', { target: on('.terminal') as unknown as EventTarget })).toBeUndefined()
+    shown = ['[role=dialog]']
+    expect(chord('Enter')).toBeUndefined()
   })
 })
 

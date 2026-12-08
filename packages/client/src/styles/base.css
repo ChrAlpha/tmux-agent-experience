@@ -10,23 +10,34 @@
   body {
     margin: 0;
     height: 100%;
+    overflow: hidden;
   }
   body {
-    background: var(--paper);
+    background: var(--floor);
     color: var(--text-1);
-    font: var(--type-body);
+    font: 14px / 1.45 var(--font-sans);
     -webkit-text-size-adjust: 100%;
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
     font-synthesis-weight: none;
   }
-  h1,
-  h2,
-  h3,
-  p,
-  figure,
-  fieldset,
-  legend {
+  :root[data-density="coarse"] body {
+    font-size: 16px;
+  }
+  /* The page fills the visual viewport, which a phone's keyboard shrinks
+     while its layout viewport stays (frame.ts). */
+  #app {
+    position: fixed;
+    top: var(--app-top, 0px);
+    left: 0;
+    right: 0;
+    height: var(--app-height, 100dvh);
+    overflow: hidden;
+    container: app / size;
+  }
+  :is(h1, h2, h3, h4, p, ol, ul, dl, dd, figure, fieldset, legend, pre, blockquote) {
     margin: 0;
     padding: 0;
   }
@@ -34,15 +45,12 @@
     min-width: 0;
     border: 0;
   }
-  button,
-  input,
-  textarea,
-  select {
+  :is(button, input, textarea, select) {
+    margin: 0;
     font: inherit;
     color: inherit;
   }
   button {
-    margin: 0;
     padding: 0;
     border: 0;
     background: none;
@@ -52,27 +60,37 @@
   button:disabled {
     cursor: default;
   }
-  /* 16 px keeps iOS from zooming the page as a field takes focus. */
-  input,
-  textarea {
-    font-size: 16px;
-  }
   a {
-    color: var(--accent-ink);
+    color: var(--accent);
     text-decoration: none;
   }
-  code,
-  pre,
-  kbd,
-  samp {
-    font-family: var(--mono);
+  a:hover {
+    text-decoration: underline;
+  }
+  :is(code, pre, kbd, samp) {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+  }
+  :focus {
+    outline: none;
   }
   :focus-visible {
-    outline: 2px solid var(--accent-ink);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
   ::selection {
-    background: rgb(63 81 181 / 0.24);
+    background: var(--accent-ring);
+  }
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+  }
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+  .sp {
+    flex: 1 1 auto;
+    min-width: 0;
   }
   /* What assistive technology reads that the screen shows otherwise. */
   .hidden {
@@ -82,6 +100,35 @@
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+/* What moves stops, for whoever asks the system so: outside the layers,
+   this holds over all of them. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.001ms;
+    scroll-behavior: auto;
   }
 }
 

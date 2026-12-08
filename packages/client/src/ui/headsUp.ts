@@ -3,8 +3,8 @@ import type { Computer } from '../computer'
 import { hash } from '../route'
 import { computers, type Entry, labelOf, route, waits, whereIs } from '../store'
 import { status } from '../view'
-import { dismiss, say } from './kit/Snackbar'
-import { wide } from './wide'
+import { wide } from './frame'
+import { dismiss, say } from './kit/say'
 
 // What a session waits on the person for, as it began: the request it
 // opened, or the turn it ended. A session that asks again, or ends another

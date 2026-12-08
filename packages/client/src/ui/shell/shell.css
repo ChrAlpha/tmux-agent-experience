@@ -1,0 +1,522 @@
+/* The shell: beside a list, the list, the stage and the status line under
+   them; on a phone, one page at a time, glass bars over what scrolls, and the
+   way pages come and go. */
+@layer views {
+  /* ---------------------------------------------------------------- desktop shell */
+  .d-shell {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: var(--list-w) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) var(--h-status);
+    transition: grid-template-columns var(--d-3) var(--ease);
+  }
+  @container app (width < 1100px) {
+    .d-shell {
+      --list-w: 288px;
+    }
+  }
+  .d-shell.list-hidden {
+    grid-template-columns: 0 minmax(0, 1fr);
+  }
+  .list-hidden .d-list {
+    visibility: hidden;
+    transition: visibility 0s var(--d-3);
+  }
+
+  .d-list {
+    position: relative;
+    display: grid;
+    grid-template-rows: var(--h-head) minmax(0, 1fr);
+    min-width: 0;
+    overflow: hidden;
+    background: var(--floor);
+    border-right: 1px solid var(--line);
+  }
+  .d-list-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 8px 0 18px;
+    border-bottom: 1px solid var(--line);
+  }
+  .dl-title {
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    margin-right: 6px;
+  }
+  .d-list-body {
+    overflow: auto;
+    padding: 6px 8px 20px;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .d-stage {
+    position: relative;
+    display: grid;
+    grid-template-rows: var(--h-head) minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+    background: var(--surface);
+  }
+  .d-stage-head {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 0 10px 0 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .sh-toggle {
+    margin-left: -6px;
+  }
+  .sh-g {
+    display: inline-flex;
+  }
+  .sh-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 620;
+    letter-spacing: -0.012em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sh-meta {
+    flex: 0 1 auto;
+    min-width: 0;
+    font-size: 12.5px;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sh-meta .br {
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .sh-meta .hdot {
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+  .d-stage-head > .seg {
+    margin: 0 6px 0 4px;
+  }
+  @container app (width < 1100px) {
+    .sh-comp {
+      display: none;
+    }
+  }
+
+  .d-stage-body {
+    position: relative;
+    min-height: 0;
+    transition: background-color var(--d-2);
+  }
+  .lens-pane {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    padding: 28px var(--gutter) 48px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+    overscroll-behavior: contain;
+  }
+  .has-island > .lens-pane {
+    padding-bottom: calc(var(--h-island) + 16px + 48px);
+  }
+  .has-island:has(.chips) > .lens-pane {
+    padding-bottom: calc(var(--h-island) + 52px + 48px);
+  }
+
+  /* status line: the tmux register */
+  .statusline {
+    grid-column: 1 / -1;
+    position: relative;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 0 6px 0 10px;
+    background: var(--status-bg);
+    border-top: 1px solid var(--line);
+    font: 11.5px / 1 var(--font-mono);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .sl-comps {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--r-1);
+  }
+  .sl-comps:hover {
+    background: var(--row-hover);
+  }
+  .sl-c {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sl-c .hdot {
+    width: 6px;
+    height: 6px;
+  }
+  .sl-c.is-off {
+    color: var(--text-3);
+  }
+  .sl-dim {
+    color: var(--text-3);
+  }
+  .sl-sep {
+    color: var(--faint);
+  }
+  .sl-counts {
+    display: inline-flex;
+    gap: 14px;
+  }
+  .sl-counts > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .sl-counts .g {
+    width: 11px;
+    height: 11px;
+  }
+  .sl-right {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+  }
+  .sl-hints {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    color: var(--text-3);
+    font-family: var(--font-sans);
+    font-size: 11.5px;
+  }
+  .sl-hints > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .sl-hints kbd {
+    height: 16px;
+    min-width: 16px;
+    font-size: 10px;
+  }
+  .sl-keys {
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--r-1);
+    color: var(--text-3);
+    font: 11.5px var(--font-mono);
+  }
+  .sl-keys:hover {
+    background: var(--row-hover);
+    color: var(--text-1);
+  }
+  .sl-msg {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding-right: 6px;
+    color: var(--text-1);
+    animation: sl-in var(--d-2) var(--ease);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sl-msg::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex: none;
+  }
+  @keyframes sl-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  .sl-mode {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 8px;
+    border-radius: var(--r-1);
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font-weight: 650;
+    letter-spacing: 0.02em;
+  }
+
+  /* capture: the pane has the keyboard, the app dims 8% */
+  .d-shell.capturing :is(.d-list, .d-stage-head)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    background: oklch(0% 0 0 / 0.08);
+    pointer-events: none;
+  }
+  .d-shell.capturing .d-stage-body {
+    background: color-mix(in oklch, var(--surface), oklch(0% 0 0) 8%);
+  }
+
+  /* ---------------------------------------------------------------- phone */
+  .p-root {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--floor);
+  }
+  .p-page {
+    --head-h: calc(var(--safe-t) + var(--h-nav) + var(--h-lens));
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--floor);
+  }
+  .p-page:has(> .p-head-now) {
+    --head-h: calc(var(--safe-t) + 52px);
+  }
+  .p-page:has(> .p-head-bare) {
+    --head-h: calc(var(--safe-t) + var(--h-nav));
+  }
+  .p-body {
+    height: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    padding: calc(var(--head-h) + 14px) 16px calc(var(--bottom-h, 0px) + var(--island-bottom) + 28px);
+  }
+  .p-now {
+    padding-inline: 8px;
+  }
+
+  .p-head {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 6;
+    background: var(--glass-head);
+    -webkit-backdrop-filter: blur(24px) saturate(1.8);
+    backdrop-filter: blur(24px) saturate(1.8);
+    box-shadow: 0 0.5px 0 var(--glass-edge);
+  }
+  .p-safe {
+    height: var(--safe-t);
+  }
+  .p-nav {
+    display: flex;
+    align-items: center;
+    height: var(--h-nav);
+    padding: 0 4px;
+  }
+  .p-nav-now {
+    height: 52px;
+    gap: 6px;
+    padding: 0 6px 0 16px;
+  }
+  .p-title {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1;
+    margin-right: 4px;
+  }
+  .p-back {
+    color: var(--accent);
+  }
+  [data-density="coarse"] .p-back .i {
+    width: 22px;
+    height: 22px;
+    stroke-width: 1.75;
+  }
+  .p-tstack {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+  .p-t {
+    max-width: 100%;
+    font-size: 16px;
+    font-weight: 620;
+    line-height: 20px;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .p-tstack > .p-sub {
+    max-width: 100%;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .p-tstack > .p-sub .br {
+    color: var(--text-2);
+  }
+  .p-q {
+    padding: 0 2px 0 6px;
+    font-size: 13px;
+    color: var(--text-3);
+  }
+  .p-lensrow {
+    display: flex;
+    align-items: center;
+    height: var(--h-lens);
+    padding: 0 16px 4px;
+  }
+  .chip-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px 0 12px;
+    border-radius: 15px;
+    background: var(--sunken);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--text-2);
+    font-size: 14px;
+    font-weight: 560;
+  }
+  .p-dots {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px 0 9px;
+    border-radius: 15px;
+    background: var(--sunken);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--text-2);
+  }
+  .p-dots .i {
+    margin-right: 2px;
+  }
+  .p-dots .num {
+    font-size: 14px;
+    font-weight: 560;
+  }
+  .p-dots.is-short {
+    color: var(--text-1);
+  }
+  .p-bottom {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: var(--island-bottom);
+    z-index: 5;
+  }
+  .p-root .toast {
+    bottom: calc(var(--bottom-h, 0px) + var(--island-bottom) + 14px);
+  }
+
+  /* phone Screen: full-bleed ink, dark glass header, solid KeyBar */
+  .p-page.on-ink {
+    background: var(--ink);
+  }
+  .on-ink > .p-head,
+  .on-ink > .toast {
+    --text-1: oklch(95% 0.005 255);
+    --text-2: oklch(76% 0.01 255);
+    --text-3: oklch(64% 0.012 255);
+    --faint: oklch(50% 0.012 255);
+    --sunken: oklch(100% 0 0 / 0.07);
+    --line: oklch(100% 0 0 / 0.06);
+    --raised: oklch(25% 0.012 255);
+    --raised-hover: oklch(28% 0.012 255);
+    --seg-thumb: oklch(100% 0 0 / 0.17);
+    --row-hover: oklch(100% 0 0 / 0.06);
+    --accent: var(--ink-accent);
+    --glass-head: oklch(15.5% 0.012 255 / 0.74);
+    --glass-bg: oklch(24% 0.012 255 / 0.74);
+    --glass-edge: oklch(100% 0 0 / 0.1);
+    --glass-spec: oklch(100% 0 0 / 0.1);
+    color: var(--text-1);
+  }
+  .on-ink .seg {
+    box-shadow: none;
+  }
+  /* page transitions */
+  .p-old {
+    pointer-events: none;
+    z-index: 0;
+  }
+  .in-push {
+    z-index: 1;
+    animation: push-in 400ms var(--ease) both;
+    box-shadow: -10px 0 30px oklch(0% 0 0 / 0.12);
+  }
+  .out-push {
+    animation: push-out 400ms var(--ease) both;
+  }
+  .in-pop {
+    animation: pop-under 400ms var(--ease) both;
+  }
+  .out-pop {
+    z-index: 2;
+    animation: pop-out 400ms var(--ease) both;
+    box-shadow: -10px 0 30px oklch(0% 0 0 / 0.12);
+  }
+  .in-up {
+    z-index: 1;
+    animation: up-in 380ms var(--ease) both;
+  }
+  .out-up {
+    animation: up-out 380ms var(--ease) both;
+  }
+  @keyframes push-in {
+    from {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes push-out {
+    to {
+      transform: translateX(-26%);
+      filter: brightness(0.94);
+    }
+  }
+  @keyframes pop-under {
+    from {
+      transform: translateX(-26%);
+      filter: brightness(0.94);
+    }
+  }
+  @keyframes pop-out {
+    to {
+      transform: translateX(100%);
+    }
+  }
+  @keyframes up-in {
+    from {
+      transform: translateY(40px);
+      opacity: 0;
+    }
+  }
+  @keyframes up-out {
+    to {
+      transform: translateY(-20px);
+      opacity: 0;
+    }
+  }
+}

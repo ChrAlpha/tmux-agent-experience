@@ -1,19 +1,23 @@
+import { signal } from '@preact/signals'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 
 // The keys a keyboard of its own gives the page, as a window kept open on a
 // computer's desk has one: n goes on to the next session that waits on the
 // person, j and k down and up the list of sessions, 1, 2 and 3 to a
-// session's turns, screen and changes, g shows it in tmux, and / goes to
-// its message box, or the line over a screen's keys, which Escape leaves; i
-// goes to the screen itself, which Shift+Escape leaves. A screen hears those
-// it offers. And the keys a pane's screen types while it has the focus.
+// session's turns, screen and changes, g shows it in tmux, [ shows or hides
+// the list, and / goes to its message box, or the line over a screen's
+// keys, which Escape leaves; i gives the keyboard to the screen itself,
+// which Ctrl+] takes back. A screen hears those it offers. Chords decide
+// what a session asks wherever the focus is: Cmd or Ctrl with Enter allows,
+// with Backspace denies, and with Shift too denies with a note. And the
+// keys a pane's screen types while it has the keyboard.
 
 // What the person types in, where every key is theirs: a field, and a
-// pane's screen.
+// pane's screen while it has the keyboard.
 const fields = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .terminal'
 
-// What hears keys of its own while it is open: a menu, a confirmation.
-const open = '[role=menu], .confirm'
+// What hears keys of its own while it is open: a menu, a dialog.
+const open = '[role=menu], [role=dialog]'
 
 /** What of a key press the page reads. */
 export type Press = Pick<
@@ -26,7 +30,7 @@ export type Press = Pick<
 // pressed is the key a press gives the page, where it is the page's to hear:
 // not once something else took it, nor with a modifier, the browser's or
 // the system's, nor while the person types or composes a character, nor
-// while a menu or a confirmation is open.
+// while a menu or a dialog is open.
 export function pressed(e: Press): string | undefined {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return undefined
   const at = e.target as Element | null
@@ -40,20 +44,79 @@ export type Keys = Record<string, (() => void) | false | null | undefined>
 // useKeys hears the keys a screen offers from the moment it shows, each as
 // it offers it at the press, and keeps them from the browser.
 export function useKeys(keys: Keys) {
-  const offered = useRef(keys)
-  offered.current = keys
+  useHeard(keys, pressed)
+}
+
+/** Whether this keyboard holds chords with Cmd, as Apple's do, rather than Ctrl. */
+export const apple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+
+/** The key that holds a chord on this keyboard, as the page names it. */
+export const mod = apple ? '⌘' : 'Ctrl'
+
+/** The chords the page hears. */
+export type Chord = 'mod+Enter' | 'mod+Backspace' | 'mod+shift+Backspace'
+
+// chorded is the chord a press gives the page: Cmd on Apple's keyboards,
+// Ctrl on others, with Enter, or Backspace, with Shift or not; never while
+// a pane's screen has the keyboard, nor while a menu or a dialog is open.
+// Backspace edits text in a field, where it is the field's.
+export function chorded(e: Press & Pick<KeyboardEvent, 'shiftKey'>): Chord | undefined {
+  if (e.defaultPrevented || e.isComposing || e.altKey) return undefined
+  if (apple ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return undefined
+  const at = e.target as Element | null
+  if (at?.closest?.('.terminal') || document.querySelector(open)) return undefined
+  if (e.key === 'Enter' && !e.shiftKey) return 'mod+Enter'
+  if (e.key !== 'Backspace' || at?.closest?.(fields)) return undefined
+  return e.shiftKey ? 'mod+shift+Backspace' : 'mod+Backspace'
+}
+
+// useChords hears the chords a screen offers, as useKeys its keys.
+export function useChords(chords: Partial<Record<Chord, (() => void) | false | null | undefined>>) {
+  useHeard(chords, chorded)
+}
+
+function useHeard<K extends string>(
+  offered: Partial<Record<K, (() => void) | false | null | undefined>>,
+  read: (e: KeyboardEvent) => K | undefined,
+) {
+  const now = useRef(offered)
+  now.current = offered
   useLayoutEffect(() => {
     const press = (e: KeyboardEvent) => {
-      const key = pressed(e)
-      const run = key === undefined ? undefined : offered.current[key]
+      const key = read(e)
+      const run = key === undefined ? undefined : now.current[key]
       if (!run) return
       e.preventDefault()
       run()
     }
     document.addEventListener('keydown', press)
     return () => document.removeEventListener('keydown', press)
-  }, [])
+  }, [read])
 }
+
+/** A key the status line names beside a list, with what it does. */
+export interface Hint {
+  keys: string
+  label: string
+}
+
+/** The keys the stage that shows offers, for the status line to name. */
+export const hints = signal<readonly Hint[]>([])
+
+// useHints names the keys a stage offers while it shows.
+export function useHints(list: readonly Hint[]) {
+  const said = list.map((h) => `${h.keys}\u0000${h.label}`).join('\u0001')
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what the list says is its identity
+  useLayoutEffect(() => {
+    hints.value = list
+    return () => {
+      if (hints.value === list) hints.value = []
+    }
+  }, [said])
+}
+
+/** Whether a pane's screen has the keyboard, which the rest of the page dims for. */
+export const capturing = signal(false)
 
 // along is where a step by goes from at in a list of n: the first going
 // down from nowhere and the last going up, and no further than either end.
