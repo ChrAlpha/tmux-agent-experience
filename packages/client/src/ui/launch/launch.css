@@ -119,12 +119,6 @@
   .tokpop .pop-item {
     padding-block: 6px;
   }
-  .tokpop .pop-item:disabled {
-    color: var(--text-3);
-  }
-  .tokpop .pop-item:disabled .pop-dim {
-    color: var(--text-3);
-  }
   .tokpop .hdot {
     margin: 0 1px;
   }
