@@ -1277,7 +1277,8 @@ test("names a session by its last prompt's first line, without the line tmag wri
     await page.setViewportSize({ width: 960, height: 720 })
     await expect(page.locator('.d-list')).toBeVisible()
     const width = (e: Element) => e.getBoundingClientRect().width
-    const cut = await name.evaluate((e) => e.scrollWidth > e.clientWidth)
+    // Cut by more than a box's rounding to whole pixels.
+    const cut = await name.evaluate((e) => e.scrollWidth > e.clientWidth + 1)
     if (cut) expect(await page.locator('.sh-meta').evaluate(width)).toBeLessThan(1)
     expect(await name.evaluate(width)).toBeGreaterThan(160)
   } finally {
