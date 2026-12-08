@@ -1,6 +1,7 @@
 import type { VNode } from 'preact'
-import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { going } from '../../store'
+import { Leaving } from './state'
 
 /** How long a page takes to come in, and the one it covers to go. */
 const moveMs = 420
@@ -10,33 +11,47 @@ interface Shown {
   node: VNode
 }
 
+interface Moving {
+  was: Shown
+  way: 'push' | 'pop' | 'up'
+}
+
 // Phone shows one page at a time, the way the person went: a page they go
 // on to slides in over the one they leave, one they go back to slides out
 // from over it, and what waits next rises in place of the one they decided.
 // A page that changes in place, as another lens, changes without moving.
+// The page that leaves stays the page it was, where the person left it,
+// until it is gone, and knows it is leaving (`Leaving`).
 export function Phone({ page, pageKey }: { page: VNode; pageKey: string }) {
-  const shown = useRef<Shown | null>(null)
-  const [moving, setMoving] = useState<{ was: Shown; way: 'push' | 'pop' | 'up' } | null>(null)
-  useLayoutEffect(() => {
-    const was = shown.current
-    if (!was || was.key === pageKey || going.value === 'none') return
-    setMoving({ was, way: going.value === 'back' ? 'pop' : going.value === 'up' ? 'up' : 'push' })
-    const t = setTimeout(() => setMoving(null), moveMs)
+  const last = useRef<Shown | null>(null)
+  const moving = useRef<Moving | null>(null)
+  const [, settle] = useState(0)
+  // What leaves is decided as the page changes, in the same render, so the
+  // page that leaves keeps its place among the layers and is never drawn
+  // anew.
+  const was = last.current
+  if (was && was.key !== pageKey && going.value !== 'none')
+    moving.current = { was, way: going.value === 'back' ? 'pop' : going.value === 'up' ? 'up' : 'push' }
+  last.current = { key: pageKey, node: page }
+  const m = moving.current && moving.current.was.key !== pageKey ? moving.current : null
+  useEffect(() => {
+    if (!m) return
+    const t = setTimeout(() => {
+      if (moving.current !== m) return
+      moving.current = null
+      settle((n) => n + 1)
+    }, moveMs)
     return () => clearTimeout(t)
-  }, [pageKey])
-  useLayoutEffect(() => {
-    shown.current = { key: pageKey, node: page }
-  })
-  const m = moving && moving.was.key !== pageKey ? moving : null
+  }, [m])
   return (
     <div class="p-root">
       {m && (
-        <div key={`was:${m.was.key}`} class={`p-layer p-old out-${m.way}`} inert>
-          {m.was.node}
+        <div key={m.was.key} class={`p-layer p-old out-${m.way}`} inert>
+          <Leaving.Provider value={true}>{m.was.node}</Leaving.Provider>
         </div>
       )}
       <div key={pageKey} class={`p-layer${m ? ` in-${m.way}` : ''}`}>
-        {page}
+        <Leaving.Provider value={false}>{page}</Leaving.Provider>
       </div>
     </div>
   )

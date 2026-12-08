@@ -1,5 +1,6 @@
 import { signal } from '@preact/signals'
-import { useLayoutEffect, useRef } from 'preact/hooks'
+import { useContext, useLayoutEffect, useRef } from 'preact/hooks'
+import { Leaving } from './shell/state'
 
 // The keys a keyboard of its own gives the page, as a window kept open on a
 // computer's desk has one: n goes on to the next session that waits on the
@@ -89,8 +90,12 @@ function useHeard<K extends string>(
 ) {
   const now = useRef(offered)
   now.current = offered
+  // A phone's page that leaves takes no key: the one coming in does.
+  const leaving = useRef(false)
+  leaving.current = useContext(Leaving)
   useLayoutEffect(() => {
     const press = (e: KeyboardEvent) => {
+      if (leaving.current) return
       const key = read(e)
       const run = key === undefined ? undefined : now.current[key]
       if (!run) return
