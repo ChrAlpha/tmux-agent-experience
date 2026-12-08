@@ -795,11 +795,11 @@ test('reads a patch beside the list as its file comes near, and again as the ses
   })
 })
 
-test('shows what a place agents left changed against HEAD, and its patches, which take no comment', async ({
+test('shows what a place agents left changed since main, its commits, and its patches, which take no comment', async ({
   page,
   browser,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   const d = process.env.TMAG_E2E_DIR ?? ''
   const dir = join(d, 'work', 'left-place')
   const git = (...args: string[]) =>
@@ -810,23 +810,44 @@ test('shows what a place agents left changed against HEAD, and its patches, whic
     writeFileSync(join(dir, 'retry.go'), 'package retry\n')
     git('add', '.')
     git('commit', '-q', '-m', 'init')
+    git('checkout', '-q', '-b', 'fix/retry')
     writeFileSync(join(dir, 'retry.go'), 'package retry\n\nfunc Retry() {}\n')
+    git('commit', '-q', '-a', '-m', 'fix: retry')
     writeFileSync(join(dir, 'notes.md'), 'try again\n')
     const at = encodeURIComponent(realpathSync(dir))
     await paired(page)
     await page.goto(`/#/d/${at}`)
-    await expect(page.locator('.ch-against')).toHaveText('Uncommitted')
+    // As a session's: since main, with the commits its branch made.
+    const token = page.locator('.ch-base')
+    await expect(token).toHaveText('since main')
+    await page.getByRole('button', { name: '1 commit' }).click()
+    await expect(page.locator('.commits .c-msg')).toHaveText(['fix: retry'])
     await expect(listed(page)).toHaveText(['retry.go', 'notes.md'])
-    await expect(row(page, 'notes.md').locator('.ch-l')).toHaveText('?')
+    await expect(row(page, 'notes.md').locator('.ch-tag')).toHaveText('untracked')
+    // A patch is read in the place's work tree, since the very commit the list compared with.
     const read = page.waitForRequest((r) => new URL(r.url()).searchParams.get('file') === 'retry.go')
     await row(page, 'retry.go').click()
-    expect(new URL((await read).url()).searchParams.get('dir')).toBe(realpathSync(dir))
+    const asked = new URL((await read).url()).searchParams
+    expect(asked.get('dir')).toBe(realpathSync(dir))
+    expect(asked.get('base')).toMatch(/^[0-9a-f]{40}$/)
     await expect(line(page, 'func Retry() {}')).toHaveClass(/dl-a/)
     await expect(page.locator('button.ln-g')).toHaveCount(0)
+    await page.locator('.fs-back').click()
     await expect(page.locator('.ch-review')).toHaveCount(0)
+    // Only what is not committed, and back to main.
+    await token.click()
+    await page.getByRole('button', { name: 'Uncommitted only' }).click()
+    await expect(token).toHaveText('Uncommitted')
+    await expect(listed(page)).toHaveText(['notes.md'])
+    await token.click()
+    await page.getByRole('textbox', { name: 'Base' }).fill('main')
+    await page.getByRole('button', { name: 'Compare', exact: true }).click()
+    await expect(listed(page)).toHaveText(['retry.go', 'notes.md'])
+    await expect(token).toBeFocused()
     // Beside the list, every file's patch follows, as a session's do.
     const w = await desk(browser)
     await w.page.goto(`/#/d/${at}`)
+    await expect(w.page.locator('.ch-base')).toHaveText('since main')
     await expect(w.page.locator('.dfile')).toHaveCount(2)
     await expect(line(w.page, 'func Retry() {}')).toBeVisible()
     await expect(w.page.locator('button.ln-g')).toHaveCount(0)

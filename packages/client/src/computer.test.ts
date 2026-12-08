@@ -507,21 +507,45 @@ describe('left', () => {
     expect(asked).toHaveBeenCalledTimes(2)
   })
 
-  it("reads a file's patch in a place's work tree against HEAD", async () => {
+  it('reads what a place changed since its base as a session does, once for each time a session last ran there', async () => {
     const asked: string[] = []
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof globalThis.fetch>(async (input) => {
-        asked.push(new URL(String(input), 'http://page').search)
-        return answer({ schema: 'tmag/v2', file: 'a.go', patch: '@@ -1 +1 @@\n-a\n+b\n' })
+        const url = new URL(String(input), 'http://page')
+        asked.push(url.search)
+        if (url.searchParams.has('file')) {
+          return answer({
+            schema: 'tmag/v2',
+            file: 'cmd/a.go',
+            patch: '@@ -1 +1 @@\n-a\n+b\n',
+            base: { ref: 'main', commit: 'a'.repeat(40) },
+          })
+        }
+        return answer({ schema: 'tmag/v2', ...changes(url.searchParams.get('base') ?? 'HEAD', ['cmd/a.go']) })
       }),
     )
     const c = new Computer({ name: '', credential }, hooks)
-    c.loadLeftPatch('/r/.worktrees/a', 'cmd/a.go')
-    await vi.waitFor(() => expect(c.leftPatchOf('/r/.worktrees/a', 'cmd/a.go').value.value?.patch).toContain('+b'))
-    expect(asked).toEqual(['?dir=%2Fr%2F.worktrees%2Fa&file=cmd%2Fa.go'])
-    // A session's patch of the same path is another.
-    expect(c.patchOf('/r/.worktrees/a', 'cmd/a.go').value.value).toBeUndefined()
+    const place = { dir: '/r/.worktrees/a' }
+    c.loadPlace(place.dir, 'at1')
+    await vi.waitFor(() => expect(c.changesOf(place).value.value?.base?.ref).toBe('main'))
+    c.loadPlace(place.dir, 'at1')
+    c.loadPatch(place, 'cmd/a.go', 'a'.repeat(40))
+    await vi.waitFor(() => expect(c.patchOf(place, 'cmd/a.go', 'a'.repeat(40)).value.value?.patch).toContain('+b'))
+    // Only what is not committed, as the person asks.
+    c.compare(place, 'HEAD')
+    await vi.waitFor(() => expect(c.changesOf(place).value.value?.base?.ref).toBe('HEAD'))
+    c.loadPlace(place.dir, 'at2')
+    await vi.waitFor(() => expect(asked).toHaveLength(4))
+    expect(asked).toEqual([
+      '?dir=%2Fr%2F.worktrees%2Fa&base=main',
+      `?dir=%2Fr%2F.worktrees%2Fa&file=cmd%2Fa.go&base=${'a'.repeat(40)}`,
+      '?dir=%2Fr%2F.worktrees%2Fa&base=HEAD',
+      '?dir=%2Fr%2F.worktrees%2Fa&base=HEAD',
+    ])
+    // A session's changes of the same path are another's.
+    expect(c.changesOf(place.dir).value.value).toBeUndefined()
+    expect(c.patchOf(place.dir, 'cmd/a.go', 'a'.repeat(40)).value.value).toBeUndefined()
   })
 })
 
