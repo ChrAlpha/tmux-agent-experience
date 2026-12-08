@@ -93,8 +93,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* What the head says beside a session's name gives way first: the name
+     keeps its room for as long as the head has any. */
   .sh-meta {
-    flex: 0 1 auto;
+    flex: 0 100 auto;
     min-width: 0;
     font-size: 12.5px;
     color: var(--text-3);

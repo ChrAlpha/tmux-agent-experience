@@ -1152,6 +1152,13 @@ test("names a session by its last prompt's first line, without the line tmag wri
     // Its head says what it is beside its name, on one line.
     await expect(page.locator('.sh-meta .tag')).toHaveAttribute('title', 'Claude Code')
     await expect(page.locator('.d-stage-head .sh-g')).toBeVisible()
+    // In a narrower window what it says beside the name gives way first:
+    // the name keeps the room the head has left.
+    await page.setViewportSize({ width: 960, height: 720 })
+    await expect(page.locator('.d-list')).toBeVisible()
+    const width = (e: Element) => e.getBoundingClientRect().width
+    expect(await page.locator('.sh-meta').evaluate(width)).toBeLessThan(1)
+    expect(await name.evaluate(width)).toBeGreaterThan(160)
   } finally {
     await context.close()
   }
