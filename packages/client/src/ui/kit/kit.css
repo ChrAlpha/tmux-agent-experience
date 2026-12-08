@@ -295,6 +295,13 @@
   [data-density="coarse"] .seg-opt {
     font-size: 14px;
   }
+  /* A finger's target is 44 px tall, past the bar's 28 more below than
+     above, where a bar over it keeps its own. */
+  [data-density="coarse"] .seg-opt::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0 -11px;
+  }
 
   /* ---- Field: rect = content, pill when it lives in a bar */
   .field {
