@@ -539,8 +539,15 @@
     color: var(--text-1);
     white-space: nowrap;
   }
-  .pop-item:hover {
+  .pop-item:hover:not([aria-disabled="true"]) {
     background: var(--row-hover);
+  }
+  .pop-item.is-danger {
+    color: var(--failed);
+  }
+  .pop-item[aria-disabled="true"] {
+    color: var(--text-3);
+    cursor: default;
   }
   .pop-item kbd {
     margin-left: auto;

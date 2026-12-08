@@ -1,10 +1,10 @@
-import type { Signal } from '@preact/signals'
 import { Fragment, type RefObject } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Failure } from '../../api'
-import type { Computer, Read } from '../../computer'
-import type { Base, Changed, ChangesDoc, PatchDoc } from '../../contract'
+import type { Computer, Where } from '../../computer'
+import type { Base, Changed } from '../../contract'
 import { explain, lost } from '../../explain'
+import { tokens } from '../../markdown'
 import { anchor, type Comment, commentable, type Line, lines, trusted, where } from '../../patch'
 import { coarse, wide } from '../frame'
 import { Button } from '../kit/Button'
@@ -12,25 +12,22 @@ import { cls } from '../kit/cls'
 import { focusOn } from '../kit/focus'
 import { useGrow } from '../kit/grow'
 import { Icon } from '../kit/Icon'
-import { hang, nothing, spaced, split } from './files'
+import { hang, lang, nothing, spaced, split } from './files'
 
 /**
- * Where a list of changes and its files' patches are read: a session's
- * directory, whose lines the person comments on and whose base they
- * change, or a place agents left, against HEAD.
+ * Where a list of changes and its files' patches are read, on computer c:
+ * a session's directory, whose lines the person comments on, or a place
+ * agents left.
  */
 export interface Source {
   c: Computer
-  /** The session whose lines take comments; none for a place. */
-  id?: string
-  read: Read<ChangesDoc['changes']>
-  /** Reads the list again. */
-  again: () => void
-  patch: (file: string, since: string | undefined) => Signal<Read<PatchDoc>>
-  loadPatch: (file: string, since: string | undefined) => void
+  where: Where
   /** What changes as the patches that show are to be read again: the session at each report, the list at each read. */
   stamp: unknown
 }
+
+/** The session whose lines take comments, where changes are a session's. */
+export const sessionOf = (src: Source) => (typeof src.where === 'string' ? src.where : undefined)
 
 // fleeting says whether a read failed in a way that reading it again may
 // get past: nothing answered, or not in time, rather than tmag refusing it.
@@ -123,10 +120,11 @@ export function useNear(el: RefObject<HTMLElement | null>): boolean {
 // phone they wrap, each continuation hanging two columns in from the line's
 // own indentation.
 export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: Base | undefined; near: boolean }) {
-  const { c, id } = src
+  const { c } = src
+  const id = sessionOf(src)
   const file = f.path
   const since = base?.commit
-  const read = src.patch(file, since).value
+  const read = c.patchOf(src.where, file, since).value
   // What a read was last asked for: the stamp and the base it was read with.
   const asked = useRef<{ stamp: unknown; since?: string } | null>(null)
   // biome-ignore lint/correctness/useExhaustiveDependencies: each stamp while it is near reads the patch again
@@ -134,7 +132,7 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
     const last = asked.current
     if (!near || (last && last.stamp === src.stamp && last.since === since)) return
     asked.current = { stamp: src.stamp, since }
-    src.loadPatch(file, since)
+    c.loadPatch(src.where, file, since)
   }, [near, src.stamp, since, file])
   const text = trusted(read.value, since)
   // A patch that compared with another commit than the list, as when HEAD
@@ -142,11 +140,11 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
   const elsewhere = !!since && !!read.value?.base && read.value.base.commit !== since
   // biome-ignore lint/correctness/useExhaustiveDependencies: the list is read again once, as the patch shows it moved
   useEffect(() => {
-    if (elsewhere) src.again()
+    if (elsewhere) c.loadChanges(src.where)
   }, [elsewhere])
   const writing = id ? c.writingOf(id) : undefined
   const mine = writing?.value?.file === file ? writing.value : null
-  const again = () => src.loadPatch(file, since)
+  const again = () => c.loadPatch(src.where, file, since)
   if (!read.value && !read.error && !mine) {
     return (
       <p class="ch-reading" role="status">
@@ -199,6 +197,7 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
   const begins = !!writing && !writing.value && !read.error
   // One gutter, as wide as the largest number it holds.
   const widest = rows.reduce((n, l) => Math.max(n, l.new ?? l.old ?? 0), 0)
+  const language = lang(file)
   const begin = (i: number) => {
     const a = anchor(rows, i)
     if (writing && a) writing.value = { ...a, file, text: '', ...(base ? { since: base.ref } : {}) }
@@ -215,7 +214,7 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: a patch's lines are its rows
               <Fragment key={i}>
-                <Row l={l} i={i} begin={begins && commentable(l) ? () => begin(i) : undefined} />
+                <Row l={l} i={i} language={language} begin={begins && commentable(l) ? () => begin(i) : undefined} />
                 {placed.get(i)?.map((x, j) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a line's comments only grow at its end
                   <div key={j} class="cnote">
@@ -254,9 +253,10 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
 // Row is a line of a patch: a hunk's head, or a line of a hunk with its
 // number in the file, the work tree's or, for a line removed, the base's;
 // a mark of what became of it, in words too for assistive technology,
-// which reads no colour; and the line, tabs spaced. A number that begins a
-// comment is a button; on a phone, the whole line presses it.
-function Row({ l, i, begin }: { l: Line; i: number; begin?: () => void }) {
+// which reads no colour; and the line, tabs spaced, its code lightly
+// coloured as its file's language is. A number that begins a comment is a
+// button; on a phone, the whole line presses it.
+function Row({ l, i, language, begin }: { l: Line; i: number; language: string; begin?: () => void }) {
   if (l.kind === 'hunk') {
     return (
       <div class="dl dl-h">
@@ -283,7 +283,18 @@ function Row({ l, i, begin }: { l: Line; i: number; begin?: () => void }) {
       </span>
       {(l.kind === 'added' || l.kind === 'removed') && <span class="hidden">{l.kind}: </span>}
       <code class="dc" style={by ? { '--hang': `${by}ch` } : undefined}>
-        {shown}
+        {commentable(l)
+          ? tokens(shown, language).map((r, j) =>
+              r.kind ? (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a line's runs are its own, in order
+                <span key={j} class={`tk-${r.kind}`}>
+                  {r.text}
+                </span>
+              ) : (
+                r.text
+              ),
+            )
+          : shown}
       </code>
     </div>
   )

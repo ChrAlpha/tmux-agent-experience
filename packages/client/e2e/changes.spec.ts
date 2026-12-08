@@ -516,21 +516,34 @@ test('lines up code indented by tabs with code indented by spaces, and hangs wha
     const codes = page.locator('.diff .dc')
     await expect(codes).toHaveCount(6)
     // Where each line begins and where its code begins, and each of the
-    // lines it takes on the screen. A column is measured from where spaces
-    // put the code, as the eye reads one: one glyph's own box is not one in
-    // every engine.
+    // lines it takes on the screen, whatever runs its colours part it in.
+    // A column is measured from where spaces put the code, as the eye reads
+    // one: one glyph's own box is not one in every engine.
     const shown = await codes.evaluateAll((all) =>
       all.map((code) => {
-        const text = code.firstChild as Text
-        const at = text.data.search(/\S/)
+        const texts: Text[] = []
+        const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) texts.push(n as Text)
+        // point is the text and the offset in it of the line's character i.
+        const point = (i: number): [Text, number] => {
+          let k = i
+          for (const t of texts) {
+            if (k < t.data.length) return [t, k]
+            k -= t.data.length
+          }
+          const last = texts.at(-1) as Text
+          return [last, last.data.length]
+        }
+        const whole = code.textContent ?? ''
+        const at = whole.search(/\S/)
         const range = document.createRange()
         const leftOf = (i: number) => {
-          range.setStart(text, i)
-          range.setEnd(text, i + 1)
+          range.setStart(...point(i))
+          range.setEnd(...point(i + 1))
           return range.getBoundingClientRect().left
         }
-        range.setStart(text, at)
-        range.setEnd(text, text.data.length)
+        range.setStart(...point(at))
+        range.setEnd(...point(whole.length))
         const starts = new Map<number, number>()
         for (const r of range.getClientRects()) {
           if (!r.width) continue
@@ -558,6 +571,26 @@ test('lines up code indented by tabs with code indented by spaces, and hangs wha
       expect(Math.abs((wrapped.lines[1] ?? 0) - wrapped.left - 2 * column)).toBeLessThan(column / 4)
     }
     expect(Math.abs(x.left - y.left)).toBeLessThan(0.5)
+  })
+})
+
+test("colours a patch's code lightly as its file's language is, and leaves it text", async ({ page }) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    writeFileSync(join(dir, 'lex.ts'), "export const name = 'lex' // the name\n")
+    writeFileSync(join(dir, 'NOTES.md'), '# if it lexes\n')
+    await paired(page)
+    await changes(page)
+    await row(page, 'lex.ts').click()
+    const code = line(page, 'export const').locator('.dc')
+    await expect(code).toHaveText("export const name = 'lex' // the name")
+    await expect(code.locator('.tk-k')).toHaveText(['export', 'const'])
+    await expect(code.locator('.tk-s')).toHaveText("'lex'")
+    await expect(code.locator('.tk-c')).toHaveText('// the name')
+    // A file the page knows no language of stays plain.
+    await page.locator('.fs-back').click()
+    await row(page, 'NOTES.md').click()
+    await expect(line(page, '# if it lexes').locator('[class^="tk-"]')).toHaveCount(0)
   })
 })
 
@@ -741,6 +774,23 @@ test("shows every file's patch beside the list under a head that sticks, with a 
     expect(Math.abs(((await page.locator('.cnote').boundingBox())?.x ?? 0) - code)).toBeLessThan(1)
     await expect(at).toBeFocused()
     await expect(page.locator('.ch-review')).toContainText('1 comment in review')
+    // At the foot of what shows, the box comes into sight whole, over the
+    // composer and the review it holds.
+    const low = line(page, 'func F50() {}')
+    await low.evaluate((e) => e.scrollIntoView({ block: 'end' }))
+    await low.locator('button.ln-g').focus()
+    await page.keyboard.press('Enter')
+    await expect(field).toBeFocused()
+    await expect
+      .poll(async () => {
+        const [box, island] = await Promise.all([
+          page.locator('.cbox').boundingBox(),
+          page.locator('.island').boundingBox(),
+        ])
+        return !!box && !!island && box.y + box.height <= island.y
+      })
+      .toBe(true)
+    await page.getByRole('button', { name: 'Cancel' }).click()
     // Its head folds a file.
     await parseHead.click()
     await expect(parseHead).toHaveAttribute('aria-expanded', 'false')
@@ -795,11 +845,11 @@ test('reads a patch beside the list as its file comes near, and again as the ses
   })
 })
 
-test('shows what a place agents left changed against HEAD, and its patches, which take no comment', async ({
+test('shows what a place agents left changed since main, its commits, and its patches, which take no comment', async ({
   page,
   browser,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   const d = process.env.TMAG_E2E_DIR ?? ''
   const dir = join(d, 'work', 'left-place')
   const git = (...args: string[]) =>
@@ -810,23 +860,44 @@ test('shows what a place agents left changed against HEAD, and its patches, whic
     writeFileSync(join(dir, 'retry.go'), 'package retry\n')
     git('add', '.')
     git('commit', '-q', '-m', 'init')
+    git('checkout', '-q', '-b', 'fix/retry')
     writeFileSync(join(dir, 'retry.go'), 'package retry\n\nfunc Retry() {}\n')
+    git('commit', '-q', '-a', '-m', 'fix: retry')
     writeFileSync(join(dir, 'notes.md'), 'try again\n')
     const at = encodeURIComponent(realpathSync(dir))
     await paired(page)
     await page.goto(`/#/d/${at}`)
-    await expect(page.locator('.ch-against')).toHaveText('Uncommitted')
+    // As a session's: since main, with the commits its branch made.
+    const token = page.locator('.ch-base')
+    await expect(token).toHaveText('since main')
+    await page.getByRole('button', { name: '1 commit' }).click()
+    await expect(page.locator('.commits .c-msg')).toHaveText(['fix: retry'])
     await expect(listed(page)).toHaveText(['retry.go', 'notes.md'])
-    await expect(row(page, 'notes.md').locator('.ch-l')).toHaveText('?')
+    await expect(row(page, 'notes.md').locator('.ch-tag')).toHaveText('untracked')
+    // A patch is read in the place's work tree, since the very commit the list compared with.
     const read = page.waitForRequest((r) => new URL(r.url()).searchParams.get('file') === 'retry.go')
     await row(page, 'retry.go').click()
-    expect(new URL((await read).url()).searchParams.get('dir')).toBe(realpathSync(dir))
+    const asked = new URL((await read).url()).searchParams
+    expect(asked.get('dir')).toBe(realpathSync(dir))
+    expect(asked.get('base')).toMatch(/^[0-9a-f]{40}$/)
     await expect(line(page, 'func Retry() {}')).toHaveClass(/dl-a/)
     await expect(page.locator('button.ln-g')).toHaveCount(0)
+    await page.locator('.fs-back').click()
     await expect(page.locator('.ch-review')).toHaveCount(0)
+    // Only what is not committed, and back to main.
+    await token.click()
+    await page.getByRole('button', { name: 'Uncommitted only' }).click()
+    await expect(token).toHaveText('Uncommitted')
+    await expect(listed(page)).toHaveText(['notes.md'])
+    await token.click()
+    await page.getByRole('textbox', { name: 'Base' }).fill('main')
+    await page.getByRole('button', { name: 'Compare', exact: true }).click()
+    await expect(listed(page)).toHaveText(['retry.go', 'notes.md'])
+    await expect(token).toBeFocused()
     // Beside the list, every file's patch follows, as a session's do.
     const w = await desk(browser)
     await w.page.goto(`/#/d/${at}`)
+    await expect(w.page.locator('.ch-base')).toHaveText('since main')
     await expect(w.page.locator('.dfile')).toHaveCount(2)
     await expect(line(w.page, 'func Retry() {}')).toBeVisible()
     await expect(w.page.locator('button.ln-g')).toHaveCount(0)

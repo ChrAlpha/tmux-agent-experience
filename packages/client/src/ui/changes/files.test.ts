@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Base, Changed } from '../../contract'
-import { hang, howOf, letter, nothing, spaced, split, tag, totals } from './files'
+import { tokens } from '../../markdown'
+import { hang, howOf, lang, letter, nothing, spaced, split, tag, totals } from './files'
 
 const file = (status: string, more: Partial<Changed> = {}): Changed => ({ path: 'a.go', status, ...more })
 const main = (commits = 0): Base => ({
@@ -66,6 +67,22 @@ describe('split', () => {
   it('parts a path into its directory, slash kept, and its name', () => {
     expect(split('cmd/parse/main.go')).toEqual({ dir: 'cmd/parse/', name: 'main.go' })
     expect(split('go.mod')).toEqual({ dir: '', name: 'go.mod' })
+  })
+})
+
+describe('lang', () => {
+  it("names a file's language by its extension, else by its name, in lower case", () => {
+    expect(lang('cmd/parse/main.go')).toBe('go')
+    expect(lang('web/App.TSX')).toBe('tsx')
+    expect(lang('Makefile')).toBe('makefile')
+    expect(lang('build/Dockerfile')).toBe('dockerfile')
+    expect(lang('.github/CODEOWNERS')).toBe('codeowners')
+  })
+  it('colours the lines of a file the page knows the language of, and no other', () => {
+    expect(tokens('export const x = 1', lang('src/a.ts')).map((r) => r.kind)).toContain('k')
+    expect(tokens('# build it', lang('Makefile'))).toEqual([{ text: '# build it', kind: 'c' }])
+    expect(tokens('# Notes, if any', lang('NOTES.md'))).toEqual([{ text: '# Notes, if any', kind: '' }])
+    expect(tokens('if x', lang('LICENSE'))).toEqual([{ text: 'if x', kind: '' }])
   })
 })
 
