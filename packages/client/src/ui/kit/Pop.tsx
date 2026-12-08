@@ -48,7 +48,9 @@ export function Pop({
   }, [])
   useLayoutEffect(() => {
     if (!open) return
-    const first = pop.current?.querySelector<HTMLElement>('[role^=menuitem]:not(:disabled), input, button')
+    const first = pop.current?.querySelector<HTMLElement>(
+      '[role^=menuitem], input:not(:disabled), button:not(:disabled)',
+    )
     first?.focus({ preventScroll: true })
     const outside = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false)
@@ -61,7 +63,7 @@ export function Pop({
         return
       }
       if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
-      const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not(:disabled)') ?? [])]
+      const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]') ?? [])]
       if (!items.length) return
       e.preventDefault()
       const at = items.indexOf(document.activeElement as HTMLElement)
@@ -100,7 +102,8 @@ export function Pop({
 
 // Item is a choice in a popover's menu, which closes it once chosen; one of
 // a menu that picks one of several says whether it is the one picked, and
-// leads with a check if it is.
+// leads with a check if it is. One that cannot be chosen now still takes
+// the focus, as a menu's items do, so what it says of why is read.
 export function Item({
   onSelect,
   children,
@@ -118,8 +121,9 @@ export function Item({
   const item = {
     type: 'button' as const,
     class: cls('pop-item', danger && 'is-danger'),
-    disabled,
+    'aria-disabled': disabled || undefined,
     onClick: () => {
+      if (disabled) return
       close()
       onSelect()
     },
