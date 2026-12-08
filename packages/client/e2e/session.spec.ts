@@ -429,6 +429,54 @@ test('keeps what the person picked and wrote of what a session asks as the windo
   }
 })
 
+test('names in its address the request the person chose over the one its link named, whatever the layout, and a link chooses its own again', async ({
+  browser,
+}) => {
+  test.skip(!fakes('block2'), 'the fake agent asks about two calls at once after 0.7.0')
+  const { context, page } = await desktop(browser)
+  try {
+    await open(page, api)
+    await prompt(page, 'block2')
+    await expect(asks(page)).toHaveCount(2)
+    const [named, other] = await asks(page).evaluateAll((all) => all.map((e) => e.getAttribute('data-request') ?? ''))
+    await page.goto(`/#/s/${api.session}/r/${named}`)
+    const chosen = page.locator('.doc .ask.is-sel')
+    await expect(chosen).toHaveAttribute('data-request', named ?? '')
+    // The person chooses the other, which the address names in its place,
+    // and begins to refuse it.
+    await bar(page).getByRole('button', { name: 'Next request' }).click()
+    await expect(chosen).toHaveAttribute('data-request', other ?? '')
+    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/r/${other}$`))
+    await expect(bar(page)).not.toHaveClass(/arming/)
+    await bar(page).getByRole('button', { name: 'Deny…' }).click()
+    const reason = page.getByRole('textbox', { name: 'Reason' })
+    await reason.fill('not this one')
+    // Too short for the list beside it, one page at a time, and back.
+    for (const size of [
+      { width: 1280, height: 520 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(size)
+      await expect(page.locator('html')).toHaveAttribute('data-layout', size.height < 560 ? 'phone' : 'desktop')
+      await expect(chosen).toHaveAttribute('data-request', other ?? '')
+      await expect(reason).toHaveValue('not this one')
+    }
+    // Followed again from elsewhere, the link chooses the request it names.
+    await page.goto('/#/')
+    await page.goto(`/#/s/${api.session}/r/${named}`)
+    await expect(chosen).toHaveAttribute('data-request', named ?? '')
+    await expect(reason).toHaveCount(0)
+    for (const id of [named, other]) {
+      await expect(chosen).toHaveAttribute('data-request', id ?? '')
+      await expect(bar(page)).not.toHaveClass(/arming/)
+      await bar(page).getByRole('button', { name: 'Allow' }).click()
+    }
+    await expect(asks(page)).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
+})
+
 test('ends the turns in what a session asks, which the person reads up from, the bar holding still', async ({
   page,
 }, info) => {

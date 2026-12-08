@@ -15,7 +15,7 @@ import {
   words,
 } from '../../requests'
 import { hash } from '../../route'
-import { nextAfter, reviewing, title } from '../../store'
+import { go, nextAfter, reviewing, route, title } from '../../store'
 import { agentName, asOf, can } from '../../view'
 import { wide } from '../frame'
 import { mod, useChords } from '../keys'
@@ -95,7 +95,10 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
   const open = s?.state === 'blocked' ? s.requests.filter((r) => !decided.has(r.id)) : []
   const key = `${c.name}\u0000${s?.id}`
   const { chosen, given, noted } = deciding.value.get(key) ?? blank(request)
-  // A link that names a request chooses it.
+  // A link that names a request chooses it; the person's choice since is
+  // named in its place, so the address says what the bar decides as the
+  // page draws the session anew, its layout changing, and following a
+  // link to a request chooses it again.
   useEffect(() => {
     if (request) keep(key, () => ({ chosen: request }))
   }, [key, request])
@@ -157,7 +160,11 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
     open,
     target,
     gone,
-    choose: (id) => keep(key, () => ({ chosen: id })),
+    choose: (id) => {
+      keep(key, () => ({ chosen: id }))
+      const r = route.peek()
+      if (r.name === 'session' && r.request && r.request !== id) go({ ...r, request: id }, { replace: true })
+    },
     answersOf: (r) => given[r.id] ?? [],
     answer: (r, q, a) =>
       keep(key, ({ given: all }) => {
