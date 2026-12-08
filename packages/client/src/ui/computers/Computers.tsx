@@ -23,8 +23,8 @@ export function Notices() {
   return null
 }
 
-/** A link to a computer the page does not work with. */
-export function Missing(_: { name: string }) {
+/** A link to a computer the page does not work with: as a stage or page of its own, or bare, in a frame of another's. */
+export function Missing(_: { name: string; bare?: boolean }) {
   return null
 }
 
