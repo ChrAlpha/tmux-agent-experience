@@ -21,7 +21,8 @@ interface Moving {
 // from over it, and what waits next rises in place of the one they decided.
 // A page that changes in place, as another lens, changes without moving.
 // The page that leaves stays the page it was, where the person left it,
-// until it is gone, and knows it is leaving (`Leaving`).
+// until it is gone, out of reach of the keyboard and of assistive
+// technology, and knows it is leaving (`Leaving`).
 export function Phone({ page, pageKey }: { page: VNode; pageKey: string }) {
   const last = useRef<Shown | null>(null)
   const moving = useRef<Moving | null>(null)
@@ -46,7 +47,7 @@ export function Phone({ page, pageKey }: { page: VNode; pageKey: string }) {
   return (
     <div class="p-root">
       {m && (
-        <div key={m.was.key} class={`p-layer p-old out-${m.way}`} inert>
+        <div key={m.was.key} class={`p-layer p-old out-${m.way}`} inert aria-hidden="true">
           <Leaving.Provider value={true}>{m.was.node}</Leaving.Provider>
         </div>
       )}
