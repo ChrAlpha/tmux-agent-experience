@@ -398,6 +398,37 @@ test('answers a question in the turns, which the bar submits once each has an an
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow Pick a color=blue')
 })
 
+test('keeps what the person picked and wrote of what a session asks as the window changes the layout under it', async ({
+  browser,
+}) => {
+  const { context, page } = await desktop(browser)
+  try {
+    await open(page, api)
+    await prompt(page, 'ask')
+    const blue = asks(page).getByRole('radio', { name: /^blue/ })
+    await blue.click()
+    await expect(blue).toHaveAttribute('aria-checked', 'true')
+    await bar(page).getByRole('button', { name: /…$/ }).click()
+    const reason = page.getByRole('textbox', { name: 'Reason' })
+    await reason.fill('not that one')
+    // Too short for the list beside it, one page at a time, and back.
+    for (const size of [
+      { width: 1280, height: 520 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(size)
+      await expect(page.locator('html')).toHaveAttribute('data-layout', size.height < 560 ? 'phone' : 'desktop')
+      await expect(reason).toHaveValue('not that one')
+    }
+    await reason.press('Escape')
+    await expect(blue).toHaveAttribute('aria-checked', 'true')
+    await bar(page).getByRole('button', { name: 'Submit' }).click()
+    await expect.poll(() => said(api).at(-1)).toBe('hook:allow Pick a color=blue')
+  } finally {
+    await context.close()
+  }
+})
+
 test('ends the turns in what a session asks, which the person reads up from, the bar holding still', async ({
   page,
 }, info) => {
@@ -897,6 +928,8 @@ test('decides what a session asks with chords from anywhere on a wide screen, on
 }) => {
   const { context, page } = await desktop(browser)
   try {
+    // The page's clock, which the test stands still to act inside a moment.
+    await page.clock.install()
     await open(page, api)
     // Counts the times the bar held still, which a moment is too short to poll for.
     await page.evaluate(() => {
@@ -920,14 +953,22 @@ test('decides what a session asks with chords from anywhere on a wide screen, on
     await expect(no).toHaveAttribute('title', /^Deny with a note \(⇧(⌘|Ctrl)⌫\) · without one: (⌘|Ctrl)⌫$/)
     // With Shift, the note opens, which Escape closes, back where it was;
     // the bar holds still again as each changes what it does.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
     await page.keyboard.press('ControlOrMeta+Shift+Backspace')
     const reason = page.getByRole('textbox', { name: 'Reason' })
     await expect(reason).toBeFocused()
+    // While it holds still, Enter in the note decides nothing.
+    await reason.press('ControlOrMeta+Enter')
+    await expect(decide).toHaveClass(/arming/)
+    await page.clock.resume()
     await expect.poll(held).toBe(2)
+    await expect(decide).not.toHaveClass(/arming/)
+    await expect(reason).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(reason).toHaveCount(0)
     await expect(no).toBeFocused()
     // Without, it denies.
+    await expect.poll(held).toBe(3)
     await expect(decide).not.toHaveClass(/arming/)
     await page.keyboard.press('ControlOrMeta+Backspace')
     await expect.poll(() => said(api).at(-1)).toMatch(/^hook:deny/)
@@ -935,6 +976,7 @@ test('decides what a session asks with chords from anywhere on a wide screen, on
     // With Enter, it allows.
     await prompt(page, 'block')
     await expect(decide.getByRole('button', { name: 'Allow' })).toBeVisible()
+    await expect.poll(held).toBe(4)
     await expect(decide).not.toHaveClass(/arming/)
     await page.keyboard.press('ControlOrMeta+Enter')
     await expect.poll(() => said(api).at(-1)).toBe('hook:allow')

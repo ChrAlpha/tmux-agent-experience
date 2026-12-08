@@ -44,6 +44,23 @@ export interface Trace {
 // page lives: what tmag reports of a request says nothing of how it went.
 const traced = signal<ReadonlyMap<string, readonly Trace[]>>(new Map())
 
+/** What the person is deciding of a session: the request they chose, what they picked and wrote for each, and the note they write with a refusal. */
+interface Deciding {
+  chosen: string | undefined
+  given: Readonly<Record<string, readonly Answer[]>>
+  noted: { id: string; text: string } | null
+}
+
+// What the person is deciding, by session, for as long as the page lives:
+// it outlives the page that shows it, as when the window's room changes the
+// layout under it, and waits for the person when they come back.
+const deciding = signal<ReadonlyMap<string, Deciding>>(new Map())
+const blank = (chosen?: string): Deciding => ({ chosen, given: {}, noted: null })
+function keep(key: string, change: (was: Deciding) => Partial<Deciding>) {
+  const was = deciding.peek().get(key) ?? blank()
+  deciding.value = new Map(deciding.peek()).set(key, { ...was, ...change(was) })
+}
+
 /** What a session asks the person and what they have said of it so far, shared by its asks and its bar. */
 export interface Decisions {
   /** What it asks that this page has not answered. */
@@ -76,8 +93,12 @@ export interface Decisions {
 export function useDecisions(c: Computer, s: Session | undefined, request: string | undefined): Decisions {
   const decided = c.decided.value
   const open = s?.state === 'blocked' ? s.requests.filter((r) => !decided.has(r.id)) : []
-  const [chosen, setChosen] = useState(request)
-  useEffect(() => setChosen(request), [request])
+  const key = `${c.name}\u0000${s?.id}`
+  const { chosen, given, noted } = deciding.value.get(key) ?? blank(request)
+  // A link that names a request chooses it.
+  useEffect(() => {
+    if (request) keep(key, () => ({ chosen: request }))
+  }, [key, request])
   const target = open.find((r) => r.id === chosen) ?? open[0]
   const gone = !!s && !!request && !open.some((r) => r.id === request) && !decided.has(request)
   // A request is read again whenever the watch reports its session.
@@ -85,10 +106,7 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
     if (!s || !c.can('request')) return
     for (const r of s.state === 'blocked' ? s.requests : []) if (!c.decided.value.has(r.id)) c.loadRequest(s.id, r.id)
   }, [c, s])
-  const [given, setGiven] = useState<Readonly<Record<string, readonly Answer[]>>>({})
-  const [noted, setNoted] = useState<{ id: string; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
-  const key = `${c.name}\u0000${s?.id}`
 
   async function decide(
     r: Request,
@@ -105,7 +123,7 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
       return
     }
     setBusy(false)
-    setNoted(null)
+    keep(key, ({ given: { [r.id]: _, ...rest } }) => ({ given: rest, noted: null }))
     const input = c.requestOf(r.id).value.value?.input
     const l = label(r, input)
     const done = answered(r, decision, extra.answers)
@@ -139,16 +157,16 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
     open,
     target,
     gone,
-    choose: setChosen,
+    choose: (id) => keep(key, () => ({ chosen: id })),
     answersOf: (r) => given[r.id] ?? [],
     answer: (r, q, a) =>
-      setGiven((all) => {
+      keep(key, ({ given: all }) => {
         const list = [...(all[r.id] ?? [])]
         list[q] = a
-        return { ...all, [r.id]: list }
+        return { given: { ...all, [r.id]: list } }
       }),
     note: noted && target && noted.id === target.id ? noted.text : null,
-    setNote: (text) => setNoted(text === null || !target ? null : { id: target.id, text }),
+    setNote: (text) => keep(key, () => ({ noted: text === null || !target ? null : { id: target.id, text } })),
     busy,
     decide: (r, decision, extra) => void decide(r, decision, extra),
     traces: traced.value.get(key) ?? [],
@@ -231,17 +249,18 @@ export function DecisionBar({
   const w = words(r)
   const note = d.note
   const phone = !wide.value
-  const [shown, setShown] = useState(false)
-  useEffect(() => setShown(true), [])
-  const arming = useGuard(shown ? `${r.id}\u0000${note !== null}` : undefined)
+  // While the bar holds still, nothing decides: no tap, no key on a
+  // focused button, no Enter in the note and no chord.
+  const arming = useGuard(`${r.id}\u0000${note !== null}`)
   const decides = bar.live && !d.busy && d.answerable && !bar.stranded
   const yes = decides && (r.kind !== 'question' || !!bar.all)
-  const allow = () => d.decide(r, 'allow', bar.all ? { answers: bar.all } : {})
-  const deny = () => d.decide(r, 'deny', note?.trim() ? { message: note.trim() } : {})
+  const allow = () => arming || d.decide(r, 'allow', bar.all ? { answers: bar.all } : {})
+  const deny = () => arming || d.decide(r, 'deny', note?.trim() ? { message: note.trim() } : {})
+  const write = () => arming || d.setNote('')
   useChords({
     'mod+Enter': decides && !arming && (note !== null ? deny : yes && allow),
     'mod+Backspace': decides && !arming && note === null && deny,
-    'mod+shift+Backspace': decides && !arming && note === null && (() => d.setNote('')),
+    'mod+shift+Backspace': decides && !arming && note === null && write,
   })
   // The note takes the keyboard as it opens, and gives it back to what
   // opened it as it closes.
@@ -372,7 +391,7 @@ export function DecisionBar({
       ref={other}
       disabled={!decides}
       title={phone ? `${w.no} with a note` : `${w.no} with a note (⇧${mod}⌫) · without one: ${mod}⌫`}
-      onClick={() => d.setNote('')}
+      onClick={write}
     >
       {w.no}…
     </Button>

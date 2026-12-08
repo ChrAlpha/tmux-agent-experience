@@ -26,9 +26,11 @@ function mark() {
   root.dataset.density = coarse.value ? 'coarse' : 'fine'
 }
 
-// fitViewport keeps the page to the visual viewport, which a phone's keyboard
-// shrinks while its layout viewport stays, so the bars stay on screen. A
-// pinch zoom shrinks it too, and leaves the page as it was.
+// fitViewport keeps the page to the visual viewport, which a keyboard
+// shrinks while the layout viewport stays, as browsers have it by default,
+// so the bars stay on screen, and a tablet's keyboard never changes the
+// layout under the field the person types in. A pinch zoom shrinks it too,
+// and leaves the page as it was.
 function fitViewport() {
   const v = window.visualViewport
   if (!v) return
