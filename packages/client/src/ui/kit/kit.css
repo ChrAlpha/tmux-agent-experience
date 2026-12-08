@@ -358,12 +358,9 @@
   .island {
     z-index: 5;
   }
+  /* Beside the list, a stage's slot places it over what scrolls. */
   .island-d {
-    position: absolute;
-    left: 50%;
-    bottom: 16px;
-    translate: -50% 0;
-    width: min(calc(100% - 2 * var(--gutter)), var(--col));
+    position: relative;
     min-height: var(--h-island);
     padding: 8px;
     border-radius: calc(var(--h-island) / 2);
