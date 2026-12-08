@@ -551,6 +551,9 @@
   .pop-item .i {
     color: var(--text-2);
   }
+  .pop-item[aria-checked="false"] .pop-mark {
+    visibility: hidden;
+  }
   [data-density="coarse"] .pop-item {
     min-height: 44px;
     font-size: 16px;
@@ -1197,6 +1200,15 @@
     height: 36px;
     font-size: 15px;
     padding: 0 10px 0 14px;
+  }
+  /* A dialog that holds the focus itself, for Escape and assistive
+     technology, draws no ring: what is in it does. */
+  .sheet:focus-visible {
+    outline: none;
+  }
+  /* What the page says, over a phone's sheet. */
+  .sheet > .toast {
+    bottom: calc(var(--safe-b) + 16px);
   }
   .ov-d {
     place-items: start center;
