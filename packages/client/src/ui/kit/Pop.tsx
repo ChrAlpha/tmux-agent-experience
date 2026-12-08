@@ -1,6 +1,7 @@
 import { type ComponentChildren, createContext, type Ref } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { cls } from './cls'
+import { Icon } from './Icon'
 
 /** Closes the popover that holds what reads it. */
 const Close = createContext<() => void>(() => {})
@@ -42,7 +43,7 @@ export function Pop({
   const close = () => setOpen(false)
   useEffect(() => {
     if (!open) return
-    const first = pop.current?.querySelector<HTMLElement>('[role=menuitem]:not(:disabled), input, button')
+    const first = pop.current?.querySelector<HTMLElement>('[role^=menuitem]:not(:disabled), input, button')
     first?.focus({ preventScroll: true })
     const outside = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false)
@@ -56,7 +57,7 @@ export function Pop({
         return
       }
       if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
-      const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled)') ?? [])]
+      const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not(:disabled)') ?? [])]
       if (!items.length) return
       e.preventDefault()
       const at = items.indexOf(document.activeElement as HTMLElement)
@@ -93,30 +94,41 @@ export function Pop({
   )
 }
 
-// Item is a choice in a popover's menu, which closes it once chosen.
+// Item is a choice in a popover's menu, which closes it once chosen; one of
+// a menu that picks one of several says whether it is the one picked, and
+// leads with a check if it is.
 export function Item({
   onSelect,
   children,
   disabled,
   danger,
+  checked,
 }: {
   onSelect: () => void
   children: ComponentChildren
   disabled?: boolean
   danger?: boolean
+  checked?: boolean
 }) {
   const close = useContext(Close)
+  const item = {
+    type: 'button' as const,
+    class: cls('pop-item', danger && 'is-danger'),
+    disabled,
+    onClick: () => {
+      close()
+      onSelect()
+    },
+  }
+  if (checked === undefined)
+    return (
+      <button {...item} role="menuitem">
+        {children}
+      </button>
+    )
   return (
-    <button
-      type="button"
-      role="menuitem"
-      class={cls('pop-item', danger && 'is-danger')}
-      disabled={disabled}
-      onClick={() => {
-        close()
-        onSelect()
-      }}
-    >
+    <button {...item} role="menuitemradio" aria-checked={checked}>
+      <Icon name="check" class="pop-mark" />
       {children}
     </button>
   )
