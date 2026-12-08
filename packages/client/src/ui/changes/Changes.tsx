@@ -1,8 +1,8 @@
 import './Changes.css'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Failure } from '../../api'
 import { treeOf } from '../../attention'
-import type { Computer } from '../../computer'
+import type { Computer, Where } from '../../computer'
 import type { Base, Changed, Session } from '../../contract'
 import { explain } from '../../explain'
 import { tilde } from '../../places'
@@ -15,43 +15,31 @@ import { focusOn, nowhere } from '../kit/focus'
 import { Icon } from '../kit/Icon'
 import { type Anchor, Pop } from '../kit/Pop'
 import { howOf, letter, split, tag, totals } from './files'
-import { fleeting, Patch, type Source, Stale, sentence, stop, useNear, Writing } from './Patch'
+import { fleeting, Patch, type Source, Stale, sentence, sessionOf, stop, useNear, Writing } from './Patch'
 
-// Changes shows what a directory changed: a session's since its base, where
-// its computer compares with one, else against HEAD; a place's against
-// HEAD. Beside the list, every file's patch follows the one before under a
-// head that sticks, after a table of the files; on a phone, a list of the
-// files opens one at a time. The person comments on a session's lines: the
-// comments go into the session's review, which the composer sends, as
-// `path:LINE: comment` lines, each with the line it is about quoted. The
-// person writes one comment at a time; it is kept in the tab until it is
-// added or cancelled, whatever becomes of its file.
+// Changes shows what a directory changed since its base, where its
+// computer compares with one, else against HEAD: a session's, or a place
+// agents left. Beside the list, every file's patch follows the one before
+// under a head that sticks, after a table of the files; on a phone, a list
+// of the files opens one at a time. The person comments on a session's
+// lines: the comments go into the session's review, which the composer
+// sends, as `path:LINE: comment` lines, each with the line it is about
+// quoted. The person writes one comment at a time; it is kept in the tab
+// until it is added or cancelled, whatever becomes of its file.
 
 /** A session's Changes lens: what its directory changed, read again at each report of the session. */
 export function ChangesLens({ c, s }: { c: Computer; s: Session }) {
   const id = s.id
   // biome-ignore lint/correctness/useExhaustiveDependencies: each report of the session reads its changes again
   useEffect(() => c.loadChanges(id), [c, id, s])
-  return (
-    <Changes
-      src={{
-        c,
-        id,
-        read: c.changesOf(id).value,
-        again: () => c.loadChanges(id),
-        patch: (file, since) => c.patchOf(id, file, since),
-        loadPatch: (file, since) => c.loadPatch(id, file, since),
-        stamp: s,
-      }}
-    />
-  )
+  return <Changes src={{ c, where: id, stamp: s }} />
 }
 
 /**
- * What the work tree of a place agents left on computer c changed against
- * HEAD: read as it shows, again once tmag names a later time a session ran
+ * What the work tree of a place agents left on computer c changed since its
+ * base: read as it shows, again once tmag names a later time a session ran
  * there, and, after a read that failed, at each read of the places, as the
- * list reads it.
+ * list reads the place.
  */
 export function DirChanges({ c, dir }: { c: Computer; dir: string }) {
   const place = c.places.value.value?.recent.find((p) => p.dir === dir)
@@ -59,11 +47,12 @@ export function DirChanges({ c, dir }: { c: Computer; dir: string }) {
   const at = place?.at ?? ''
   const serves = c.can('changes')
   const listed = c.places.value.began
+  const where = useMemo(() => ({ dir: tree }), [tree])
   // biome-ignore lint/correctness/useExhaustiveDependencies: each read of the places is a chance to read a failed place again
   useEffect(() => {
-    if (serves) c.loadLeft(tree, at)
+    if (serves) c.loadPlace(tree, at)
   }, [c, tree, at, serves, listed])
-  const left = c.leftOf(tree).value
+  const read = c.changesOf(where).value
   if (!serves) {
     return (
       <div class="changes">
@@ -73,24 +62,16 @@ export function DirChanges({ c, dir }: { c: Computer; dir: string }) {
       </div>
     )
   }
-  return (
-    <Changes
-      src={{
-        c,
-        read: { value: left.value?.changes, error: left.error, began: left.began },
-        again: () => c.loadLeft(tree, at),
-        patch: (file) => c.leftPatchOf(tree, file),
-        loadPatch: (file) => c.loadLeftPatch(tree, file),
-        stamp: left.began,
-      }}
-    />
-  )
+  return <Changes src={{ c, where, stamp: read.began }} />
 }
 
 // Changes is a list of changes as it reads: being read, not read, or what
 // it holds, with what the person said of it.
 function Changes({ src }: { src: Source }) {
-  const { c, id, read } = src
+  const { c, where } = src
+  const id = sessionOf(src)
+  const read = c.changesOf(where).value
+  const again = () => c.loadChanges(where)
   if (!read.value) {
     const e = read.error
     return (
@@ -101,7 +82,7 @@ function Changes({ src }: { src: Source }) {
             Reading what its directory changed…
           </p>
         ) : fleeting(e) ? (
-          <Empty title="Not read" action={<Button onClick={src.again}>Read again</Button>}>
+          <Empty title="Not read" action={<Button onClick={again}>Read again</Button>}>
             {sentence(e)}
           </Empty>
         ) : (
@@ -124,7 +105,7 @@ function Changes({ src }: { src: Source }) {
   const props = { src, files, base, truncated: !!truncated, writing, unlisted, empty }
   return (
     <div class={cls('changes', !wide.value && 'pch')}>
-      {read.error && <Stale c={c} error={read.error} again={src.again} />}
+      {read.error && <Stale c={c} error={read.error} again={again} />}
       <p class="ch-top mono" title={top}>
         <bdi>{tilde(top, c.places.value.value?.home)}</bdi>
       </p>
@@ -149,7 +130,8 @@ interface Shown {
 // table of its files, which takes the person to each, and every file's
 // patch under a head that folds it.
 function Desk({ src, files, base, truncated, writing, unlisted, empty }: Shown) {
-  const { c, id } = src
+  const { c } = src
+  const id = sessionOf(src)
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const [table, setTable] = useState(true)
   const root = useRef<HTMLDivElement>(null)
@@ -241,7 +223,8 @@ function DeskFile({
 // list and on to the files beside it, which sticks over its patch. The file
 // of the comment being written opens at first.
 function Phone({ src, files, base, truncated, writing, unlisted, empty }: Shown) {
-  const { c, id } = src
+  const { c } = src
+  const id = sessionOf(src)
   const [open, setOpen] = useState<string | null>(writing?.file ?? null)
   const root = useRef<HTMLDivElement>(null)
   // Where the list was scrolled to, for the way back to it.
@@ -332,10 +315,10 @@ function Phone({ src, files, base, truncated, writing, unlisted, empty }: Shown)
   )
 }
 
-// Head says what the files are compared with, which the person changes for
-// a session, how many there are with the lines they added and removed, the
-// commits HEAD made since the base, which unfold, and the comments the
-// person wrote, which they discard from here.
+// Head says what the files are compared with, which the person changes,
+// how many there are with the lines they added and removed, the commits
+// HEAD made since the base, which unfold, and the comments the person wrote
+// of a session's lines, which they discard from here.
 function Head({
   src,
   files,
@@ -347,7 +330,8 @@ function Head({
   base: Base | undefined
   truncated: boolean
 }) {
-  const { c, id } = src
+  const { c } = src
+  const id = sessionOf(src)
   const desk = wide.value
   // The commits show unfolded for the base they were unfolded for.
   const [unfolded, setUnfolded] = useState<string | null>(null)
@@ -355,7 +339,7 @@ function Head({
   const shown = !!base && unfolded === base.ref
   const all = totals(files)
   const n = files.length
-  const ask = id ? c.askedOf(id).value : null
+  const ask = c.askedOf(src.where).value
   const commits = made > 0 && (
     <Button
       kind="plain"
@@ -372,7 +356,7 @@ function Head({
   return (
     <>
       <div class="ch-head">
-        {base && id ? <BaseToken c={c} id={id} base={base} /> : <span class="ch-against">Uncommitted</span>}
+        {base ? <BaseToken c={c} where={src.where} base={base} /> : <span class="ch-against">Uncommitted</span>}
         {n > 0 && (
           <span class="ch-stats num">
             <span>
@@ -408,15 +392,15 @@ function Head({
   )
 }
 
-// BaseToken names the base a session's files are compared with, and opens
+// BaseToken names the base the files are compared with, and opens
 // the form that asks for another: a ref the person names, or HEAD for what
 // is not committed. The form stays while the list is read with it, and
 // closes once the list shows it, the keyboard back on the token; one tmag
 // refused says why in the form, opened again if it was closed, with the ref
 // selected to be named again, until the person compares again; the base
 // before stays.
-function BaseToken({ c, id, base }: { c: Computer; id: string; base: Base }) {
-  const ask = c.askedOf(id).value
+function BaseToken({ c, where, base }: { c: Computer; where: Where; base: Base }) {
+  const ask = c.askedOf(where).value
   const pop = useRef<Anchor | null>(null)
   // Whether the person asked from the form, and the refusal it last opened for.
   const asking = useRef(false)
@@ -435,7 +419,7 @@ function BaseToken({ c, id, base }: { c: Computer; id: string; base: Base }) {
   })
   const compare = (ref: string) => {
     asking.current = true
-    c.compare(id, ref)
+    c.compare(where, ref)
   }
   return (
     <Pop
@@ -466,7 +450,7 @@ function BaseToken({ c, id, base }: { c: Computer; id: string; base: Base }) {
         )
       }}
     >
-      <BaseForm c={c} id={id} base={base} compare={compare} />
+      <BaseForm c={c} where={where} base={base} compare={compare} />
     </Pop>
   )
 }
@@ -481,8 +465,18 @@ function reason(e: Error): string {
 
 // BaseForm asks for the ref to compare with, the base's as it opens, or the
 // one tmag refused, with why, selected, with the keyboard.
-function BaseForm({ c, id, base, compare }: { c: Computer; id: string; base: Base; compare: (ref: string) => void }) {
-  const ask = c.askedOf(id).value
+function BaseForm({
+  c,
+  where,
+  base,
+  compare,
+}: {
+  c: Computer
+  where: Where
+  base: Base
+  compare: (ref: string) => void
+}) {
+  const ask = c.askedOf(where).value
   const [ref, setRef] = useState(ask?.error ? ask.ref : base.ref)
   const field = useRef<HTMLInputElement>(null)
   // The field takes the keyboard as the form opens, and again, all of it
