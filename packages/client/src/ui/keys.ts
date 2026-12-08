@@ -130,7 +130,7 @@ export function along(n: number, at: number, by: 1 | -1): number {
 export type Typing = { key: string } | { text: string } | { leave: true }
 
 /** What of a key press a pane's screen reads. */
-export type Typed = Pick<KeyboardEvent, 'key' | 'isComposing' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
+export type Typed = Pick<KeyboardEvent, 'key' | 'code' | 'isComposing' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
 
 // The keys a keyboard names, by tmux's names; Tab, Shift+Tab and Space apart.
 const named: Record<string, string> = {
@@ -156,18 +156,20 @@ const control = ['c', 'd', 'a', 'e', 'u']
 // it, where can says which keys the computer types and line is what the
 // line over the keys holds: a key it types goes as that key; a character it
 // does not, and any after a line, goes into the line, to keep the order the
-// person typed in. Shift+Escape leaves the screen, as Escape is the agent's.
-// It leaves to the browser and the system a key with Alt or ⌘, one that
-// composes a character, ^C over text the person selected, which copies it,
-// and any key the computer does not type.
+// person typed in. Ctrl+] leaves the screen, as it leaves telnet: Escape,
+// with Shift or not, is the agent's. Where ] takes another key, the key
+// where it is on an American keyboard leaves too. It leaves to the browser
+// and the system a key with Alt or ⌘, one that composes a character, ^C
+// over text the person selected, which copies it, and any key the computer
+// does not type.
 export function typing(e: Typed, can: (key: string) => boolean, line: string, selected: boolean): Typing | undefined {
   if (e.isComposing || e.metaKey || e.altKey) return undefined
   if (e.ctrlKey) {
+    if (e.key === ']' || e.code === 'BracketRight') return { leave: true }
     const letter = e.key.toLowerCase()
     const key = `C-${letter}`
     return control.includes(letter) && !(letter === 'c' && selected) && can(key) ? { key } : undefined
   }
-  if (e.key === 'Escape' && e.shiftKey) return { leave: true }
   if (e.key === ' ') return !line && can('Space') ? { key: 'Space' } : { text: ' ' }
   const key = e.key === 'Tab' ? (e.shiftKey ? 'BTab' : 'Tab') : named[e.key]
   if (key) return can(key) ? { key } : undefined
