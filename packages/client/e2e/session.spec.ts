@@ -1,20 +1,16 @@
 import { appendFileSync } from 'node:fs'
-import { expect, type Locator } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import {
   api,
-  atEnd,
   back,
-  chevron,
   copied,
   copies,
   desktop,
   docs,
-  edgesOf,
   fingered,
   hold,
   idle,
   inbox,
-  keylinesOf,
   long,
   open,
   ops,
@@ -22,14 +18,10 @@ import {
   paragraphs,
   placesAs,
   prompt,
-  readUp,
   refuseWhole,
-  row,
-  settled,
   shownAt,
   tap,
   test,
-  turned,
   web,
 } from './helpers'
 import { addTurn, attach, fakes, paneOf, person, said, serves, session, titles, tmux, tmuxOn } from './world'
@@ -38,32 +30,125 @@ import { addTurn, attach, fakes, paneOf, person, said, serves, session, titles, 
 // share the agents.
 test.describe.configure({ mode: 'serial' })
 
+// What the page says, as assistive technology reads it, whichever layout
+// shows it.
+const spoken = (page: Page) => page.getByRole('status')
+
+// The lens a session shows, by its name in the segmented control.
+const lens = (page: Page, name: 'Turns' | 'Screen' | 'Changes') => page.getByRole('tab', { name, exact: true })
+
+// The screen of the pane that shows a session.
+const screen = (page: Page) => page.getByRole('document', { name: /^Screen of / })
+
+// The bar at a session's foot that decides what it asks, and the blocks in
+// its turns that say what it asks.
+const bar = (page: Page) => page.getByRole('region', { name: 'Decide what it asks' })
+const asks = (page: Page) => page.locator('.doc .ask')
+
+// A section of the turns whose prompts hold text.
+const turnOf = (page: Page, text: string) =>
+  page.locator('section.turn', { has: page.locator('.p-text', { hasText: text }) })
+
+// What the turns scroll in.
+const turns = (page: Page) => page.locator('.turns')
+
+// A page comes in over the one it leaves, which stays a moment, inert, as
+// it goes: alone waits until the page of the name given is the only one.
+const alone = (page: Page, name: string | RegExp) => expect(page.locator('.p-t')).toHaveText([name])
+
+// unfold shows the rows of idle sessions, which the list folds.
+async function unfold(page: Page) {
+  const idle = page.getByRole('region', { name: 'Idle' })
+  await expect(idle).toBeVisible()
+  const fold = idle.getByRole('button', { expanded: false })
+  if (await fold.count()) await fold.click()
+}
+
+/** Whether what scrolls shows its end. */
+const atEnd = (page: Page) => turns(page).evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 2)
+
+// readUp scrolls the turns up to their top a little at a time, as a finger
+// does, and gives where it got to and the heights the island at their foot
+// had on the way.
+const readUp = (page: Page) =>
+  turns(page).evaluate(async (e) => {
+    e.dispatchEvent(new WheelEvent('wheel'))
+    const island = document.querySelector('.island')
+    const heights = new Set<number>()
+    for (let i = 0; i < 600 && e.scrollTop > 0; i++) {
+      e.scrollTop -= 80
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      heights.add(Math.round(island?.getBoundingClientRect().height ?? 0))
+    }
+    return { top: e.scrollTop, heights: [...heights] }
+  })
+
+// chevron says where the chevron of a control that shows more sits: how
+// far after its words, and how far short of the right edge of the room the
+// control gives what it holds.
+const chevron = (control: Locator) =>
+  control.evaluate((e) => {
+    const icon = e.querySelector('svg.i')?.getBoundingClientRect()
+    const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    let words = 0
+    for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+      if (!t.textContent?.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(t)
+      words = Math.max(words, range.getBoundingClientRect().right)
+    }
+    const box = e.getBoundingClientRect()
+    const room = box.right - Number.parseFloat(getComputedStyle(e).paddingRight)
+    return { after: (icon?.left ?? 0) - words, short: room - (icon?.right ?? 0) }
+  })
+
+/** Whether a control's chevron is turned, as it is while what it folds shows. */
+const turned = (control: Locator) =>
+  control.locator('svg.i').evaluate((e) => {
+    const s = getComputedStyle(e)
+    return s.rotate !== 'none' || s.transform !== 'none'
+  })
+
+/** The left edge of an element's box. */
+const leftOf = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().left)
+
+/** How light a colour the browser computed is, from 0 to 1. */
+const lightness = (color: string) => {
+  const ok = color.match(/^oklch\(([\d.]+)(%?)/)
+  if (ok) return Number(ok[1]) / (ok[2] ? 100 : 1)
+  const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map(Number)
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+}
+
 test('goes back where the person came from, as the browser would', async ({ page }) => {
   await paired(page)
   // A session opened from a link goes up to the sessions in its place.
   await open(page, web)
-  await expect(page.locator('header .name')).toHaveText('web')
+  await expect(page.locator('.p-t')).toBeVisible()
   const entries = await page.evaluate(() => history.length)
   await back(page)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Now' })).toBeVisible()
   expect(await page.evaluate(() => history.length)).toBe(entries)
-  // One opened from the inbox goes back to it, and forward to it again.
+  // One opened from the list goes back to it, and forward to it again.
+  await unfold(page)
   await tap(page, api)
-  await expect(page.locator('header .name')).toHaveText('api')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await back(page)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Now' })).toBeVisible()
   await page.goForward()
-  await expect(page.locator('header .name')).toHaveText('api')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await expect(page.locator('.p-t')).toBeVisible()
   if (!serves('start')) return
   // What a session opens goes back to it, and it to the inbox, across a reload.
   await page.getByRole('button', { name: 'More' }).click()
   await page.getByRole('menuitem', { name: 'New agent here' }).click()
-  await expect(page.getByRole('heading', { name: 'New agent' })).toBeVisible()
+  const sheet = page.getByRole('dialog', { name: 'Start an agent' })
+  await expect(sheet).toBeVisible()
   await page.reload()
+  await sheet.getByRole('button', { name: 'Close' }).click()
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await back(page)
-  await expect(page.locator('header .name')).toHaveText('api')
-  await back(page)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Now' })).toBeVisible()
 })
 
 test("shows a session's turns, and what agents write as Markdown that stays text", async ({ page }) => {
@@ -107,9 +192,12 @@ test("shows a session's turns, and what agents write as Markdown that stays text
   await expect(reply.locator('img, script, a[href^="javascript"]')).toHaveCount(0)
   expect(dialogs).toBe(0)
 
-  const peer = page.locator('.prompt.from').last()
-  await expect(peer.locator('.who')).toHaveText('from an agent')
-  await expect(peer).toHaveClass(/folded/)
+  // An agent's prompt says which agent sent it, without the line tmag wrote
+  // over it, and folds where it is long.
+  const peer = page.locator('.p.is-from').last()
+  await expect(peer.locator('.p-tag')).toContainText('codex')
+  await expect(peer.locator('.p-text')).toHaveText(/^step 0\n/)
+  await expect(peer).toHaveClass(/is-folded/)
   // Its words carry a chevron right after them, which turns as all shows.
   const all = peer.getByRole('button', { name: 'Show all' })
   const after = (await chevron(all)).after
@@ -118,7 +206,7 @@ test("shows a session's turns, and what agents write as Markdown that stays text
   await all.evaluate((e) => e.scrollIntoView({ block: 'center' }))
   expect(await fingered(all)).toBe(true)
   await all.click()
-  await expect(peer).not.toHaveClass(/folded/)
+  await expect(peer).not.toHaveClass(/is-folded/)
   await expect.poll(() => turned(peer.getByRole('button', { name: 'Show less' }))).toBe(true)
 })
 
@@ -139,20 +227,20 @@ test('says at the top of the turns that they are its last 20, where a read gave 
     },
   )
   await open(page, api)
-  await expect(page.locator('.turn')).toHaveCount(20)
-  const older = page.locator('.timeline > .older')
+  await expect(page.locator('.doc .turn')).toHaveCount(20)
+  const older = page.locator('.doc > .older')
   await expect(older).toHaveText('Its last 20 turns')
   await older.scrollIntoViewIfNeeded()
   const box = await older.boundingBox()
-  const first = await page.locator('.turn').first().boundingBox()
+  const first = await page.locator('.doc .turn').first().boundingBox()
   expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThan(first?.y ?? 0)
-  const look = await older.evaluate((e) => [getComputedStyle(e).fontSize, getComputedStyle(e).color])
-  const quiet = await page.locator('header .meta').evaluate((e) => getComputedStyle(e).color)
-  expect(look).toEqual(['13px', quiet])
+  // It says so as quietly as the line under the session's name.
+  const look = (el: Locator) => el.evaluate((e) => getComputedStyle(e).color)
+  expect(await look(older)).toBe(await look(page.locator('.p-sub .meta')))
   // Fewer are all there are.
   many = 19
   await page.reload()
-  await expect(page.locator('.turn')).toHaveCount(19)
+  await expect(page.locator('.doc .turn')).toHaveCount(19)
   await expect(older).toHaveCount(0)
 })
 
@@ -160,8 +248,10 @@ test('shows a prompt it sent until its turns show it, and then only there', asyn
   await paired(page)
   await open(page, docs)
   await expect(page.getByText('Reading its turns…')).toHaveCount(0)
-  const sent = page.locator('.prompt.sent')
-  const shown = page.locator('.prompt:not(.sent)', { hasText: /^block$/ })
+  // With nothing written, there is nothing to send.
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
+  const sent = page.locator('.p.is-sent')
+  const shown = page.locator('.p:not(.is-sent) .p-text', { hasText: /^block$/ })
   const before = await shown.count()
   // The turns read after the send come late, as over a slow network.
   await page.route(
@@ -173,8 +263,9 @@ test('shows a prompt it sent until its turns show it, and then only there', asyn
   )
   await prompt(page, 'block')
   try {
-    await expect(sent.locator('.who')).toHaveText('sent')
-    await expect(sent).toContainText('block')
+    await expect(sent.locator('.p-sub')).toHaveText('· sent')
+    await expect(sent.locator('.p-text')).toHaveText('block')
+    await expect(sent.locator('.p-note')).toHaveText(/^It (starts a turn with this|reads this at its next step)$/)
     // Pi's turn waits on its dialog: only its turns showing the prompt take
     // it away.
     await expect(sent).toHaveCount(0)
@@ -195,11 +286,11 @@ test('shows a prompt Claude Code folded as a paste as it was sent, in the turn i
   const text = 'A report in lines:\n- the first\n- the second\nsleep while it is read'
   await prompt(page, text)
   try {
-    await expect(page.locator('.running .word')).toHaveText('working')
+    await expect(page.locator('.progress .pr-tool')).toHaveText('working')
     await expect
-      .poll(() => page.locator('.turn').last().locator('.prompt .text').textContent(), { timeout: 10_000 })
+      .poll(() => page.locator('section.turn').last().locator('.p-text').first().textContent(), { timeout: 10_000 })
       .toBe(text)
-    await expect(page.locator('.prompt.sent')).toHaveCount(0)
+    await expect(page.locator('.p.is-sent')).toHaveCount(0)
     expect(session(api)?.state).toBe('working')
   } finally {
     tmux('send-keys', '-t', paneOf(api).id, '/end', 'Enter')
@@ -209,7 +300,7 @@ test('shows a prompt Claude Code folded as a paste as it was sent, in the turn i
 test('reads the turn that ended again until its reply is written', async ({ page }, info) => {
   await paired(page)
   await open(page, docs)
-  await expect(page.locator('.timeline')).toBeVisible()
+  await expect(page.locator('.doc')).toBeVisible()
   // For half a second after the turn ends, its reply is not written yet, as
   // Claude Code may write it after its Stop hook, and no event follows.
   const text = `a short task on ${info.project.name}`
@@ -232,30 +323,40 @@ test('reads the turn that ended again until its reply is written', async ({ page
   await expect(page.locator('.reply').last()).toHaveText(`answered: ${text}`)
 })
 
-test('allows a permission, and the title counts what waits', async ({ page }) => {
+test('allows a permission from the bar at its foot, and the title counts what waits', async ({ page }) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  const card = page.locator('.card')
-  await expect(card.getByRole('heading')).toHaveText('Allow Bash?')
-  await expect(card.locator('.asks pre').first()).toHaveText('date')
+  // The turns say what it asks; the bar, two rows over the foot, decides it.
+  const ask = asks(page)
+  await expect(ask.locator('.ask-kind')).toHaveText('· Bash')
+  await expect(ask.locator('.ask-cmd')).toHaveText('date')
+  await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
+  await expect(bar(page).locator('.db-detail')).toHaveText('date')
+  expect((await bar(page).boundingBox())?.height).toBe(100)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
   await expect(page).toHaveTitle('(1) tmag')
-  await card.getByRole('button', { name: 'Allow' }).click()
-  await expect(card).toHaveCount(0)
-  // What it did, in the words a row says it with, but the name the screen shows.
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Allowed')
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
+  await expect(ask).toHaveCount(0)
+  // What it did, in the words a row says it with, and in a line of the turn.
+  await expect(spoken(page)).toHaveText('Allowed')
+  await expect(page.locator('.doc .decided').last()).toContainText('Allowed')
+  await expect(page.locator('.doc .decided b').last()).toHaveText('Bash')
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
   await expect(page).toHaveTitle('tmag')
+  // The box to prompt it comes back in its place.
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 })
 
-test('keeps what is typed in a card while the watch reports other sessions, and denies with it', async ({ page }) => {
+test('keeps the note typed in the bar while the watch reports other sessions, and denies with it', async ({ page }) => {
   const [c] = await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  // Deny opens a field for a reason, which takes the keyboard.
-  await page.getByRole('button', { name: 'Deny…' }).click()
+  // Deny opens a field for a note in the bar, which takes the keyboard.
+  await bar(page).getByRole('button', { name: 'Deny…' }).click()
   const reason = page.getByRole('textbox', { name: 'Reason' })
   await expect(reason).toBeFocused()
+  await expect(reason).toHaveAttribute('placeholder', 'Tell Claude Code why (optional)')
   await page.keyboard.type('half a rea')
   // Another session starts and ends a turn while the person types.
   await page.evaluate(
@@ -273,29 +374,31 @@ test('keeps what is typed in a card while the watch reports other sessions, and 
   await page.keyboard.type('son')
   await expect(reason).toBeFocused()
   await expect(reason).toHaveValue('half a reason')
-  await page.getByRole('button', { name: 'Deny' }).click()
-  await expect(page.locator('.card')).toHaveCount(0)
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Denied')
+  await bar(page).getByRole('button', { name: 'Deny', exact: true }).click()
+  await expect(asks(page)).toHaveCount(0)
+  await expect(spoken(page)).toHaveText('Denied')
+  await expect(page.locator('.doc .decided .dec-note').last()).toHaveText('“half a reason”')
   await expect.poll(() => said(api).at(-1)).toBe('hook:deny:half a reason')
 })
 
-test('answers a question', async ({ page }) => {
+test('answers a question in the turns, which the bar submits once each has an answer', async ({ page }) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'ask')
-  const card = page.locator('.card')
-  await expect(card.locator('legend')).toHaveText('Pick a color')
-  await card.getByRole('button', { name: 'Answer' }).click()
-  await expect(card.getByRole('alert')).toHaveText('Answer each question.')
-  await card.getByRole('button', { name: 'blue' }).click()
-  await expect(card.getByRole('button', { name: 'blue' })).toHaveAttribute('aria-pressed', 'true')
-  await card.getByRole('button', { name: 'Answer' }).click()
-  await expect(card).toHaveCount(0)
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Answered: blue')
+  const ask = asks(page)
+  await expect(ask.locator('legend')).toContainText('Pick a color')
+  const submit = bar(page).getByRole('button', { name: 'Submit' })
+  await expect(submit).toBeDisabled()
+  const blue = ask.getByRole('radio', { name: /^blue/ })
+  await blue.click()
+  await expect(blue).toHaveAttribute('aria-checked', 'true')
+  await submit.click()
+  await expect(ask).toHaveCount(0)
+  await expect(spoken(page)).toHaveText('Answered: blue')
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow Pick a color=blue')
 })
 
-test('ends the turns in what a session asks, which the person reads up from, the dock holding still', async ({
+test('ends the turns in what a session asks, which the person reads up from, the bar holding still', async ({
   page,
 }, info) => {
   await paired(page)
@@ -309,28 +412,31 @@ test('ends the turns in what a session asks, which the person reads up from, the
     })
   await open(page, api)
   await prompt(page, 'block')
-  // Its card ends the turns, in view, and the dock holds the box to prompt
-  // alone.
-  const card = page.locator('.timeline .card')
-  await expect(card.getByRole('heading')).toHaveText('Allow Bash?')
-  await expect(card).toBeInViewport()
-  await expect(page.locator('.dock .card, .dock .ask-row')).toHaveCount(0)
+  // What it asks ends the turns, in view, and the bar decides it alone.
+  const ask = asks(page)
+  await expect(ask.locator('.ask-cmd')).toHaveText('date')
+  await expect(ask).toBeInViewport()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
   expect(await atEnd(page)).toBe(true)
-  await expect(page.locator('.to-newest')).toHaveCount(0)
+  const end = page.getByRole('button', { name: 'Go to the end' })
+  await expect(end).toHaveCount(0)
   // Read up a little at a time, the turns reach their top, and nothing at
   // the foot changes on the way.
   const { top, heights } = await readUp(page)
   expect(top).toBe(0)
   expect(heights).toHaveLength(1)
-  await expect(page.locator('.timeline .older, .timeline .turn').first()).toBeInViewport()
-  // Away from it, a pill says what it asks, and goes back to it.
-  const back = page.locator('.to-newest')
-  await expect(back).toHaveText('asks permission')
-  await expect(back).toHaveCSS('background-color', 'rgb(216, 27, 96)')
-  await back.click()
-  await expect(card).toBeInViewport()
-  await expect(back).toHaveCount(0)
-  await card.getByRole('button', { name: 'Allow' }).click()
+  await expect(page.locator('.doc .older, .doc .turn').first()).toBeInViewport()
+  // Away from it, a way back to the end, as the bar's line is.
+  await end.click()
+  await expect(ask).toBeInViewport()
+  await expect(end).toHaveCount(0)
+  await turns(page).evaluate((e) => {
+    e.dispatchEvent(new WheelEvent('wheel'))
+    e.scrollTop = 0
+  })
+  await bar(page).locator('.db-label').click()
+  await expect(ask).toBeInViewport()
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
 
@@ -338,31 +444,59 @@ test('opens a session at the start of its last turn where that turn is longer th
   page,
 }, info) => {
   await paired(page)
-  const long = `Write it long on ${info.project.name}`
-  addTurn(api, { id: `p-long-${info.project.name}`, prompt: long, reply: paragraphs(30, 'long') })
+  const text = `Write it long on ${info.project.name}`
+  addTurn(api, { id: `p-long-${info.project.name}`, prompt: text, reply: paragraphs(30, 'long') })
   await open(page, api)
-  // Its prompt shows right under the bar, and a way to the end over the foot.
-  const first = page.locator('.turn').last().locator('.prompt').first()
-  await expect(first).toHaveText(long)
+  // Its prompt shows right under the head, where what scrolls starts clear
+  // of it, and a way to the end over the foot.
+  const last = page.locator('section.turn').last()
+  const first = last.locator('.p-text').first()
+  await expect(first).toHaveText(text)
   await expect(first).toBeInViewport()
+  const under = () =>
+    last.locator('.band').evaluate((e) => {
+      const scroll = e.closest('.turns') as HTMLElement
+      const top = scroll.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(scroll).paddingTop)
+      return e.getBoundingClientRect().top - top
+    })
   // WebKit scrolls by whole pixels, over a reply whose lines are not.
-  const bar = await page.locator('.screen > .bar-top').boundingBox()
-  const under = async () => ((await first.boundingBox())?.y ?? 0) - (bar?.y ?? 0) - (bar?.height ?? 0)
-  await expect.poll(async () => Math.abs((await under()) - 8)).toBeLessThanOrEqual(1)
+  await expect.poll(async () => Math.abs(await under())).toBeLessThanOrEqual(1)
   expect(await atEnd(page)).toBe(false)
-  const back = page.locator('.to-newest')
-  await expect(back).toHaveText('')
-  await expect(back).toHaveAccessibleName('Go to the end')
-  expect(await fingered(back)).toBe(true)
-  await back.click()
+  const end = page.getByRole('button', { name: 'Go to the end' })
+  await expect(end).toBeVisible()
+  expect(await fingered(end)).toBe(true)
+  await end.click()
   await expect.poll(() => atEnd(page)).toBe(true)
-  await expect(back).toHaveCount(0)
+  await expect(end).toHaveCount(0)
   // A short last turn shows at the end, under what came before it.
   addTurn(api, { id: `p-short-${info.project.name}`, prompt: `And short on ${info.project.name}`, reply: 'Done.' })
   await page.reload()
-  await expect(page.locator('.turn').last().locator('.reply')).toHaveText('Done.')
+  await expect(page.locator('section.turn').last().locator('.reply')).toHaveText('Done.')
   await expect.poll(() => atEnd(page)).toBe(true)
-  await expect(page.locator('.to-newest')).toHaveCount(0)
+  await expect(end).toHaveCount(0)
+})
+
+test('shows the turns before the last that ended a line each, which opens it whole', async ({ page }, info) => {
+  await paired(page)
+  const name = info.project.name
+  addTurn(api, {
+    id: `p-line-1-${name}`,
+    prompt: `Which tests flake on ${name}?\nList them.`,
+    reply: `\`\`\`sh\ngo test ./...\n\`\`\`\n\nThree flake on ${name}: the watch, the pairing and the reply.`,
+  })
+  addTurn(api, { id: `p-line-2-${name}`, prompt: `Fix them on ${name}`, reply: `Fixed on ${name}.` })
+  await open(page, api)
+  await expect(turnOf(page, `Fix them on ${name}`).locator('.reply')).toHaveText(`Fixed on ${name}.`)
+  // The one before is a line: its prompt's first line, and its reply's
+  // first words that are not code.
+  const line = page.locator('button.turn-c', { hasText: `Which tests flake on ${name}?` })
+  await expect(line).toHaveAttribute('aria-expanded', 'false')
+  await expect(line.locator('.tc-p')).toHaveText(`Which tests flake on ${name}?`)
+  await expect(line.locator('.tc-2')).toHaveText(`Three flake on ${name}: the watch, the pairing and the reply.`)
+  await line.click()
+  const whole = turnOf(page, `Which tests flake on ${name}?`)
+  await expect(whole.locator('.reply figure pre')).toHaveText('go test ./...\n')
+  await expect(line).toHaveCount(0)
 })
 
 test('stays at the end of the turns as a keyboard takes their room, and where the person reads away from it', async ({
@@ -376,7 +510,7 @@ test('stays at the end of the turns as a keyboard takes their room, and where th
       reply: paragraphs(2, `keys ${i}`),
     })
   await open(page, api)
-  const reply = page.locator('.turn').last().locator('.reply')
+  const reply = page.locator('section.turn').last().locator('.reply')
   await expect(reply).toContainText('keys 19, paragraph 1')
   await expect.poll(() => atEnd(page)).toBe(true)
   // The keyboard opens under the end of the reply the person answers, which
@@ -385,7 +519,7 @@ test('stays at the end of the turns as a keyboard takes their room, and where th
   // waits for the room to have it.
   const size = page.viewportSize() ?? { width: 390, height: 844 }
   const box = page.getByRole('textbox', { name: 'Message' })
-  const scroll = page.locator('main.scroll')
+  const scroll = turns(page)
   const room = () => scroll.evaluate((e) => e.clientHeight)
   const full = await room()
   await box.click()
@@ -409,27 +543,33 @@ test('stays at the end of the turns as a keyboard takes their room, and where th
   await page.setViewportSize(size)
 })
 
-test('opens the card of what a session asks from a row over its screen and its changes', async ({ page }) => {
+test('shows what a session asks in the turns from a line over its screen and the bar over its changes', async ({
+  page,
+}) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  await expect(page.locator('.timeline .card')).toHaveCount(1)
-  for (const tab of serves('changes') ? ['Screen', 'Changes'] : ['Screen']) {
-    await page.getByRole('button', { name: tab }).click()
-    // One line in the dock, whatever is shown above it.
-    const row = page.locator('.dock .ask-row')
-    await expect(row).toHaveText('Allow Bash?')
-    expect((await row.boundingBox())?.height).toBe(44)
-    await expect(page.locator('.dock .card')).toHaveCount(0)
-    await row.click()
-    await expect(page.getByRole('button', { name: 'Turns' })).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('.timeline .card.focus')).toBeInViewport()
-    await expect(page.locator('.dock .ask-row')).toHaveCount(0)
+  await expect(asks(page)).toHaveCount(1)
+  // Over its screen, a line over the keys says what it asks.
+  await lens(page, 'Screen').click()
+  const strip = page.locator('.strip')
+  await expect(strip.locator('.db-kind')).toHaveText('Bash')
+  await expect(bar(page)).toHaveCount(0)
+  await strip.getByRole('button', { name: 'Decide' }).click()
+  await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.doc .ask.is-sel')).toBeInViewport()
+  // Over its changes, the bar decides it, and its line shows it.
+  if (serves('changes')) {
+    await lens(page, 'Changes').click()
+    await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
+    await bar(page).locator('.db-label').click()
+    await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
+    await expect(page.locator('.doc .ask.is-sel')).toBeInViewport()
   }
-  await page.locator('.card.focus').getByRole('button', { name: 'Allow' }).click()
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
   // Answered here, it is not a request the link names that is no longer open.
-  await expect(page.locator('.card.muted')).toHaveCount(0)
+  await expect(page.getByText('The request this link names is no longer open.')).toHaveCount(0)
 })
 
 test('stops a turn, and shows the screen of its pane', async ({ page }) => {
@@ -437,16 +577,16 @@ test('stops a turn, and shows the screen of its pane', async ({ page }) => {
   await open(page, api)
   // A turn that runs until it is stopped, whatever the time a step takes.
   await prompt(page, 'sleep on a long task')
-  await expect(page.locator('.running .word')).toHaveText('working')
-  await expect(page.locator('.running .running-time')).toHaveText(/ · \d+s$/)
-  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(page.locator('.progress .pr-tool')).toHaveText('working')
+  await expect(page.locator('.progress .pr-time')).toHaveText(/^\d+s$/)
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
   await expect.poll(() => said(api).at(-1)).toBe('interrupted')
-  await expect(page.locator('.turn').last().locator('.no-reply')).toHaveText('Stopped')
+  await expect(page.locator('section.turn').last().locator('.marker')).toHaveText('Stopped')
 
-  await page.getByRole('button', { name: 'Screen' }).click()
-  await expect(page.locator('pre.terminal')).toContainText('ready')
-  await page.getByRole('button', { name: 'Turns' }).click()
-  await expect(page.locator('.timeline')).toBeVisible()
+  await lens(page, 'Screen').click()
+  await expect(screen(page)).toContainText('ready')
+  await lens(page, 'Turns').click()
+  await expect(page.locator('.doc')).toBeVisible()
 })
 
 test('says what a working agent works on, as its title says', async ({ page }) => {
@@ -459,9 +599,11 @@ test('says what a working agent works on, as its title says', async ({ page }) =
   const pane = paneOf(ops)
   const titled = () => tmuxOn('two', 'display-message', '-p', '-t', pane.id, '#{pane_title}').trim()
   await expect.poll(titled).toMatch(/^✳ (?!Claude Code$)/)
-  await expect(page.locator('.running .word')).toHaveText(titled().replace(/^✳ /, ''))
-  await page.getByRole('button', { name: 'Stop' }).click()
-  await expect(page.locator('.running')).toHaveCount(0)
+  await expect(page.locator('.progress .pr-tool')).toHaveText(titled().replace(/^✳ /, ''))
+  // The session is named for it too while it works.
+  await expect(page.locator('.p-t')).toHaveText(titled().replace(/^✳ /, ''))
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(page.locator('.progress')).toHaveCount(0)
 })
 
 test("says in a line what a working agent does, with none of its screen's rows, and opens its screen from there", async ({
@@ -471,23 +613,24 @@ test("says in a line what a working agent does, with none of its screen's rows, 
   await paired(page)
   await open(page, api)
   await prompt(page, 'sleep while its line is read')
-  const line = page.locator('.timeline > .running a.running-line')
-  await expect(line.locator('.word')).toHaveText('working')
+  const line = page.locator('.doc .progress a.pr-line')
+  await expect(line.locator('.pr-tool')).toHaveText('working')
   // One line: the rows at the foot of an agent's screen are its own box
   // to prompt, which tells nothing of what it does.
-  const text = line.locator('.running-text')
-  expect(await text.evaluate((e) => e.getBoundingClientRect().height)).toBe(
-    await text.evaluate((e) => Number.parseFloat(getComputedStyle(e).lineHeight)),
-  )
-  await expect(page.locator('.timeline .terminal')).toHaveCount(0)
+  const text = line.locator('.pr-text')
+  const height = await text.evaluate((e) => e.getBoundingClientRect().height)
+  const one = await text.evaluate((e) => Number.parseFloat(getComputedStyle(e).lineHeight))
+  // Layout rounds a box to a sixty-fourth of a pixel.
+  expect(Math.abs(height - one)).toBeLessThan(0.1)
+  await expect(page.locator('.doc').getByRole('document')).toHaveCount(0)
   // A row that opens its screen ends in a chevron at its right edge.
   expect((await chevron(line)).short).toBeLessThanOrEqual(1)
   await line.click()
-  await expect(page.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('pre.terminal')).toBeVisible()
-  await page.getByRole('button', { name: 'Turns' }).click()
-  await page.getByRole('button', { name: 'Stop' }).click()
-  await expect(page.locator('.running')).toHaveCount(0)
+  await expect(lens(page, 'Screen')).toHaveAttribute('aria-selected', 'true')
+  await expect(screen(page)).toBeVisible()
+  await lens(page, 'Turns').click()
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(page.locator('.progress')).toHaveCount(0)
 })
 
 test('says in its own words why tmag refused a prompt, and keeps the prompt', async ({ page }) => {
@@ -498,49 +641,59 @@ test('says in its own words why tmag refused a prompt, and keeps the prompt', as
   await expect.poll(() => session(web)?.state).toBe('working')
   // Codex in a terminal takes a prompt only while it is idle.
   await prompt(page, 'meanwhile')
-  await expect(page.locator('.snackbar .snack-text')).toHaveText(
+  await expect(spoken(page)).toHaveText(
     'Not sent: Codex in a terminal takes no prompt while it works. Send it once it is idle.',
   )
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('meanwhile')
   tmux('send-keys', '-t', paneOf(web).id, '/end', 'Enter')
 })
 
-test('shows a session in tmux from the bar of a wide screen, or with g, where a terminal is attached, and on no phone', async ({
+test('shows a session in tmux from the head of a wide screen, or with g, where a terminal is attached, and on no phone', async ({
   page,
 }) => {
   test.skip(!serves('jump'), 'tmag shows a pane in tmux from a page after 0.8.0')
   await paired(page)
   await open(page, api)
   const show = page.getByRole('button', { name: 'Show in tmux' })
-  await expect(page.locator('.timeline')).toBeVisible()
+  await expect(page.locator('.doc')).toBeVisible()
   await expect(show).toHaveCount(0)
   await page.keyboard.press('g')
-  await expect(page.locator('.snackbar .snack-text')).toHaveCount(0)
+  await expect(spoken(page)).toHaveText('')
   await page.setViewportSize({ width: 1280, height: 800 })
-  // Its bar shows it in tmux, which its menu then leaves out.
+  // Its head shows it in tmux, which its menu then leaves out.
   await page.getByRole('button', { name: 'More' }).click()
   await expect(page.getByRole('menuitem', { name: 'Show in tmux' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   // No terminal is attached to the computer's tmux: nothing shows it.
   await show.click()
-  await expect(page.locator('.snackbar .snack-text')).toHaveText(
-    'Not shown: no terminal is attached to tmux there, or its pane closed.',
-  )
+  await expect(spoken(page)).toHaveText('Not shown: no terminal is attached to tmux there, or its pane closed.')
   const detach = attach()
   try {
     await expect.poll(() => tmux('list-clients', '-F', '#{client_name}').trim()).not.toBe('')
     await show.click()
-    await expect(page.locator('.snackbar .snack-text')).toHaveText('Shown in tmux')
+    await expect(spoken(page)).toHaveText('Shown in tmux')
     await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(api).id)
-    // g shows the one the page shows, a pane's too, from its bar alike.
+    // g shows the one the page shows.
     tmux('select-window', '-t', `main:${web.name}`)
     await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(web).id)
     await page.keyboard.press('g')
     await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(api).id)
+  } finally {
+    detach()
+  }
+})
+
+test("shows a pane in tmux from its head, as a session's", async ({ page }) => {
+  test.skip(!serves('jump'), 'tmag shows a pane in tmux from a page after 0.8.0')
+  await paired(page)
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const detach = attach()
+  try {
+    await expect.poll(() => tmux('list-clients', '-F', '#{client_name}').trim()).not.toBe('')
     tmux('select-window', '-t', `main:${web.name}`)
     await page.goto(`/#/p/${encodeURIComponent(paneOf(api).id)}`)
     await expect(page.getByRole('button', { name: 'More' })).toHaveCount(0)
-    await show.click()
+    await page.getByRole('button', { name: 'Show in tmux' }).click()
     await expect.poll(() => tmux('list-clients', '-F', '#{pane_id}').trim()).toBe(paneOf(api).id)
   } finally {
     detach()
@@ -557,12 +710,13 @@ test("puts the ways to copy a reply and to show all of it on the reply's keyline
     reply: 'Run this:\n\n```sh\ngo test ./internal/...\n```\n\nThen push.',
   })
   await open(page, api)
+  const reply = page.locator('.reply').last()
   const copy = page.getByRole('button', { name: 'Copy the reply' }).last()
   await expect(copy).toBeVisible()
-  await settled(copy)
-  const block = page.locator('.reply').last().locator('figure.code-block')
-  expect(Math.abs((await edgesOf(copy)).left - (await edgesOf(block)).left)).toBeLessThan(0.5)
-  expect(Math.abs((await edgesOf(copy)).left - (await keylinesOf(copy)).left)).toBeLessThan(0.5)
+  const block = reply.locator('figure.code')
+  const text = reply.locator('p').first()
+  await expect.poll(async () => Math.abs((await leftOf(copy)) - (await leftOf(block)))).toBeLessThan(0.5)
+  expect(Math.abs((await leftOf(copy)) - (await leftOf(text)))).toBeLessThan(0.5)
   await context.close()
 })
 
@@ -576,20 +730,23 @@ test('goes on to what waits with n, between what a session shows with 1, 2 and 3
   await page.keyboard.press('n')
   await expect(page).toHaveURL(inbox)
   person(`tmag send ${api.session} 'ended unseen'`)
-  await expect(row(page, api)).toHaveClass(/done/, { timeout: 15_000 })
+  await expect(page).toHaveTitle('(1) tmag', { timeout: 15_000 })
   await page.keyboard.press('n')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await expect(page.locator('.reply').last()).toHaveText('answered: ended unseen')
+  // Seen as it shows, it waits no more, and nothing else does.
+  await expect(page).toHaveTitle('tmag')
+  await expect(page.locator('.p-q')).toHaveCount(0)
   await page.keyboard.press('2')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/screen$`))
-  await expect(page.locator('pre.terminal')).toBeVisible()
+  await expect(lens(page, 'Screen')).toHaveAttribute('aria-selected', 'true')
   if (serves('changes')) {
     await page.keyboard.press('3')
     await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/changes$`))
   }
   await page.keyboard.press('1')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
-  await expect(page.locator('.timeline')).toBeVisible()
+  await expect(page.locator('.doc')).toBeVisible()
   // / goes to the message box, where every key is the person's, and Escape
   // leaves it.
   const box = page.getByRole('textbox', { name: 'Message' })
@@ -602,43 +759,233 @@ test('goes on to what waits with n, between what a session shows with 1, 2 and 3
   await page.keyboard.press('Escape')
   await expect(box).not.toBeFocused()
   // While a menu is open, its keys are its own.
-  if (serves('start')) {
-    await page.getByRole('button', { name: 'More' }).click()
-    await page.keyboard.press('2')
-    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
-    await page.keyboard.press('Escape')
-  }
-  // From a session, n goes on to what waits in its place, as its way on
-  // does, and nowhere once nothing else waits.
+  await page.getByRole('button', { name: 'More' }).click()
+  await page.keyboard.press('2')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await page.keyboard.press('Escape')
+  // From a session, n goes on to what waits, which the head counts while
+  // the person reviews, and nowhere once nothing else waits.
   person(`tmag send ${docs.session} 'ended unseen too'`)
-  await expect(page.getByRole('link', { name: 'Next that waits on you, of 1' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.p-q')).toHaveText('1 more', { timeout: 15_000 })
   await page.keyboard.press('n')
   await expect(page).toHaveURL(new RegExp(`#/s/${docs.session}$`))
+  await expect(page.locator('.p-q')).toHaveCount(0)
   await page.keyboard.press('n')
   await expect(page).toHaveURL(new RegExp(`#/s/${docs.session}$`))
+})
+
+test('reviews what waits one session after another: a decision brings the next up, and Next goes back after the last', async ({
+  page,
+}) => {
+  await paired(page)
+  await page.goto('/')
+  await expect(page).toHaveTitle('tmag')
+  // One session asks, and another ends a turn the person has not seen.
+  person(`tmag send ${api.session} block`)
+  await expect.poll(() => session(api)?.state).toBe('blocked')
+  person(`tmag send ${docs.session} 'ended unseen for review'`)
+  await expect(page).toHaveTitle('(2) tmag', { timeout: 15_000 })
+  await page.keyboard.press('n')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await expect(page.locator('.p-q')).toHaveText('1 more')
+  // Once what it asks is decided, the next that waits comes up in its place.
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  await expect(page).toHaveURL(new RegExp(`#/s/${docs.session}$`))
+  const entries = await page.evaluate(() => history.length)
+  // It rises over the one decided, which then leaves.
+  await alone(page, 'ended unseen for review')
+  await expect(page.locator('.reply').last()).toHaveText('answered: ended unseen for review')
+  // The turn decided ends while the person reads on, so it waits again.
+  await idle(api)
+  await expect(page.locator('.p-q')).toHaveText('1 more')
+  // With nothing written, the composer goes on; after the last, back to the list.
+  const next = page.getByRole('button', { name: 'Next', exact: true })
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Message' }).fill('a word')
+  await expect(next).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Message' }).fill('')
+  await next.click()
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await alone(page, 'block')
+  await expect(page.locator('.p-q')).toHaveCount(0)
+  await next.click()
+  await expect(page).toHaveURL(inbox)
+  expect(await page.evaluate(() => history.length)).toBe(entries)
 })
 
 test('opens the request a link names, and says when it is no longer open', async ({ page }) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  await expect(page.locator('.card')).toHaveCount(1)
+  await expect(asks(page)).toHaveCount(1)
   const request = session(api)?.requests[0]?.id ?? ''
-  // Over what the directory changed, the request takes one line; the link
+  // Over what the directory changed, the bar says what it asks; the link
   // that names it shows it at the end of the turns, in view.
   if (serves('changes')) {
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await expect(page.getByRole('link', { name: 'Allow Bash?' })).toBeVisible()
+    await lens(page, 'Changes').click()
+    await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
   }
   await page.goto(`/#/s/${api.session}/r/${request}`)
-  await expect(page.getByRole('button', { name: 'Turns' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.timeline .card.focus').getByRole('heading')).toHaveText('Allow Bash?')
-  await expect(page.locator('.card.focus')).toBeInViewport()
+  await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
+  const selected = page.locator('.doc .ask.is-sel')
+  await expect(selected.locator('.ask-cmd')).toHaveText('date')
+  await expect(selected).toBeInViewport()
   await page.goto(`/#/s/${api.session}/r/answered-before`)
-  await expect(page.locator('.timeline .card.muted')).toHaveText('The request this link names is no longer open.')
-  await expect(page.locator('.card.muted')).toBeInViewport()
-  await page.locator('.card:not(.muted)').getByRole('button', { name: 'Allow' }).click()
+  const gone = page.locator('.doc .asks .doc-note')
+  await expect(gone).toHaveText('The request this link names is no longer open.')
+  await expect(gone).toBeInViewport()
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
+test('goes from a session to the sessions it is tied to, from its menu, and back', async ({ page }) => {
+  test.skip(!serves('start'), 'tmag records asks where it starts agents, after 0.7.0')
+  await paired(page)
+  await open(page, web)
+  tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} --reply review the parser`, 'Enter')
+  const more = page.getByRole('button', { name: 'More' })
+  await more.click()
+  const owes = page.getByRole('menuitem', { name: 'owes a reply to api' })
+  await expect(owes).toBeVisible({ timeout: 15_000 })
+  await owes.click()
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await alone(page, /^tmag send /)
+  await more.click()
+  await expect(page.getByRole('menuitem', { name: 'asked web' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  // Back goes to the session it came from.
+  await back(page)
+  await expect(page).toHaveURL(new RegExp(`#/s/${web.session}$`))
+  await alone(page, 'review the parser')
+  await idle(web)
+  tmux('send-keys', '-t', `main:${web.name}`, `tmag reply ${api.session} done`, 'Enter')
+  await more.click()
+  await expect(owes).toHaveCount(0, { timeout: 15_000 })
+  await page.keyboard.press('Escape')
+})
+
+test('decides each of what a session asks at once, one after another from the bar', async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  const allowed = () => said(api).filter((line) => line === 'hook:allow').length
+  const before = allowed()
+  // Two reads at once, as parallel calls ask.
+  await prompt(page, 'block2')
+  await expect(asks(page)).toHaveCount(2)
+  const pager = bar(page).locator('.pager')
+  await expect(pager.locator('.num')).toHaveText('1/2')
+  const first = await page.locator('.doc .ask.is-sel').getAttribute('data-request')
+  await bar(page).getByRole('button', { name: 'Next request' }).click()
+  await expect(pager.locator('.num')).toHaveText('2/2')
+  await expect(page.locator('.doc .ask.is-sel')).not.toHaveAttribute('data-request', first ?? '')
+  await expect(bar(page).getByRole('button', { name: 'Next request' })).toBeDisabled()
+  // One decided, the bar decides the other, and the session asks on.
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
+  await expect(spoken(page)).toHaveText('Allowed')
+  await expect(asks(page)).toHaveCount(1)
+  await expect(page.locator('.doc .ask.is-sel')).toHaveAttribute('data-request', first ?? '')
+  await expect(pager).toHaveCount(0)
+  // A choice in the turns is the one the bar decides.
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(allowed).toBe(before + 2)
+  await expect(asks(page)).toHaveCount(0)
+})
+
+test('decides what a session asks with chords from anywhere on a wide screen, once its bar holds still', async ({
+  browser,
+}) => {
+  const { context, page } = await desktop(browser)
+  try {
+    await open(page, api)
+    // Counts the times the bar held still, which a moment is too short to poll for.
+    await page.evaluate(() => {
+      const w = window as unknown as { held: number }
+      w.held = 0
+      let was = false
+      new MutationObserver(() => {
+        const now = !!document.querySelector('.island.decision.arming')
+        if (now && !was) w.held++
+        was = now
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+    })
+    const held = () => page.evaluate(() => (window as unknown as { held: number }).held)
+    await prompt(page, 'block')
+    const decide = bar(page)
+    // As it shows it holds still for a moment, as tall as the composer was.
+    await expect.poll(held).toBe(1)
+    await expect(decide).not.toHaveClass(/arming/)
+    expect((await decide.boundingBox())?.height).toBe(52)
+    const no = decide.getByRole('button', { name: 'Deny…' })
+    await expect(no).toHaveAttribute('title', /^Deny with a note \(⇧(⌘|Ctrl)⌫\) · without one: (⌘|Ctrl)⌫$/)
+    // With Shift, the note opens, which Escape closes, back where it was;
+    // the bar holds still again as each changes what it does.
+    await page.keyboard.press('ControlOrMeta+Shift+Backspace')
+    const reason = page.getByRole('textbox', { name: 'Reason' })
+    await expect(reason).toBeFocused()
+    await expect.poll(held).toBe(2)
+    await page.keyboard.press('Escape')
+    await expect(reason).toHaveCount(0)
+    await expect(no).toBeFocused()
+    // Without, it denies.
+    await expect(decide).not.toHaveClass(/arming/)
+    await page.keyboard.press('ControlOrMeta+Backspace')
+    await expect.poll(() => said(api).at(-1)).toMatch(/^hook:deny/)
+    await idle(api)
+    // With Enter, it allows.
+    await prompt(page, 'block')
+    await expect(decide.getByRole('button', { name: 'Allow' })).toBeVisible()
+    await expect(decide).not.toHaveClass(/arming/)
+    await page.keyboard.press('ControlOrMeta+Enter')
+    await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  } finally {
+    await context.close()
+  }
+})
+
+test('sends the comments on its changes as a review, with what is written, from chips over the box', async ({
+  page,
+}) => {
+  await paired(page)
+  // Comments the person said on lines of its changes, as the tab keeps them.
+  const comment = (line: number, text: string) => ({
+    file: 'internal/parse.go',
+    line,
+    removed: false,
+    code: `x := ${line}`,
+    hash: line,
+    before: [],
+    after: [],
+    text,
+  })
+  const kept = [comment(3, 'Name it for what it parses'), comment(9, 'Drop this')]
+  await page.addInitScript(
+    ({ key, kept }) => {
+      if (!sessionStorage.getItem('seeded')) sessionStorage.setItem(key, kept)
+      sessionStorage.setItem('seeded', '1')
+    },
+    { key: `tmag.comments.a:/${docs.session}`, kept: JSON.stringify(kept) },
+  )
+  const sent: string[] = []
+  page.on('request', (r) => {
+    if (new URL(r.url()).pathname === '/v2/act') sent.push(r.postDataJSON().text)
+  })
+  await open(page, docs)
+  const chips = page.locator('.composer .chip')
+  await expect(chips).toHaveCount(2)
+  await expect(chips.first()).toContainText('parse.go:3')
+  await expect(chips.first().locator('.chip-t')).toHaveText('Name it for what it parses')
+  await page.getByRole('button', { name: 'Remove the comment on internal/parse.go:9' }).click()
+  await expect(chips).toHaveCount(1)
+  // With nothing written, the button sends the review alone; with words,
+  // they go first.
+  await expect(page.getByRole('button', { name: 'Send review' })).toBeEnabled()
+  await page.getByRole('textbox', { name: 'Message' }).fill('Look at these.')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(chips).toHaveCount(0)
+  expect(sent).toEqual(['Look at these.\n\ninternal/parse.go:3: Name it for what it parses\n> x := 3'])
+  await idle(docs)
 })
 
 test('holds the next prompt while one is on its way, from whichever screen it went', async ({ page }) => {
@@ -655,14 +1002,16 @@ test('holds the next prompt while one is on its way, from whichever screen it we
     },
   )
   await page.goto('/')
+  await unfold(page)
   await tap(page, docs)
   await prompt(page, 'on its way')
   await back(page)
+  await unfold(page)
   await tap(page, docs)
   await page.getByRole('textbox', { name: 'Message' }).fill('the next one')
-  await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
   release()
-  await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
   await expect.poll(() => said(docs)).toContain('on its way')
 })
 
@@ -690,16 +1039,16 @@ test('takes a prompt whose answer never comes as one that may or may not have go
     await expect.poll(() => said(docs).at(-1)).toBe('whose answer is lost')
     const message = page.getByRole('textbox', { name: 'Message' })
     await message.fill('the next one')
-    await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled()
     // Past the time tmag serve takes at most to answer an action.
     await page.clock.fastForward(150_000)
-    await expect(page.locator('.snackbar .snack-text')).toHaveText(
+    await expect(spoken(page)).toHaveText(
       'The computer did not say how it went, so it may or may not have happened: check before trying again.',
     )
     // The prompt comes back to its box, before what was written meanwhile,
     // for the person to send again or not; the page sent it once.
     await expect(message).toHaveValue('whose answer is lost\n\nthe next one')
-    await expect(page.getByRole('button', { name: 'Send' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
     expect(lost()).toBe(before + 1)
   } finally {
     answer.go()
@@ -709,48 +1058,42 @@ test('takes a prompt whose answer never comes as one that may or may not have go
 test("shows a session's screen or changes as its address says, and keeps it across a reload", async ({ page }) => {
   await paired(page)
   await page.goto(`/#/s/${api.session}/screen`)
-  await expect(page.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('pre.terminal')).toContainText('ready')
+  await expect(lens(page, 'Screen')).toHaveAttribute('aria-selected', 'true')
+  await expect(screen(page)).toContainText('ready')
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Screen' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(lens(page, 'Screen')).toHaveAttribute('aria-selected', 'true')
   // Switching takes no entry of its own: back leaves the session.
   const entries = await page.evaluate(() => history.length)
-  await page.getByRole('button', { name: 'Turns' }).click()
+  await lens(page, 'Turns').click()
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   expect(await page.evaluate(() => history.length)).toBe(entries)
   if (serves('changes')) {
-    await page.getByRole('button', { name: 'Changes' }).click()
+    await lens(page, 'Changes').click()
     await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/changes$`))
   }
 })
 
-test("lays the snackbar dark on a light page, and light on a dark one and over the computer's window", async ({
+test("says what another session waits for in a toast, dark over the computer's window and as the page is elsewhere", async ({
   page,
 }) => {
   await paired(page)
   await page.goto(`/#/s/${docs.session}/screen`)
-  await expect(page.locator('pre.terminal')).toContainText('ready')
+  await expect(screen(page)).toContainText('ready')
   person(`tmag send ${api.session} block`)
-  const snack = page.locator('.snackbar')
-  await expect(snack.locator('.snack-text')).toHaveText('api asks permission')
-  const look = () =>
-    snack.evaluate((e) => [
-      getComputedStyle(e).backgroundColor,
-      getComputedStyle(e).color,
-      getComputedStyle(e.querySelector('.snack-action') as Element).color,
-    ])
-  const inverse = ['rgb(224, 224, 224)', 'rgb(33, 33, 33)', 'rgb(63, 81, 181)']
-  await expect.poll(look).toEqual(inverse)
-  await page.getByRole('button', { name: 'Turns' }).click()
-  await expect.poll(look).toEqual(['rgb(50, 50, 50)', 'rgb(255, 255, 255)', 'rgb(159, 168, 218)'])
+  const toast = page.locator('.toast')
+  await expect(toast.locator('.toast-t')).toHaveText('api asks permission')
+  const light = () => toast.evaluate((e) => getComputedStyle(e).color).then(lightness)
+  await expect.poll(light).toBeGreaterThan(0.6)
+  await lens(page, 'Turns').click()
+  await expect.poll(light).toBeLessThan(0.4)
   await page.emulateMedia({ colorScheme: 'dark' })
-  await expect.poll(look).toEqual(inverse)
-  await snack.getByRole('link', { name: 'Open' }).click()
-  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(light).toBeGreaterThan(0.6)
+  await toast.getByRole('link', { name: 'Open' }).click()
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
 
-test("gives a session's title a line of its own, and says its branch on one line under it", async ({ page }) => {
+test("gives a session's name a line of its own, and says its branch on one line under it", async ({ page }) => {
   test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   // A project named as real ones are, on a branch named as real ones are.
   const top = '/home/me/src/tmux-agent-experience'
@@ -761,23 +1104,21 @@ test("gives a session's title a line of its own, and says its branch on one line
   }))
   await paired(page, '', 'two')
   await open(page, api)
-  const name = page.locator('header .name')
-  const meta = page.locator('header .meta')
-  await expect(name).toHaveText('tmux-agent-experience')
-  // What it does comes first, rest included, uncoloured; then its branch,
-  // since when, its agent and its computer.
+  const name = page.locator('.p-t')
+  const meta = page.locator('.p-sub .meta')
+  // Its agent comes first, then its branch, its computer, and what it does
+  // since when.
   await expect(meta).toHaveText(
-    /^idle · feat\/client-craft-keeps-its-caption-on-one-line · (now|\d+[smhd]) · Claude Code · localhost$/,
+    /^claude(Claude Code)? · feat\/client-craft-keeps-its-caption-on-one-line · .+ · idle (now|\d+[smhd])$/,
   )
-  await expect(meta.locator('.word')).toHaveCount(0)
-  // Nothing shares the title's line but the bar's actions.
+  await expect(meta.locator('.tag')).toHaveAttribute('title', 'Claude Code')
+  // Nothing shares the name's line but the bar's actions.
   const title = await name.boundingBox()
   const line = await meta.boundingBox()
   expect((title?.y ?? 0) + (title?.height ?? 0)).toBeLessThanOrEqual(line?.y ?? 0)
-  await expect(page.locator('header .place')).toHaveCount(1)
-  await expect(meta.locator('.place')).toHaveCount(1)
+  await expect(page.locator('.p-head .br')).toHaveCount(1)
   // The line is one, cut at its end where it runs past the bar.
-  const cut = await meta.evaluate((e) => ({
+  const cut = await page.locator('.p-tstack > .p-sub').evaluate((e) => ({
     height: e.getBoundingClientRect().height,
     line: Number.parseFloat(getComputedStyle(e).lineHeight),
     ellipsis: getComputedStyle(e).textOverflow,
@@ -788,15 +1129,43 @@ test("gives a session's title a line of its own, and says its branch on one line
   expect(cut.over).toBe(true)
 })
 
-test("gives a session's views a segmented control under its line, each label in the middle of a finger's target", async ({
+test("names a session by its last prompt's first line, without the line tmag writes over an agent's", async ({
+  browser,
+}, info) => {
+  const { context, page } = await desktop(browser)
+  try {
+    addTurn(api, {
+      id: `p-name-${info.project.name}`,
+      prompt: `Name it after this on ${info.project.name}\nand not this`,
+      reply: 'Named.',
+    })
+    await open(page, api)
+    const name = page.locator('.sh-title')
+    await expect(name).toHaveText(`Name it after this on ${info.project.name}`)
+    addTurn(api, {
+      id: `p-name-peer-${info.project.name}`,
+      peer: `[tmag] From codex 0b000000, another agent.\nFix the flaky test on ${info.project.name}\nwith care`,
+      reply: 'Fixed.',
+    })
+    await page.reload()
+    await expect(name).toHaveText(`Fix the flaky test on ${info.project.name}`)
+    // Its head says what it is beside its name, on one line.
+    await expect(page.locator('.sh-meta .tag')).toHaveAttribute('title', 'Claude Code')
+    await expect(page.locator('.d-stage-head .sh-g')).toBeVisible()
+  } finally {
+    await context.close()
+  }
+})
+
+test("gives a session's lenses a segmented control under its line, each label in the middle of a finger's target", async ({
   page,
 }) => {
   await paired(page)
   await open(page, api)
-  const tabs = page.locator('.tabs .tab')
+  const tabs = page.getByRole('tab')
   await expect(tabs.first()).toHaveText('Turns')
-  await expect(tabs.first()).toHaveAttribute('aria-pressed', 'true')
-  const meta = await page.locator('header .meta').boundingBox()
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true')
+  const meta = await page.locator('.p-sub .meta').boundingBox()
   const first = await tabs.first().boundingBox()
   for (const tab of await tabs.all()) {
     const box = await tab.evaluate((e) => {
@@ -816,7 +1185,9 @@ test("gives a session's views a segmented control under its line, each label in 
   }
 })
 
-test('scrolls nothing sideways on a phone: code, tables and the screen fit', async ({ page }, info) => {
+test('scrolls nothing sideways on a phone but a screen too wide to read: code and tables fit', async ({
+  page,
+}, info) => {
   await paired(page)
   addTurn(api, {
     id: 'p-wide',
@@ -837,7 +1208,7 @@ test('scrolls nothing sideways on a phone: code, tables and the screen fit', asy
     page.evaluate(() => {
       const wide: string[] = []
       if (document.documentElement.scrollWidth > document.documentElement.clientWidth) wide.push('page')
-      for (const e of document.querySelectorAll<HTMLElement>('main *')) {
+      for (const e of document.querySelectorAll<HTMLElement>('.p-page *')) {
         const s = getComputedStyle(e)
         if ((s.overflowX === 'auto' || s.overflowX === 'scroll') && e.scrollWidth > e.clientWidth + 1)
           wide.push(`${e.tagName.toLowerCase()}.${e.className}`)
@@ -845,12 +1216,14 @@ test('scrolls nothing sideways on a phone: code, tables and the screen fit', asy
       return wide
     })
   expect(await sideways()).toEqual([])
-  // A pane wider than the phone shows its columns fitted, or cut, never scrolled.
-  await page.getByRole('button', { name: 'Screen' }).click()
+  // A pane too wide for the phone at a size to read pans (D11): its ink is
+  // the one thing that scrolls sideways.
+  await lens(page, 'Screen').click()
   const tty = tmux('display-message', '-p', '-t', `main:${api.name}`, '#{pane_tty}').trim()
   appendFileSync(tty, `\r\n${'wide '.repeat(30)}${info.project.name}\r\n`)
-  await expect(page.locator('pre.terminal')).toContainText(info.project.name)
-  expect(await sideways()).toEqual([])
+  await expect(screen(page)).toContainText(info.project.name)
+  await expect(page.locator('.p-ink')).toHaveAttribute('data-mode', 'pan')
+  expect(await sideways()).toEqual(['div.p-ink'])
 })
 
 test('gives the columns of a table the room what they hold asks, so a value keeps to its line', async ({ page }) => {
@@ -892,21 +1265,21 @@ test('gives the columns of a table the room what they hold asks, so a value keep
   expect(await lines(notes.locator('td').last())).toBeGreaterThan(3)
 })
 
-test('approves a plan, which the card shows as the agent wrote it', async ({ page }) => {
+test('approves a plan, which the turns show as the agent wrote it', async ({ page }) => {
   test.skip(!fakes('plan'), 'the fake agent asks to approve a plan after 0.8.0')
   await paired(page)
   await open(page, api)
   await prompt(page, 'plan')
-  const card = page.locator('.card')
-  await expect(card.locator('.group-name')).toHaveText('Plan')
-  await expect(card.getByRole('heading', { level: 2 })).toHaveText('Approve the plan?')
-  await expect(card.locator('.plan h1')).toHaveText('Fix the parser')
-  await expect(card.locator('.plan ol > li')).toHaveCount(3)
+  const ask = asks(page)
+  await expect(ask.locator('.ask-kind')).toHaveText('· plan')
+  await expect(ask.locator('.plan h1')).toHaveText('Fix the parser')
+  await expect(ask.locator('.plan ol > li')).toHaveCount(3)
   // The session says what it asks, as its first request does: a plan to approve.
-  await expect(page.locator('header .meta .word')).toHaveText('asks to approve a plan')
-  await card.getByRole('button', { name: 'Approve' }).click()
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Approved')
-  await expect(card).toHaveCount(0)
+  await expect(page.locator('.p-sub .meta')).toContainText('asks to approve a plan')
+  await expect(bar(page).getByRole('button', { name: 'Keep planning…' })).toBeVisible()
+  await bar(page).getByRole('button', { name: 'Approve' }).click()
+  await expect(spoken(page)).toHaveText('Approved')
+  await expect(ask).toHaveCount(0)
   await expect.poll(() => said(api).at(-1)).toMatch(/^hook:allow/)
 })
 
@@ -927,17 +1300,17 @@ test('says when a request can no longer be answered from here, and opens the scr
   )
   await open(page, api)
   await prompt(page, 'block')
-  const card = page.locator('.card')
-  await expect(card).toContainText('tmag can no longer answer this from here.')
-  await expect(card.getByRole('button', { name: 'Allow' })).toHaveCount(0)
-  await card.getByRole('button', { name: 'Open its screen' }).click()
-  await expect(page.getByRole('button', { name: 'Screen', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('pre.terminal')).toBeVisible()
+  await expect(bar(page)).toContainText('tmag can no longer answer this from here.')
+  await expect(asks(page)).toContainText('Answer it in its terminal.')
+  await expect(bar(page).getByRole('button', { name: 'Allow' })).toHaveCount(0)
+  await bar(page).getByRole('button', { name: 'Open its screen' }).click()
+  await expect(lens(page, 'Screen')).toHaveAttribute('aria-selected', 'true')
+  await expect(screen(page)).toBeVisible()
   // The agent's own dialog still waits; answer it so that the session goes on.
   await page.unrouteAll({ behavior: 'ignoreErrors' })
   await page.goto(`/#/s/${api.session}`)
   await page.reload()
-  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
 
@@ -953,9 +1326,9 @@ test('copies a reply, and a block of code in it, as the agent wrote them', async
   await open(page, api)
   const clipboard = () => page.evaluate(() => navigator.clipboard.readText())
   await page.getByRole('button', { name: 'Copy the reply' }).last().click()
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
+  await expect(spoken(page)).toHaveText('Copied')
   await expect.poll(clipboard).toBe('Run this:\n\n```sh\ngo test ./internal/...\n```\n\nThen push.')
-  await page.locator('.reply').last().locator('figure.code-block [data-copy]').click()
+  await page.locator('.reply').last().locator('figure.code [data-copy]').click()
   await expect.poll(clipboard).toBe('go test ./internal/...\n')
 })
 
@@ -968,9 +1341,9 @@ test('copies a cut reply whole, and shows all of it, only while its turn is the 
   await open(page, api)
   const copy = () => page.getByRole('button', { name: 'Copy the reply' }).last().click()
   const last = async () => (await copied(page)).at(-1)
-  const turns = (url: URL) => url.pathname === '/v2/read' && url.searchParams.get('turns') === '20'
+  const read = (url: URL) => url.pathname === '/v2/read' && url.searchParams.get('turns') === '20'
   // A tmag that says it cut a reply is taken at its word.
-  await page.route(turns, async (route) => {
+  await page.route(read, async (route) => {
     const res = await route.fetch()
     const doc = await res.json()
     for (const t of doc.turns)
@@ -981,42 +1354,43 @@ test('copies a cut reply whole, and shows all of it, only while its turn is the 
   await expect(page.locator('.reply').last()).toHaveText('answered: say…')
   await idle(api)
   await copy()
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
+  await expect(spoken(page)).toHaveText('Copied')
   await expect.poll(last).toBe('answered: say it whole')
   // Asked once, tmag is asked no more for a turn whole.
   expect(refused).toHaveLength(1)
-  const turn = page.locator('.turn').last()
+  const turn = page.locator('section.turn').last()
   await turn.getByRole('button', { name: 'Show all of the reply' }).click()
   await expect(turn.locator('.reply')).toHaveText('answered: say it whole')
   await expect(turn.getByRole('button', { name: 'Show all of the reply' })).toHaveCount(0)
-  await page.unroute(turns)
+  await page.unroute(read)
   // A reply in three-byte characters, which tmag cuts a byte short of 16 KiB.
   const han = `zh${'中'.repeat(6000)}`
   await prompt(page, han)
   await expect(page.locator('.reply').last()).toContainText('answered: zh中中中', { timeout: 15_000 })
   await idle(api)
   await copy()
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
+  await expect(spoken(page)).toHaveText('Copied')
   await expect.poll(last).toBe(`answered: ${han}`)
   // The turn shown is no longer the last once another ended: what shows of
   // it is copied, and said to be cut.
   await prompt(page, `ORIGINAL ${'x'.repeat(17_000)}`)
   await expect(page.locator('.reply').last()).toContainText('answered: ORIGINAL', { timeout: 15_000 })
-  await page.route(turns, () => {})
+  await page.route(read, () => {})
   tmux('send-keys', '-t', paneOf(api).id, 'NEWER', 'Enter')
   await expect.poll(() => said(api).at(-1)).toBe('NEWER')
   await idle(api)
   await copy()
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied its first 16 KiB: tmag cut the rest.')
+  await expect(spoken(page)).toHaveText('Copied its first 16 KiB: tmag cut the rest.')
   await expect.poll(last).toBe(`answered: ORIGINAL ${'x'.repeat(16_381 - 19)}…`)
   expect(refused).toHaveLength(1)
-  // Read anew, it is not the last turn: asked for all of it, tmag refuses,
-  // the page says what it reads of it, and offers no more of it.
-  await page.unroute(turns)
+  // Read anew, it is not the last turn: opened, and asked for all of it,
+  // tmag refuses, the page says what it reads of it, and offers no more of it.
+  await page.unroute(read)
   await page.reload()
-  const original = page.locator('.turn', { has: page.locator('.prompt', { hasText: 'ORIGINAL' }) }).last()
+  await page.locator('button.turn-c', { hasText: 'ORIGINAL' }).last().click()
+  const original = turnOf(page, 'ORIGINAL').last()
   await original.getByRole('button', { name: 'Show all of the reply' }).click()
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('tmag on this computer reads only its first 16 KiB.')
+  await expect(spoken(page)).toHaveText('tmag on this computer reads only its first 16 KiB.')
   await expect(original.getByRole('button', { name: 'Show all of the reply' })).toHaveCount(0)
   await expect(original.getByRole('button', { name: 'Copy the reply' })).toBeVisible()
   expect(refused).toHaveLength(2)
@@ -1033,16 +1407,15 @@ test('shows all of a reply tmag cut, where it stays, and copies any reply tmag c
   const wholes: string[] = []
   page.on('request', (r) => new URL(r.url()).searchParams.has('turn') && wholes.push(r.url()))
   await open(page, api)
-  const turn = (text: string) => page.locator('.turn', { has: page.locator('.prompt', { hasText: text }) })
-  const one = turn(`Write it all on ${info.project.name}`)
-  const two = turn(`And more on ${info.project.name}`)
+  const one = turnOf(page, `Write it all on ${info.project.name}`)
+  const two = turnOf(page, `And more on ${info.project.name}`)
   const all = (t: Locator) => t.getByRole('button', { name: 'Show all of the reply' })
   const last = async () => (await copied(page)).at(-1)
   await expect(two.locator('.reply')).toContainText(`second on ${info.project.name}, line 0`)
   await expect(two.locator('.reply')).not.toContainText('The end of second')
   // All of the last reply unfolds under where the person reads, at the end
   // of the turns: the last line tmag left whole stays where it showed.
-  await page.locator('main.scroll').evaluate((e) => {
+  await turns(page).evaluate((e) => {
     e.scrollTop = e.scrollHeight
   })
   const lines = ((await two.locator('.reply').textContent()) ?? '').trim().split('\n')
@@ -1054,10 +1427,11 @@ test('shows all of a reply tmag cut, where it stays, and copies any reply tmag c
   await expect(all(two)).toHaveCount(0)
   await expect(page.getByText(`The end of second on ${info.project.name}.`)).not.toBeInViewport()
   expect(Math.abs((await shownAt(two.locator('.reply'), kept)) - before)).toBeLessThanOrEqual(1)
-  // A turn that is not the last is copied whole too.
+  // A turn that is not the last, opened, is copied whole too.
+  await page.locator('button.turn-c', { hasText: `Write it all on ${info.project.name}` }).click()
   await expect(one.locator('.reply')).not.toContainText('The end of first')
   await one.getByRole('button', { name: 'Copy the reply' }).click()
-  await expect(page.locator('.snackbar .snack-text')).toHaveText('Copied')
+  await expect(spoken(page)).toHaveText('Copied')
   await expect.poll(last).toBe(first)
   await all(one).click()
   await expect(one.locator('.reply')).toContainText(`The end of first on ${info.project.name}.`)
