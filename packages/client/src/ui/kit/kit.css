@@ -551,6 +551,9 @@
   .pop-item .i {
     color: var(--text-2);
   }
+  .pop-item[aria-checked="false"] .pop-mark {
+    visibility: hidden;
+  }
   [data-density="coarse"] .pop-item {
     min-height: 44px;
     font-size: 16px;
