@@ -192,13 +192,13 @@
     flex-direction: column;
   }
   /* The list's divider runs the pane's height, over its bar too. Its
-     column is a phone's, and so are its rows' washes, to its edges. */
+     column is a phone's, and so are its rows, washed to its edges. */
   .pane.list {
     box-shadow: inset -1px 0 0 var(--rule);
     --margin: 20px;
     --margin-end: 20px;
     --wash-inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
-    --wash-radius: 0;
+    --row-pad: 0px;
   }
   .pane.detail {
     --margin: 32px;
@@ -1019,47 +1019,52 @@
     border-top: 1px solid var(--rule);
   }
 
-  /* A directory, a row of a list: a folder's glyph on the keyline, its
-     name, and of a place agents ran in, where in its project, the branch
-     first, over its path, which keeps its end in sight where it is cut.
-     Its wash runs past the keylines, clear of the glyph and the words. */
-  .folder {
+  /* A row on the plane the person presses: what lights it, a pointer over
+     it, a press or the keyboard's ring, shows on its wash, which keeps to
+     the row's box or runs to the screen's edges (--wash-inset), never to a
+     line of its own; it comes at once and lets go over a moment. What the
+     row says keeps --row-pad inside its box. */
+  .plane-row {
     position: relative;
     isolation: isolate;
+  }
+  .plane-row::before {
+    content: "";
+    position: absolute;
+    inset: var(--wash-inset);
+    z-index: -1;
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  .plane-row:is(:hover, :active)::before {
+    transition-duration: 0s;
+  }
+  @media (hover: hover) {
+    .plane-row:hover::before {
+      background-color: var(--hover);
+    }
+  }
+  .plane-row:active::before {
+    background-color: var(--press);
+  }
+  .plane-row:focus-visible {
+    outline: none;
+  }
+  .plane-row:focus-visible::before {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
+  }
+
+  /* A directory, a row of a list: a folder's glyph, its name, and of a
+     place agents ran in, where in its project, the branch first, over its
+     path, which keeps its end in sight where it is cut. */
+  .folder {
     display: flex;
     align-items: center;
     gap: var(--s3);
     width: 100%;
     min-height: var(--control);
-    padding: var(--s2) 0;
+    padding: var(--s2) var(--row-pad);
     color: inherit;
-  }
-  .folder::before {
-    content: "";
-    position: absolute;
-    inset: var(--wash-inset);
-    border-radius: var(--wash-radius);
-    z-index: -1;
-    transition: background-color var(--t-fade) var(--ease-out);
-  }
-  .folder:is(:hover, :active)::before {
-    transition-duration: 0s;
-  }
-  @media (hover: hover) {
-    .folder:hover::before {
-      background-color: var(--hover);
-    }
-  }
-  .folder:active::before {
-    background-color: var(--press);
-  }
-  /* The keyboard's ring goes round the wash. */
-  .folder:focus-visible {
-    outline: none;
-  }
-  .folder:focus-visible::before {
-    outline: 2px solid var(--accent-ink);
-    outline-offset: -2px;
   }
   .folder > .icon {
     color: var(--text-2);
@@ -1117,15 +1122,14 @@
   }
 
   /* The words that open a fold, a chevron after them that turns as it
-     opens: a quiet button, its words on the keyline. */
+     opens: a quiet button, its words where a button's are. */
   .disclose {
     position: relative;
     display: inline-flex;
     align-items: center;
     gap: var(--s1);
     min-height: var(--control-compact);
-    margin-inline: calc(-1 * var(--s2));
-    padding: 0 var(--s2);
+    padding: 0 var(--s3);
     border-radius: var(--r-control);
     color: var(--text-2);
     font: var(--type-label);

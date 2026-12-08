@@ -193,7 +193,7 @@ function Running({ c, id, s, screen }: { c: Computer; id: string; s: S; screen: 
       <Dots />
       {pane ? (
         <a
-          class="running-line"
+          class="running-line plane-row"
           href={hash({ name: 'session', at: c.name, id, view: 'screen' })}
           onClick={(e) => {
             e.preventDefault()

@@ -132,17 +132,16 @@
   .question .tag {
     margin-right: var(--s2);
   }
-  /* Options are rows washed past their words, which stand on the card's
+  /* Options are rows of the card, washed to its edges, their words on its
      keyline. */
   .question .option {
     display: flex;
     align-items: flex-start;
     gap: var(--s3);
-    width: calc(100% + 2 * var(--s3));
+    width: calc(100% + 2 * var(--s4));
     min-height: var(--control);
-    margin-inline: calc(-1 * var(--s3));
-    padding: 10px var(--s3);
-    border-radius: var(--r-control);
+    margin-inline: calc(-1 * var(--s4));
+    padding: 10px var(--s4);
     text-align: left;
     transition: background-color var(--t-fade) var(--ease-out);
   }

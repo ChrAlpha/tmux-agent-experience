@@ -515,7 +515,7 @@ function Alerts({ c }: { c: Computer }) {
   const topic = ourTopic()
   return (
     <div class="part alerts">
-      <button class="alerts-row" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button class="alerts-row plane-row" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span class="alerts-text">
           <span class="alerts-title">{info.notify === false ? 'Alerts off' : 'Alerts'}</span>
           <span class="alerts-what">Send them to your phone with ntfy</span>
@@ -586,7 +586,6 @@ function Forget({ c, manages }: { c: Computer; manages: boolean }) {
   return (
     <div class="forget-part" ref={part}>
       <Button
-        kind="neutral"
         class="forget"
         hidden={asking !== null}
         onClick={() => {

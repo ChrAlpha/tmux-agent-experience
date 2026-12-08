@@ -122,11 +122,13 @@
     --s12: 48px;
     --margin: max(20px, env(safe-area-inset-left));
     --margin-end: max(20px, env(safe-area-inset-right));
-    /* How far a row's wash runs past the keylines its words keep: on a
-       phone, to the screen's edges, square; wider, where a column may stand
-       apart from them, a little, rounded as what is pressed. */
+    /* A row's box stands on the keylines, where its hairlines end. On a
+       phone its wash runs past them to the screen's edges, and its words
+       keep the keylines; wider, where a column stands apart from the
+       screen's edges, its wash keeps to its box, and its words keep a step
+       inside it. */
     --wash-inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
-    --wash-radius: 0;
+    --row-pad: 0px;
     --control: 44px;
     /* A row's leading slot, for its dot, and where its words start. */
     --lead: 16px;
@@ -156,8 +158,8 @@
     :root {
       --margin: max(24px, env(safe-area-inset-left));
       --margin-end: max(24px, env(safe-area-inset-right));
-      --wash-inset: 0 calc(-1 * var(--s3));
-      --wash-radius: var(--r-control);
+      --wash-inset: 0;
+      --row-pad: var(--s3);
     }
   }
 

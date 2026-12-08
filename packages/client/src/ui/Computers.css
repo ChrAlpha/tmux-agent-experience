@@ -69,7 +69,7 @@
   }
 
   /* The devices: rows on the plane, a hairline between each, the way to
-     revoke one at its end, its words on the keyline; the confirmation on
+     revoke one at its end, where the row's box ends; the confirmation on
      paper under it. */
   .computers .device {
     padding: var(--s3) 0;
@@ -78,6 +78,7 @@
     display: flex;
     align-items: center;
     gap: var(--s3);
+    padding-inline: var(--row-pad);
   }
   .computers .device-what {
     flex: 1;
@@ -101,10 +102,10 @@
   }
   .computers .device-row > .btn {
     flex: none;
-    margin-right: calc(-1 * var(--s3));
+    margin-right: calc(-1 * var(--row-pad));
   }
   .computers .device-bones {
-    padding: var(--s3) 0;
+    padding: var(--s3) var(--row-pad);
   }
   .computers .device-bones .bone:first-of-type {
     height: 16px;
@@ -194,7 +195,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 0 var(--s3);
-    padding: var(--s1) 0;
+    padding: var(--s1) var(--row-pad);
   }
   .computers .id-row dt {
     min-width: 0;
@@ -211,29 +212,16 @@
     user-select: all;
   }
 
-  /* Alerts: a row that says they are on, or that opens the lines that send
-     them through ntfy, its chevron at its end, pressed past its words. */
+  /* Alerts: a row on the plane that says they are on, or that opens the
+     lines that send them through ntfy, its chevron at its end. */
   .computers .alerts-row {
     display: flex;
     align-items: center;
     gap: var(--s3);
-    width: calc(100% + 2 * var(--s2));
+    width: 100%;
     min-height: var(--control);
-    margin-inline: calc(-1 * var(--s2));
-    padding: var(--s1) var(--s2);
-    border-radius: var(--r-control);
+    padding: var(--s1) var(--row-pad);
     text-align: left;
-    transition: background-color var(--t-fade) var(--ease-out);
-  }
-  .computers .alerts-row:active {
-    background: var(--press);
-    transition-duration: 0s;
-  }
-  @media (hover: hover) {
-    .computers .alerts-row:hover {
-      background: var(--hover);
-      transition-duration: 0s;
-    }
   }
   .computers .alerts-row .icon {
     flex: none;
@@ -275,10 +263,6 @@
 
   .computers .forget-part {
     margin-top: var(--s4);
-  }
-  /* Forget is a quiet button, its words on the keyline. */
-  .computers .forget {
-    margin-left: calc(-1 * var(--s3));
   }
   .computers .computers-end .version {
     margin-top: var(--s2);

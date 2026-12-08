@@ -38,6 +38,7 @@
     align-items: center;
     gap: var(--s2);
     min-height: var(--control);
+    padding-inline: var(--row-pad);
     font: var(--type-secondary);
     color: inherit;
   }
@@ -49,27 +50,15 @@
     flex: none;
     color: var(--text-2);
   }
-  a.running-line {
-    margin: 0 calc(-1 * var(--s2));
-    padding: 0 var(--s2);
-    border-radius: var(--r-control);
-    transition: background-color var(--t-fade) var(--ease-out);
-  }
-  a.running-line:hover {
-    background: var(--hover);
-    transition-duration: 0s;
-  }
-  a.running-line:active {
-    background: var(--press);
-    transition-duration: 0s;
-  }
   .running-time,
   .running-step {
     color: var(--text-2);
     font-variant-numeric: tabular-nums;
   }
-  /* The guess that it waits on what tmag cannot see: muted, as a guess. */
+  /* The guess that it waits on what tmag cannot see: muted, as a guess,
+     under the words of the line it is about. */
   .running-quiet {
+    padding-inline: var(--row-pad);
     color: var(--text-2);
     font: var(--type-caption);
     font-style: italic;
@@ -160,12 +149,11 @@
       transition: none;
     }
   }
-  /* Copy and Show all are quiet buttons whose words stand on the reply's
-     edge. */
+  /* Copy and Show all are quiet buttons from the reply's edge. */
   .reply-foot {
     display: flex;
     gap: var(--s1);
-    margin: var(--s2) 0 0 -10px;
+    margin-top: var(--s2);
   }
   .no-reply {
     color: var(--text-2);

@@ -1,7 +1,7 @@
 @layer screens {
   /* A session in a list: rows on the plane, each led by a dot in the
      colour of what it needs, its words on a column of their own, with a
-     hairline between rows from that column on. */
+     hairline between rows from that column to the row's end. */
   .rows {
     margin: 0;
     padding: 0;
@@ -12,16 +12,17 @@
     isolation: isolate;
   }
   .row + .row {
-    background: linear-gradient(var(--rule), var(--rule)) no-repeat right top / calc(100% - var(--indent)) 1px;
+    background:
+      linear-gradient(var(--rule), var(--rule)) no-repeat right top / calc(100% - var(--row-pad) - var(--indent)) 1px;
   }
-  /* A row's wash runs past the keylines its dot and words keep: beside
-     the session it opened, a list marks it with the accent; a row under the
-     pointer, or pressed, shows it at once, and lets go over a moment. */
+  /* A row's wash is a row's on the plane (.plane-row), drawn by the row
+     for the link it holds: beside the session it opened, a list marks it
+     with the accent; a row under the pointer, or pressed, shows it at
+     once, and lets go over a moment. */
   .row::after {
     content: "";
     position: absolute;
     inset: var(--wash-inset);
-    border-radius: var(--wash-radius);
     z-index: -1;
     pointer-events: none;
     transition: background-color var(--t-fade) var(--ease-out);
@@ -68,13 +69,13 @@
     margin-left: var(--indent);
   }
   .row.inset {
-    background-size: calc(100% - 2 * var(--indent)) 1px;
+    background-size: calc(100% - var(--row-pad) - 2 * var(--indent)) 1px;
   }
   .row.inset::before {
     content: "";
     position: absolute;
     inset-block: 0;
-    left: calc(var(--lead) / 2 - 0.5px);
+    left: calc(var(--row-pad) + var(--lead) / 2 - 0.5px);
     width: 1px;
     background: var(--rule);
   }
@@ -83,7 +84,7 @@
     grid-template-columns: var(--lead) minmax(0, 1fr);
     column-gap: var(--s2);
     row-gap: 2px;
-    padding: var(--s3) 0;
+    padding: var(--s3) var(--row-pad);
     color: inherit;
   }
   .row-link > * {
@@ -197,21 +198,17 @@
     overflow-wrap: anywhere;
   }
   /* What can be done on a row from the list stands on its column, from
-     either edge. */
+     either edge, and ends where the row's box ends. */
   .quick {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
     gap: var(--s2);
-    padding: 0 0 var(--s3) var(--indent);
+    padding: 0 0 var(--s3) calc(var(--row-pad) + var(--indent));
   }
   .row.inset .quick {
-    padding-left: calc(2 * var(--indent));
-  }
-  /* A quiet button at the row's end puts its word on the edge. */
-  .quick > .btn.neutral:last-child {
-    margin-right: calc(-1 * var(--s3));
+    padding-left: calc(var(--row-pad) + 2 * var(--indent));
   }
   .quick .error {
     flex-basis: 100%;
@@ -236,7 +233,7 @@
   }
   /* Bones of rows still to come. */
   .row.skeleton {
-    padding: var(--s3) 0;
+    padding: var(--s3) var(--row-pad);
   }
   .row.skeleton .bone:first-child {
     height: 16px;

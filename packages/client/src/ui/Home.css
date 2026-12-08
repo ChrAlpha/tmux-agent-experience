@@ -51,47 +51,19 @@
     color: var(--text-2);
   }
   /* The rows folded away: a line on the rows' column, its chevron after
-     its words, pressed from edge to edge as a row is. */
+     its words, washed as a row is. */
   .more-rows {
-    position: relative;
-    isolation: isolate;
     display: flex;
     align-items: center;
     gap: var(--s1);
     width: 100%;
     min-height: var(--control);
-    padding-left: var(--indent);
-    background: linear-gradient(var(--rule), var(--rule)) no-repeat right top / calc(100% - var(--indent)) 1px;
+    padding-inline: calc(var(--row-pad) + var(--indent)) var(--row-pad);
+    background:
+      linear-gradient(var(--rule), var(--rule)) no-repeat right top / calc(100% - var(--row-pad) - var(--indent)) 1px;
     color: var(--text-2);
     font: var(--type-label);
     text-align: left;
-  }
-  .more-rows::after {
-    content: "";
-    position: absolute;
-    inset: var(--wash-inset);
-    border-radius: var(--wash-radius);
-    z-index: -1;
-    transition: background-color var(--t-fade) var(--ease-out);
-  }
-  .more-rows:is(:hover, :active)::after {
-    transition-duration: 0s;
-  }
-  @media (hover: hover) {
-    .more-rows:hover::after {
-      background-color: var(--hover);
-    }
-  }
-  .more-rows:active::after {
-    background-color: var(--press);
-  }
-  /* The keyboard's ring goes round the wash. */
-  .more-rows:focus-visible {
-    outline: none;
-  }
-  .more-rows:focus-visible::after {
-    outline: 2px solid var(--accent-ink);
-    outline-offset: -2px;
   }
 
   /* Projects, after what waits on the person: each with its sessions, a

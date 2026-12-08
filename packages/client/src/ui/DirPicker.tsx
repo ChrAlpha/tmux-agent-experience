@@ -119,7 +119,7 @@ export function DirPicker({
     return (
       <button
         ref={row}
-        class="where-row"
+        class="where-row plane-row"
         type="button"
         id={id}
         aria-label={`Directory ${path}, change it`}
@@ -220,7 +220,7 @@ export function DirPicker({
           <ul class="folders list">
             {subdirs.slice(0, shownAtOnce).map((d) => (
               <li key={d.name}>
-                <button type="button" class="folder" onClick={() => pick(`${join(parent, d.name)}/`)}>
+                <button type="button" class="folder plane-row" onClick={() => pick(`${join(parent, d.name)}/`)}>
                   <Folder />
                   <span class="folder-name">{d.name}</span>
                   {d.repo && (
@@ -289,7 +289,7 @@ function Recent({
       <ul class="folders list">
         {shown.map(({ d, w, path }, i) => (
           <li key={d}>
-            <button type="button" class="folder placed" onClick={() => use(d)}>
+            <button type="button" class="folder placed plane-row" onClick={() => use(d)}>
               <Placed w={w} path={path} apart={ends.get(i)} />
             </button>
           </li>
