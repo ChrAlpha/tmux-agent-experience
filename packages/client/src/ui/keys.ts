@@ -4,10 +4,13 @@ import { useLayoutEffect, useRef } from 'preact/hooks'
 // computer's desk has one: n goes on to the next session that waits on the
 // person, j and k down and up the list of sessions, 1, 2 and 3 to a
 // session's turns, screen and changes, g shows it in tmux, and / goes to
-// its message box, which Escape leaves. A screen hears those it offers.
+// its message box, or the line over a screen's keys, which Escape leaves; i
+// goes to the screen itself, which Shift+Escape leaves. A screen hears those
+// it offers. And the keys a pane's screen types while it has the focus.
 
-// What the person types in, where every key is theirs.
-const typing = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
+// What the person types in, where every key is theirs: a field, and a
+// pane's screen.
+const fields = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .terminal'
 
 // What hears keys of its own while it is open: a menu, a confirmation.
 const open = '[role=menu], .confirm'
@@ -27,7 +30,7 @@ export type Press = Pick<
 export function pressed(e: Press): string | undefined {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return undefined
   const at = e.target as Element | null
-  if (at?.closest?.(typing) || document.querySelector(open)) return undefined
+  if (at?.closest?.(fields) || document.querySelector(open)) return undefined
   return e.key
 }
 
@@ -58,4 +61,53 @@ export function along(n: number, at: number, by: 1 | -1): number {
   if (!n) return -1
   if (at < 0 || at >= n) return by > 0 ? 0 : n - 1
   return Math.min(n - 1, Math.max(0, at + by))
+}
+
+/** What a key pressed on a pane's screen does: types a key, by tmux's name; puts text in the line over the keys; or leaves the screen. */
+export type Typing = { key: string } | { text: string } | { leave: true }
+
+/** What of a key press a pane's screen reads. */
+export type Typed = Pick<KeyboardEvent, 'key' | 'isComposing' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
+
+// The keys a keyboard names, by tmux's names; Tab, Shift+Tab and Space apart.
+const named: Record<string, string> = {
+  Enter: 'Enter',
+  Escape: 'Escape',
+  ArrowUp: 'Up',
+  ArrowDown: 'Down',
+  ArrowLeft: 'Left',
+  ArrowRight: 'Right',
+  Home: 'Home',
+  End: 'End',
+  PageUp: 'PPage',
+  PageDown: 'NPage',
+  Backspace: 'BSpace',
+  Delete: 'DC',
+}
+
+// The letters a screen types with Ctrl, as a terminal does: to stop, end
+// input, and go to the start of a line or its end, or erase it.
+const control = ['c', 'd', 'a', 'e', 'u']
+
+// typing is what a key pressed on a pane's screen does, as a terminal takes
+// it, where can says which keys the computer types and line is what the
+// line over the keys holds: a key it types goes as that key; a character it
+// does not, and any after a line, goes into the line, to keep the order the
+// person typed in. Shift+Escape leaves the screen, as Escape is the agent's.
+// It leaves to the browser and the system a key with Alt or ⌘, one that
+// composes a character, ^C over text the person selected, which copies it,
+// and any key the computer does not type.
+export function typing(e: Typed, can: (key: string) => boolean, line: string, selected: boolean): Typing | undefined {
+  if (e.isComposing || e.metaKey || e.altKey) return undefined
+  if (e.ctrlKey) {
+    const letter = e.key.toLowerCase()
+    const key = `C-${letter}`
+    return control.includes(letter) && !(letter === 'c' && selected) && can(key) ? { key } : undefined
+  }
+  if (e.key === 'Escape' && e.shiftKey) return { leave: true }
+  if (e.key === ' ') return !line && can('Space') ? { key: 'Space' } : { text: ' ' }
+  const key = e.key === 'Tab' ? (e.shiftKey ? 'BTab' : 'Tab') : named[e.key]
+  if (key) return can(key) ? { key } : undefined
+  if ([...e.key].length !== 1) return undefined
+  return !line && can(e.key) ? { key: e.key } : { text: e.key }
 }

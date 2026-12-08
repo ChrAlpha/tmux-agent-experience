@@ -92,9 +92,14 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
   you; `j` and `k` go down and up the sessions the list shows, opening each
   beside it, or on a phone to each row, which Enter opens; on a session,
   `1`, `2` and `3` show its Turns, Screen and Changes, `g` shows it in tmux,
-  and `/` goes to the box to prompt it, which Escape leaves. None of them
-  while you type in a field, while a menu or a confirmation is open, or
-  with Ctrl, Alt or ⌘.
+  and `/` goes to the box to prompt it, which Escape leaves. On a Screen
+  with keys, `/` goes to the line over them, and `i` or a click gives the
+  screen itself the keyboard, as the seam over the keys lights: what you
+  press goes to the agent as tmag types it, Ctrl+C, D, A, E and U too
+  (Ctrl+C copies what you selected instead), while a character tmag does
+  not type, and what you paste, goes into the line for you to send;
+  Shift+Escape leaves it. None of them while you type in a field or on a
+  screen, while a menu or a confirmation is open, or with Ctrl, Alt or ⌘.
 - **New agent**: one of the agents the computer has (Claude Code, Codex, Pi
   or oh-my-pi, those on the `PATH` tmag runs with), or a template you set
   as `@tmag-start-NAME` in tmux, in a directory you choose from where agents
