@@ -78,14 +78,23 @@ const pieces = new Map(
   [slash, hash, dash].map((f) => [f, new RegExp(`(${f.comment})|(${strings})|(${numbers})|(${words})`, 'g')]),
 )
 
-// highlight is a block of code as HTML, its pieces coloured where its
-// language is one the page knows, and every character escaped.
-export function highlight(code: string, lang: string): string {
+/** A run of a block of code: its text, and what the page colours it as, where it colours it. */
+export interface Run {
+  text: string
+  /** A comment, a string, a number, a keyword, a name it calls; '' for the rest. */
+  kind: '' | 'c' | 's' | 'n' | 'k' | 'f'
+}
+
+// tokens reads a block of code into runs that cover it exactly: where its
+// language is one the page knows, its comments, strings, numbers, keywords
+// and the names it calls, with what lies between them plain; else one
+// plain run. A reply's blocks and a patch's lines are coloured from them.
+export function tokens(code: string, lang: string): Run[] {
   const f = families.get(lang.toLowerCase())
   const re = f && pieces.get(f)
-  if (!f || !re) return escaped(code)
+  if (!f || !re) return [{ text: code, kind: '' }]
   re.lastIndex = 0
-  let out = ''
+  const runs: Run[] = []
   let last = 0
   for (let m = re.exec(code); m; m = re.exec(code)) {
     const [all, comment, string, number, word] = m
@@ -101,11 +110,20 @@ export function highlight(code: string, lang: string): string {
               ? 'f'
               : ''
     if (!kind) continue
-    out += `${escaped(code.slice(last, m.index))}<span class="tk-${kind}">${escaped(all)}</span>`
+    if (m.index > last) runs.push({ text: code.slice(last, m.index), kind: '' })
+    runs.push({ text: all, kind })
     last = m.index + all.length
   }
-  return out + escaped(code.slice(last))
+  if (last < code.length) runs.push({ text: code.slice(last), kind: '' })
+  return runs
 }
+
+// highlight is a block of code as HTML, its runs coloured where its
+// language is one the page knows, and every character escaped.
+export const highlight = (code: string, lang: string): string =>
+  tokens(code, lang)
+    .map((r) => (r.kind ? `<span class="tk-${r.kind}">${escaped(r.text)}</span>` : escaped(r.text)))
+    .join('')
 
 // The icon of the button that copies a block of code, as the page's own.
 const copyIcon =

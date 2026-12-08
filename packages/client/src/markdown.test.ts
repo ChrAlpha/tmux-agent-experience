@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { highlight, markdown } from './markdown'
+import { highlight, markdown, tokens } from './markdown'
 
 describe('markdown', () => {
   // Whatever a reply holds, the page shows it as text: no markup but what
@@ -84,5 +84,36 @@ describe('highlight', () => {
     expect(highlight('go build ./... # all', 'sh')).toBe('go build ./... <span class="tk-c"># all</span>')
     expect(highlight('if a < b { return "x" }', '')).toBe('if a &lt; b { return &quot;x&quot; }')
     expect(highlight('ok  \tgithub.com/x\t0.4s', 'text')).toBe('ok  \tgithub.com/x\t0.4s')
+  })
+})
+
+describe('tokens', () => {
+  // The runs cover the code exactly, in its order, whatever it holds.
+  it('reads a block of code into runs whose text is the code', () => {
+    const code = 'func Parse(s string) int {\n\treturn 42 // "done"\n}\n/* a\nb */ x := `raw`'
+    const runs = tokens(code, 'go')
+    expect(runs.map((r) => r.text).join('')).toBe(code)
+    expect(runs.filter((r) => r.kind)).toEqual([
+      { text: 'func', kind: 'k' },
+      { text: 'Parse', kind: 'f' },
+      { text: 'return', kind: 'k' },
+      { text: '42', kind: 'n' },
+      { text: '// "done"', kind: 'c' },
+      { text: '/* a\nb */', kind: 'c' },
+      { text: '`raw`', kind: 's' },
+    ])
+    // What lies between two coloured runs is one plain run.
+    expect(runs.slice(0, 3)).toEqual([
+      { text: 'func', kind: 'k' },
+      { text: ' ', kind: '' },
+      { text: 'Parse', kind: 'f' },
+    ])
+    expect(tokens('', 'go')).toEqual([])
+  })
+
+  // A language the page does not know is one plain run.
+  it('reads code in a language it does not know as one plain run', () => {
+    expect(tokens('if a < b { return "x" }', 'text')).toEqual([{ text: 'if a < b { return "x" }', kind: '' }])
+    expect(tokens('select 1', '')).toEqual([{ text: 'select 1', kind: '' }])
   })
 })
