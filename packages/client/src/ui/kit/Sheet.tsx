@@ -3,11 +3,13 @@ import { useEffect, useId, useRef } from 'preact/hooks'
 import { wide } from '../frame'
 import { IconButton } from './Button'
 import { cls } from './cls'
+import { Toast } from './say'
 
 // Sheet is what the person does over the page, a dialog that leaves the
 // page as it was: centred near the top beside a list, risen from the foot
-// on a phone. Its scrim, its close button and Escape close it; it takes the
-// focus as it opens, on what asks for it (autofocus) or on itself.
+// on a phone, where what the page says shows over it, as the page it
+// covers would. Its scrim, its close button and Escape close it; it takes
+// the focus as it opens, on what asks for it (autofocus) or on itself.
 export function Sheet({
   title,
   onClose,
@@ -51,6 +53,7 @@ export function Sheet({
         </div>
         <div class="sh-body">{children}</div>
         {foot && <div class="sh-foot">{foot}</div>}
+        {!desk && <Toast />}
       </div>
     </div>
   )
