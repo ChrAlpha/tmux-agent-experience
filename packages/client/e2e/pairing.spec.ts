@@ -1,33 +1,30 @@
-import { expect, type Locator } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import type { Credential } from '../src/contract'
 import {
   api,
   back,
-  computers,
   copied,
   copies,
   desktop,
   device,
   docs,
   edgesOf,
+  inbox,
   infoAs,
-  keylinesOf,
   onLine,
   open,
   ops,
   paired,
   prompt,
   row,
-  settled,
   silence,
   tap,
   test,
-  thisDevice,
   tint,
-  washOf,
   web,
 } from './helpers'
 import {
+  type Agent,
   admitted,
   credential,
   credentialBy,
@@ -37,6 +34,7 @@ import {
   port,
   said,
   serves,
+  session,
   startServe,
   stopServe,
 } from './world'
@@ -45,21 +43,79 @@ import {
 // share the agents.
 test.describe.configure({ mode: 'serial' })
 
+// sheet opens the computers' sheet as the person does: from the computers
+// on the status line beside a list, from the Now page's head on a phone.
+async function sheet(page: Page): Promise<Locator> {
+  const desk = await page.evaluate(() => document.documentElement.dataset.layout === 'desktop')
+  await (desk ? page.getByTitle('Computers') : page.getByRole('link', { name: /^Computers\b/ })).click()
+  const it = page.getByRole('dialog', { name: 'Computers' })
+  await expect(it).toBeVisible()
+  return it
+}
+
+/** A computer's row in the computers' sheet, by the name the page reaches it at. */
+const machine = (sheet: Locator, name = '') => sheet.locator(`.comp[data-name="${name}"]`)
+
+/** Who a computer admits, in the computers' sheet: its devices, or this device's credential there. */
+const access = (sheet: Locator, name = '') => sheet.locator(`.access[data-name="${name}"]`)
+
+/** What the computers' sheet says of this device: its label among those a computer admits. */
+const mine = (scope: Locator) =>
+  scope
+    .locator('.device, .this-device')
+    .filter({ has: scope.page().locator('.pill', { hasText: 'this device' }) })
+    .locator('.label')
+
+/** The confirmation open in a row of the sheet, and what it says. */
+const ask = (scope: Locator) => scope.locator('.crow-ask')
+const asked = (scope: Locator) => ask(scope).locator('.crow-ask-t')
+
+/** What the page says over the sheet: in its toast on a phone, on the status line beside a list. */
+const told = (sheet: Locator) =>
+  sheet.locator('.toast-t').or(sheet.page().locator('.statusline .sl-msg > span[aria-hidden]'))
+
+// notices are what holds for the whole page, where they show: under the
+// list's head beside it, in the head of the page a phone shows, and not in
+// one it leaves.
+const notices = (page: Page) => page.locator('.notice:not([inert] *)')
+
+// unfold shows the sessions that rest, which the Now list folds under a
+// count until the person shows them.
+async function unfold(page: Page) {
+  const idle = page.getByRole('region', { name: 'Idle', exact: true })
+  await expect(idle).toBeVisible()
+  const fold = idle.getByRole('button', { expanded: false })
+  if (await fold.count()) await fold.click()
+  await expect(idle.getByRole('button', { name: 'Fold Idle' })).toBeVisible()
+}
+
+/** Says the page shows an agent's session, at its address, with its message box. */
+async function opened(page: Page, a: Agent) {
+  await expect(page).toHaveURL(new RegExp(`#/${a.at ? `${a.at}/` : ''}s/${a.session}$`))
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+}
+
+/** How many computers the page keeps. */
+const kept = (page: Page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem('tmag.computers') ?? '[]').length as number)
+
+const wrong = 'That code is wrong, used or expired: get another. If another computer made it, name that computer.'
+const noLonger = 'The computer no longer accepts this device: its credential was revoked or expired.'
+
 test('pairs with a code and opens the session it was sent to', async ({ page }) => {
   await open(page, api)
   await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
   await page.getByRole('textbox', { name: 'Code' }).fill('WRONGCODE')
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page.getByRole('alert')).toHaveText(
-    'That code is wrong, used or expired: get another. If another computer made it, name that computer.',
-  )
+  await expect(page.getByRole('alert')).toHaveText(wrong)
 
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode().toLowerCase())
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page.locator('header .name')).toHaveText('api')
+  await opened(page, api)
   await back(page)
+  await unfold(page)
   for (const a of [api, web, docs]) await expect(row(page, a)).toBeVisible()
-  await expect(thisDevice(await computers(page))).toContainText('e2e')
+  await expect(mine(await sheet(page))).toHaveText('e2e')
   // Its icons are its own.
   for (const icon of ['/favicon.svg', '/apple-touch-icon.png']) expect((await page.request.get(icon)).ok()).toBe(true)
 })
@@ -81,105 +137,131 @@ test('says why a first pairing failed after the address changed meanwhile, and p
   await page.getByRole('button', { name: 'Pair' }).click()
   await page.goto('/#/')
   go()
-  await expect(page.getByRole('alert')).toHaveText(
-    'That code is wrong, used or expired: get another. If another computer made it, name that computer.',
-  )
+  await expect(page.getByRole('alert')).toHaveText(wrong)
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(thisDevice(await computers(page))).toContainText('e2e')
+  await expect(mine(await sheet(page))).toHaveText('e2e')
 })
 
 test('forgets the device without reading on after it', async ({ page }, info) => {
   const [c] = await paired(page)
   await open(page, docs)
-  await expect(page.locator('.timeline')).toBeVisible()
+  await opened(page, docs)
   // The turn ends with its reply unwritten, so the page means to read it again.
   const text = `a task to leave on ${info.project.name}`
+  let unwritten = false
   await page.route(
     (url) => url.pathname === '/v2/read' && url.searchParams.has('turns'),
     async (route) => {
       const res = await route.fetch()
       const doc = await res.json()
       const last = doc.turns?.at(-1)
-      if (last?.reply === `answered: ${text}`) last.reply = ''
+      if (last?.reply === `answered: ${text}`) {
+        last.reply = ''
+        unwritten = true
+      }
       await route.fulfill({ response: res, json: doc })
     },
   )
   await prompt(page, text)
-  await expect(page.locator('.turn').last().locator('.muted')).toHaveText('No reply', { timeout: 15_000 })
+  await expect.poll(() => unwritten, { timeout: 15_000 }).toBe(true)
   // A device this one paired goes with it, where the computer manages its
   // credentials over HTTP; another leaves them to the terminal.
   const tablet = serves('credentials') && c ? await credentialBy(c, 'tablet') : undefined
   await back(page)
-  await computers(page)
-  await page.getByRole('button', { name: 'Forget this computer' }).click()
-  await expect(page.locator('.confirm')).toContainText(
+  const it = await sheet(page)
+  await machine(it).getByRole('button', { name: 'Forget localhost' }).click()
+  await expect(asked(machine(it))).toContainText(
     tablet ? 'which stops admitting this device, and the devices it paired: tablet.' : 'tmag auth revoke',
   )
-  await page.getByRole('button', { name: 'Forget', exact: true }).click()
+  await ask(machine(it)).getByRole('button', { name: 'Forget', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
   if (tablet) {
     expect(admitted()).not.toContain(c?.id)
     expect(admitted()).not.toContain(tablet.id)
   }
+  // Nothing read after it says the computer refused this device.
   await page.waitForTimeout(3500)
-  await expect(page.locator('.notice')).toHaveCount(0)
+  await expect(page.locator('.notice, .callout')).toHaveCount(0)
 })
 
 test('pairs another device from the page, and revokes it with the devices it paired', async ({ page, browser }) => {
   test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   const [c] = await paired(page)
   await page.goto('/')
-  const it = (await computers(page)).first()
-  await expect(it.locator('.device').first()).toContainText('this device')
+  const it = await sheet(page)
+  const devices = access(it)
+  await expect(devices.locator('.device').first()).toContainText('this device')
   // The ids tmag auth names the devices by are under them, once the person
   // asks for them, and in no row.
-  await expect(it.locator('.device').first()).not.toContainText(c?.id ?? '-')
-  const ids = it.locator('.ids')
+  await expect(devices.locator('.device').first()).not.toContainText(c?.id ?? '-')
+  const ids = devices.locator('.ids')
+  const disclose = ids.getByRole('button', { name: 'Ids for tmag auth' })
   await expect(ids.locator('dl')).toBeHidden()
-  await ids.locator('.disclose').click()
-  const mine = ids.locator('.id-row').first()
-  await expect(mine.locator('dt')).toHaveText('e2e · this device')
-  await expect(mine.locator('dd')).toHaveText(c?.id ?? '')
-  await ids.locator('.disclose').click()
+  await expect(disclose).toHaveAttribute('aria-expanded', 'false')
+  // Its chevron follows its words closely, and turns as they show what
+  // they name: at once where the person asks for less motion.
+  const chevron = disclose.locator('svg.i')
+  const after = await disclose.evaluate(
+    (e) =>
+      (e.querySelector('svg.i')?.getBoundingClientRect().left ?? 0) -
+      (e.querySelector('span')?.getBoundingClientRect().right ?? 0),
+  )
+  expect(after).toBeGreaterThanOrEqual(2)
+  expect(after).toBeLessThanOrEqual(8)
+  const turn = () => chevron.evaluate((e) => getComputedStyle(e).rotate)
+  expect(await turn()).toBe('none')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  expect(await chevron.evaluate((e) => Number.parseFloat(getComputedStyle(e).transitionDuration))).toBeLessThan(0.01)
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await disclose.click()
+  await expect(disclose).toHaveAttribute('aria-expanded', 'true')
+  await expect.poll(turn).toBe('180deg')
+  const own = ids.locator('.id-row').first()
+  await expect(own.locator('dt')).toHaveText('e2e · this device')
+  await expect(own.locator('dd')).toHaveText(c?.id ?? '')
+  await disclose.click()
   await expect(ids.locator('dl')).toBeHidden()
   // A device of the same name paired through this one elsewhere, which the
   // list does not show yet, is not the one a code made now is for.
   const earlier = c && (await credentialBy(c, 'tablet'))
-  await it.getByRole('button', { name: 'Pair another device' }).click()
-  const named = it.getByRole('textbox', { name: 'New device' })
+  await devices.getByRole('button', { name: 'Pair another device' }).click()
+  const named = devices.getByRole('textbox', { name: 'New device' })
+  await expect(named).toBeFocused()
   await expect(named).toHaveAccessibleDescription(
     'A new code cancels any unused one, also one made with tmag auth pair.',
   )
   await named.fill('tablet')
-  await it.getByRole('button', { name: 'Make a code' }).click()
-  await expect(it.locator('.invite')).toContainText(`Open ${origin} on it and enter the code.`)
+  await devices.getByRole('button', { name: 'Make a code' }).click()
+  const invite = devices.locator('.invite')
+  await expect(invite).toContainText(`Open ${origin} on it and enter the code.`)
   // It lasts ten minutes, and the bar under it runs down from all of them
   // as they pass.
-  await expect(it.locator('.invite')).toContainText(/Works once, until \d{1,2}:\d\d/)
+  await expect(invite).toContainText(/Works once, until \d{1,2}:\d\d/)
   const share = () =>
-    it.locator('.validity-left').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)
+    invite.locator('.validity-left').evaluate((el) => new DOMMatrixReadOnly(getComputedStyle(el).transform).a)
   const first = await share()
   expect(first).toBeGreaterThan(0.9)
   expect(first).toBeLessThanOrEqual(1)
-  await expect(device(it, earlier?.id ?? '-')).toHaveCount(1)
+  await expect(device(devices, earlier?.id ?? '-')).toHaveCount(1)
   await page.waitForTimeout(2500)
-  await expect(it.locator('.invite .code')).toBeVisible()
+  await expect(invite.locator('.invite-code')).toBeVisible()
   expect(await share()).toBeLessThan(first)
 
   // The other device enters the code on its own page, and this one sees it paired.
-  const code = ((await it.locator('.invite .code').textContent()) ?? '').trim()
+  const code = ((await invite.locator('.invite-code').textContent()) ?? '').trim()
   const other = await browser.newContext()
   const there = await other.newPage()
   await there.goto(`${origin}/`)
   await there.getByRole('textbox', { name: 'Code' }).fill(code)
   await there.getByRole('button', { name: 'Pair' }).click()
+  await unfold(there)
   await expect(row(there, api)).toBeVisible()
-  await expect(it.locator('.invite [role="status"]')).toHaveText('tablet is paired.')
+  await expect(invite.getByRole('status')).toHaveText('tablet is paired.')
   const [saved] = await there.evaluate(() => JSON.parse(localStorage.getItem('tmag.computers') ?? '[]'))
   const tablet: Credential = saved.credential
-  await expect(device(it, tablet.id)).toContainText('Paired just now by e2e')
-  await it.getByRole('button', { name: 'Done' }).click()
+  await expect(device(devices, tablet.id)).toContainText('Paired just now by e2e')
+  await devices.getByRole('button', { name: 'Done' }).click()
 
   // The tablet pairs a laptop of its own, which goes with it: until the
   // devices are read again, the confirmation warns of any it paired.
@@ -195,66 +277,65 @@ test('pairs another device from the page, and revokes it with the devices it pai
       await route.continue()
     },
   )
-  await device(it, tablet.id).getByRole('button', { name: 'Revoke tablet' }).click()
-  await expect(it.locator('.confirm p')).toHaveText('tablet stops working at once, and so do any devices it paired.')
+  await device(devices, tablet.id).getByRole('button', { name: 'Revoke tablet' }).click()
+  await expect(asked(devices)).toHaveText('tablet stops working at once, and so do any devices it paired.')
   reread()
-  await expect(it.locator('.confirm p')).toHaveText(
-    'tablet stops working at once, and so do the devices it paired: laptop.',
-  )
-  await it.locator('.confirm').getByRole('button', { name: 'Revoke' }).click()
-  await expect(page.locator('.snack-text')).toHaveText('Revoked tablet, and 1 device it paired.')
+  await expect(asked(devices)).toHaveText('tablet stops working at once, and so do the devices it paired: laptop.')
+  await ask(devices).getByRole('button', { name: 'Revoke' }).click()
+  await expect(told(it)).toHaveText('Revoked tablet, and 1 device it paired.')
   // The focus the confirmation held goes on to the device before it, which stays.
-  await expect(device(it, earlier?.id ?? '-').getByRole('button', { name: 'Revoke tablet' })).toBeFocused()
-  await expect(device(it, tablet.id)).toHaveCount(0)
-  await expect(device(it, laptop.id)).toHaveCount(0)
+  await expect(device(devices, earlier?.id ?? '-').getByRole('button', { name: 'Revoke tablet' })).toBeFocused()
+  await expect(device(devices, tablet.id)).toHaveCount(0)
+  await expect(device(devices, laptop.id)).toHaveCount(0)
   const left = admitted()
   expect(left).toContain(c?.id)
   expect(left).not.toContain(tablet.id)
   expect(left).not.toContain(laptop.id)
-  // The tablet's page hears it no longer may.
-  await expect(there.locator('.notice')).toHaveText(
-    'The computer no longer accepts this device: its credential was revoked or expired. Pair it again.',
-  )
+  // The tablet's page hears it no longer may, and asks to pair it again.
+  await expect(there.locator('.callout')).toHaveText(`${noLonger} Pair it again.`)
+  await expect(there.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
   await other.close()
 })
 
 test('forgets the computer once the device that paired this one is revoked from it', async ({ page }) => {
   test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   const desk = await credential()
-  const mine = await credentialBy(desk, 'phone')
+  const phone = await credentialBy(desk, 'phone')
   await page.addInitScript(
     (s) => {
       if (!localStorage.getItem('tmag.computers')) localStorage.setItem('tmag.computers', JSON.stringify(s))
     },
-    [{ name: '', credential: mine }],
+    [{ name: '', credential: phone }],
   )
   await page.goto('/')
-  const it = (await computers(page)).first()
-  await expect(it.locator('.device').first().locator('.label')).toHaveText('phone')
-  await expect(it.locator('.device').first().locator('.tag')).toHaveText('this device')
-  const pairer = device(it, desk.id)
-  // Keep holds the focus as the confirmation opens; Escape keeps the device,
-  // and gives the focus back to the way to revoke it.
+  const it = await sheet(page)
+  const devices = access(it)
+  await expect(devices.locator('.device').first().locator('.label')).toHaveText('phone')
+  await expect(devices.locator('.device').first().locator('.pill')).toHaveText('this device')
+  const pairer = device(devices, desk.id)
+  // Cancel holds the focus as the confirmation opens; Escape keeps the
+  // device, and the sheet, and gives the focus back to the way to revoke it.
   await pairer.getByRole('button', { name: /^Revoke/ }).click()
-  await expect(pairer.locator('.confirm').getByRole('button', { name: 'Keep' })).toBeFocused()
+  await expect(ask(pairer).getByRole('button', { name: 'Cancel' })).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(pairer.locator('.confirm')).toHaveCount(0)
+  await expect(ask(pairer)).toHaveCount(0)
+  await expect(it).toBeVisible()
   await expect(pairer.getByRole('button', { name: /^Revoke/ })).toBeFocused()
   await pairer.getByRole('button', { name: /^Revoke/ }).click()
-  await expect(pairer.locator('.confirm p')).toHaveText(
+  await expect(asked(pairer)).toHaveText(
     `${desk.label} stops working at once, and so do the devices it paired: phone. This device was paired through it, so it goes too, and the page forgets localhost.`,
   )
-  await pairer.locator('.confirm').getByRole('button', { name: 'Revoke' }).click()
+  await ask(pairer).getByRole('button', { name: 'Revoke' }).click()
   await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
-  await expect(page.locator('.notice')).toHaveCount(0)
+  await expect(page.locator('.notice, .callout')).toHaveCount(0)
   expect(admitted()).not.toContain(desk.id)
-  expect(admitted()).not.toContain(mine.id)
+  expect(admitted()).not.toContain(phone.id)
 })
 
 test('leaves the credentials to the terminal on a computer that does not manage them over HTTP', async ({ page }) => {
   const [c] = await paired(page)
-  const asked: string[] = []
-  page.on('request', (r) => new URL(r.url()).pathname.startsWith('/v2/credentials') && asked.push(r.url()))
+  const requested: string[] = []
+  page.on('request', (r) => new URL(r.url()).pathname.startsWith('/v2/credentials') && requested.push(r.url()))
   await page.route(
     (url) => url.pathname === '/v2/info',
     async (route) => {
@@ -267,13 +348,16 @@ test('leaves the credentials to the terminal on a computer that does not manage 
     },
   )
   await page.goto('/')
-  const it = (await computers(page)).first()
-  await expect(it).toContainText(`This device: ${c?.label} · ${c?.id}`)
-  await expect(it.locator('.devices')).toHaveCount(0)
+  const it = await sheet(page)
+  const devices = access(it)
+  await expect(mine(devices)).toHaveText(c?.label ?? '-')
+  await expect(devices.locator('.this-device .crow-s')).toHaveText(c?.id ?? '-')
+  await expect(devices).toContainText('Its devices are paired and revoked in its terminal, with tmag auth.')
+  await expect(devices.locator('.devices')).toHaveCount(0)
   await expect(it.getByRole('button', { name: 'Pair another device' })).toHaveCount(0)
-  await it.getByRole('button', { name: 'Forget this computer' }).click()
-  await expect(it.locator('.confirm')).toContainText(`tmag auth revoke ${c?.id}`)
-  expect(asked).toEqual([])
+  await machine(it).getByRole('button', { name: 'Forget localhost' }).click()
+  await expect(asked(machine(it))).toContainText(`tmag auth revoke ${c?.id}`)
+  expect(requested).toEqual([])
 })
 
 test('says whether a computer sends alerts, and gives the lines that send them through ntfy to one topic', async ({
@@ -293,11 +377,11 @@ test('says whether a computer sends alerts, and gives the lines that send them t
     (route) => infoAs(route, { notify: undefined }),
   )
   await page.goto('/')
-  const all = await computers(page)
-  const first = all.first()
-  const second = all.filter({ hasText: '/two/' })
-  await first.getByText('Alerts off').click()
-  const lines = (await first.locator('.alerts pre').textContent()) ?? ''
+  const it = await sheet(page)
+  const first = it.locator('.alerts[data-name=""]')
+  const second = it.locator('.alerts[data-name="two"]')
+  await expect(first).toContainText('Alerts off.')
+  const lines = (await first.locator('pre').textContent()) ?? ''
   const topic = /https:\/\/ntfy\.sh\/(\w+)'$/.exec(lines)?.[1] ?? ''
   expect(topic).toMatch(/^[0-9a-f]{32}$/)
   // Off may be either option missing: the lines set both, @tmag-alert to
@@ -305,36 +389,33 @@ test('says whether a computer sends alerts, and gives the lines that send them t
   expect(lines).toBe(
     `set -g @tmag-alert blocked,finished\nset -g @tmag-notify 'curl -fsS -m 10 -H "Title: $TMAG_TITLE" -H "Click: ${origin}/#/s/$TMAG_SESSION\${TMAG_REQUEST:+/r/$TMAG_REQUEST}" -d "$TMAG_MESSAGE" https://ntfy.sh/${topic}'`,
   )
-  await expect(first.locator('.alerts')).toContainText(
+  await expect(first).toContainText(
     `Subscribe to ${topic} in the ntfy app, reload tmux's configuration, then run tmag notify to test.`,
   )
   await first.getByRole('button', { name: 'Copy the lines' }).click()
-  await expect(page.locator('.snack-text')).toHaveText('Copied')
+  await expect(told(it)).toHaveText('Copied')
   expect(await copied(page)).toEqual([lines])
-  // What the lines hold wraps: nothing on the screen scrolls sideways.
-  for (const el of [page.locator('main.scroll'), first.locator('.alerts pre')])
+  // What the lines hold wraps: nothing in the sheet scrolls sideways.
+  for (const el of [it.locator('.sh-body'), first.locator('pre')])
     expect(await el.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1)
 
   // Of the other computer, neither on nor off, its sessions in the link,
   // and the same topic: one subscription gets the alerts of both.
-  await expect(second.locator('.alerts-row')).toContainText('Alerts')
   await expect(second).not.toContainText('Alerts on')
   await expect(second).not.toContainText('Alerts off')
-  await second.locator('.alerts-row').click()
-  await expect(second.locator('.alerts pre')).toContainText(
+  await expect(second.locator('pre')).toContainText(
     `"Click: ${origin}/#/two/s/$TMAG_SESSION\${TMAG_REQUEST:+/r/$TMAG_REQUEST}"`,
   )
-  await expect(second.locator('.alerts pre')).toContainText(`https://ntfy.sh/${topic}'`)
+  await expect(second.locator('pre')).toContainText(`https://ntfy.sh/${topic}'`)
 
   // One that sends them says so, claiming no more of which than it says;
   // the page opened again keeps the topic, which the browser keeps.
   notify = true
   await page.reload()
-  await expect(first.locator('.alerts-title')).toHaveText('Alerts on')
+  await expect(first.locator('.alerts-t')).toHaveText('Alerts on · localhost')
   await expect(first.locator('.alerts-what')).toHaveText('They go out while you are away from the terminal.')
-  await expect(first.locator('.alerts pre')).toHaveCount(0)
-  await second.locator('.alerts-row').click()
-  await expect(second.locator('.alerts pre')).toContainText(`https://ntfy.sh/${topic}'`)
+  await expect(first.locator('pre')).toHaveCount(0)
+  await expect(second.locator('pre')).toContainText(`https://ntfy.sh/${topic}'`)
   expect(await page.evaluate(() => localStorage.getItem('tmag.topic'))).toBe(topic)
 })
 
@@ -346,11 +427,11 @@ test('pairs a first time with the computer that serves it, or with the one a lin
   // Nothing asks which computer: the one that serves the page is the one.
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveCount(0)
-  // The title starts on the keyline of what follows it.
+  // The title starts on the keyline of what follows it, and stands in the
+  // page's head, as the Now page's does.
   const at = async (l: Locator) => (await l.boundingBox())?.x ?? Number.NaN
-  expect(Math.abs((await at(title)) - (await at(page.locator('.lead'))))).toBeLessThan(1)
-  // The title stands on the bar's row, as the inbox's does.
-  expect(await title.evaluate((e) => !!e.closest('.head-row'))).toBe(true)
+  expect(Math.abs((await at(title)) - (await at(page.locator('.pair-lead'))))).toBeLessThan(1)
+  expect(await title.evaluate((e) => !!e.closest('.p-head'))).toBe(true)
   await page.getByRole('button', { name: 'Copy the command' }).click()
   expect(await copied(page)).toEqual(['tmag auth pair phone'])
 
@@ -360,8 +441,9 @@ test('pairs a first time with the computer that serves it, or with the one a lin
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('two')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page.locator('header .name')).toHaveText('ops')
+  await opened(page, ops)
   await back(page)
+  await unfold(page)
   await expect(row(page, ops)).toBeVisible()
   await expect(row(page, api)).toHaveCount(0)
 })
@@ -373,9 +455,7 @@ test("pairs a first time with another computer at the page's own address, once t
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
   await page.getByRole('button', { name: 'Pair' }).click()
   // The computer that serves the page refuses another's code, and says what it may be.
-  await expect(page.getByRole('alert')).toHaveText(
-    'That code is wrong, used or expired: get another. If another computer made it, name that computer.',
-  )
+  await expect(page.getByRole('alert')).toHaveText(wrong)
   const elsewhere = page.getByRole('button', { name: 'A code from another computer?' })
   await elsewhere.click()
   await expect(elsewhere).toHaveCount(0)
@@ -394,6 +474,7 @@ test("pairs a first time with another computer at the page's own address, once t
   await name.fill('Two')
   await expect(name).toHaveAccessibleDescription('The path this page reaches it at: /two/')
   await page.getByRole('button', { name: 'Pair' }).click()
+  await unfold(page)
   await expect(row(page, ops)).toBeVisible()
   await expect(row(page, api)).toHaveCount(0)
 })
@@ -405,27 +486,33 @@ test('shows the devices of a computer that stopped answering as last read, with 
   const [c] = await paired(page)
   const tablet = c && (await credentialBy(c, 'tablet'))
   await page.goto('/')
-  const it = (await computers(page)).first()
-  const revoke = device(it, tablet?.id ?? '-').getByRole('button', { name: 'Revoke tablet' })
+  const it = await sheet(page)
+  const devices = access(it)
+  const revoke = device(devices, tablet?.id ?? '-').getByRole('button', { name: 'Revoke tablet' })
   await expect(revoke).toBeEnabled()
-  await it.getByRole('button', { name: 'Pair another device' }).click()
-  await it.getByRole('textbox', { name: 'New device' }).fill('laptop')
+  await devices.getByRole('button', { name: 'Pair another device' }).click()
+  await devices.getByRole('textbox', { name: 'New device' }).fill('laptop')
   await revoke.click()
-  const last = it.locator('.confirm').getByRole('button', { name: 'Revoke' })
+  const last = ask(devices).getByRole('button', { name: 'Revoke' })
   await expect(last).toBeEnabled()
   stopServe()
-  await expect(it.locator('.devices')).toHaveClass(/stale/, { timeout: 20_000 })
-  await expect(it.locator('.computer-state')).toContainText('Trying again…')
-  await expect(last).toBeDisabled()
-  await expect(it.getByRole('button', { name: 'Make a code' })).toBeDisabled()
-  await it.locator('.confirm').getByRole('button', { name: 'Keep' }).click()
-  await expect(revoke).toBeDisabled()
-  await it.getByRole('button', { name: 'Cancel' }).click()
-  await expect(it.getByRole('button', { name: 'Pair another device' })).toBeDisabled()
-  startServe()
-  await expect(it.locator('.devices')).not.toHaveClass(/stale/, { timeout: 20_000 })
+  try {
+    await expect(devices.locator('.devices')).toHaveClass(/stale/, { timeout: 20_000 })
+    // Its row says why.
+    await expect(machine(it)).toContainText('not answering · trying again…')
+    await expect(last).toBeDisabled()
+    await expect(devices.getByRole('button', { name: 'Make a code' })).toBeDisabled()
+    await ask(devices).getByRole('button', { name: 'Cancel' }).click()
+    await expect(revoke).toBeDisabled()
+    await devices.getByRole('button', { name: 'Cancel' }).click()
+    await expect(devices.getByRole('button', { name: 'Pair another device' })).toBeDisabled()
+  } finally {
+    startServe()
+  }
+  await expect(devices.locator('.devices')).not.toHaveClass(/stale/, { timeout: 20_000 })
+  await expect(machine(it)).toContainText('online')
   await expect(revoke).toBeEnabled()
-  await expect(it.getByRole('button', { name: 'Pair another device' })).toBeEnabled()
+  await expect(devices.getByRole('button', { name: 'Pair another device' })).toBeEnabled()
 })
 
 test('says when a code to pair another device expired, and makes another', async ({ page }) => {
@@ -444,27 +531,30 @@ test('says when a code to pair another device expired, and makes another', async
     },
   )
   await page.goto('/')
-  const it = (await computers(page)).first()
-  await it.getByRole('button', { name: 'Pair another device' }).click()
-  await it.getByRole('textbox', { name: 'New device' }).fill('tablet')
-  await it.getByRole('button', { name: 'Make a code' }).click()
-  await expect(it.locator('.invite .code')).toBeFocused()
+  const devices = access(await sheet(page))
+  const code = devices.locator('.invite-code')
+  await devices.getByRole('button', { name: 'Pair another device' }).click()
+  await devices.getByRole('textbox', { name: 'New device' }).fill('tablet')
+  await devices.getByRole('button', { name: 'Make a code' }).click()
+  await expect(code).toBeFocused()
   // As it expires, the focus the code held goes to the way to make
   // another, the one thing to do there.
-  await expect(it.locator('.invite [role="status"]')).toHaveText('The code for tablet expired.', { timeout: 10_000 })
-  const another = it.getByRole('button', { name: 'Make another' })
+  await expect(devices.locator('.invite').getByRole('status')).toHaveText('The code for tablet expired.', {
+    timeout: 10_000,
+  })
+  const another = devices.getByRole('button', { name: 'Make another' })
   await expect(another).toBeFocused()
-  await expect(another).toHaveClass(/\bfilled\b/)
+  await expect(another).toHaveClass(/\bbtn-primary\b/)
   await another.click()
-  const label = it.getByRole('textbox', { name: 'New device' })
+  const label = devices.getByRole('textbox', { name: 'New device' })
   await expect(label).toBeFocused()
   await expect(label).toHaveValue('tablet')
-  await it.getByRole('button', { name: 'Make a code' }).click()
-  await expect(it.locator('.invite .code')).toBeFocused()
+  await devices.getByRole('button', { name: 'Make a code' }).click()
+  await expect(code).toBeFocused()
   await page.waitForTimeout(1500)
-  await expect(it.locator('.invite')).not.toContainText('expired')
-  await it.getByRole('button', { name: 'Hide the code' }).click()
-  await expect(it.getByRole('button', { name: 'Pair another device' })).toBeFocused()
+  await expect(devices.locator('.invite')).not.toContainText('expired')
+  await devices.getByRole('button', { name: 'Hide the code' }).click()
+  await expect(devices.getByRole('button', { name: 'Pair another device' })).toBeFocused()
 })
 
 test('says why it could not revoke this device as it forgets a computer, and forgets it anyway', async ({ page }) => {
@@ -479,11 +569,11 @@ test('says why it could not revoke this device as it forgets a computer, and for
       }),
   )
   await page.goto('/')
-  const all = await computers(page)
-  const two = all.filter({ hasText: '/two/' })
-  await two.getByRole('button', { name: 'Forget this computer' }).click()
-  const confirm = two.locator('.confirm')
-  await expect(confirm.getByRole('button', { name: 'Keep' })).toBeFocused()
+  const it = await sheet(page)
+  const two = machine(it, 'two')
+  await two.getByRole('button', { name: 'Forget two' }).click()
+  const confirm = ask(two)
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
   // The last step keeps the focus while it runs, and why it failed is said.
   await page.keyboard.press('Tab')
   await expect(confirm.getByRole('button', { name: 'Forget', exact: true })).toBeFocused()
@@ -494,8 +584,8 @@ test('says why it could not revoke this device as it forgets a computer, and for
   await expect(confirm).toContainText(`tmag auth revoke ${second?.id}`)
   // Forgotten, the computer beside it takes the focus.
   await page.keyboard.press('Enter')
-  await expect(page.locator('.computer')).toHaveCount(1)
-  await expect(all.first().locator('.computer-name')).toBeFocused()
+  await expect(it.locator('.comp')).toHaveCount(1)
+  await expect(machine(it).locator('.crow-t')).toBeFocused()
   // Its credential is the person's to revoke there.
   expect(admitted('two')).toContain(second?.id)
   person(`tmag auth revoke ${second?.id}`, 'two')
@@ -506,14 +596,15 @@ test('pairs another device with another computer at the address that adds one', 
   await paired(page, 'two')
   await page.goto('/')
   // A device paired with it tells the other one where to go, and what to name it.
-  const two = (await computers(page)).first()
+  const it = await sheet(page)
+  const two = access(it, 'two')
   await two.getByRole('button', { name: 'Pair another device' }).click()
   await two.getByRole('textbox', { name: 'New device' }).fill('laptop')
   await two.getByRole('button', { name: 'Make a code' }).click()
   await expect(two.locator('.invite')).toContainText(
     `Open ${origin}/#/add on it, name the computer two, and enter the code.`,
   )
-  const code = ((await two.locator('.invite .code').textContent()) ?? '').trim()
+  const code = ((await two.locator('.invite-code').textContent()) ?? '').trim()
   // There, the address that adds a computer means another one.
   const other = await browser.newContext()
   const there = await other.newPage()
@@ -523,28 +614,34 @@ test('pairs another device with another computer at the address that adds one', 
   await there.getByRole('textbox', { name: 'Name' }).fill('two')
   await there.getByRole('textbox', { name: 'Code' }).fill(code)
   await there.getByRole('button', { name: 'Pair' }).click()
+  await unfold(there)
   await expect(row(there, ops)).toBeVisible()
   await other.close()
-  await expect(two.locator('.invite [role="status"]')).toHaveText('laptop is paired.')
+  await expect(two.locator('.invite').getByRole('status')).toHaveText('laptop is paired.')
   await two.getByRole('button', { name: 'Done' }).click()
   await expect(two.getByRole('button', { name: 'Pair another device' })).toBeFocused()
   // Beside another computer, adding one pairs the computer that serves the
   // page unless the person says it is another.
-  await page.getByRole('link', { name: 'Add a computer' }).click()
-  await expect(page.getByRole('checkbox')).not.toBeChecked()
-  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveCount(0)
+  await it.getByRole('button', { name: 'Add computer' }).click()
+  await expect(it.getByRole('checkbox')).not.toBeChecked()
+  await expect(it.getByRole('textbox', { name: 'Name' })).toHaveCount(0)
+  await expect(it.getByRole('textbox', { name: 'Code' })).toBeFocused()
 })
 
 test('says when tmag serve is gone, and picks up where it was when it is back', async ({ page }) => {
   await paired(page)
   await open(page, api)
-  await expect(page.locator('.turn').first()).toBeVisible()
+  await opened(page, api)
   stopServe()
-  await expect(page.locator('.bar-top .strip')).toContainText('Trying again…')
-  startServe()
-  await expect(page.locator('.strip')).toHaveCount(0, { timeout: 20_000 })
+  try {
+    await expect(notices(page)).toContainText('Trying again…', { timeout: 20_000 })
+  } finally {
+    startServe()
+  }
+  await expect(notices(page)).toHaveCount(0, { timeout: 20_000 })
   await prompt(page, 'after the restart')
-  await expect(page.locator('.reply').last()).toHaveText('answered: after the restart', { timeout: 15_000 })
+  await expect.poll(() => said(api)).toContain('after the restart')
+  await expect(page.getByText('answered: after the restart')).toBeVisible({ timeout: 15_000 })
 })
 
 test('says when tmag on the computer is older than the page needs', async ({ page }) => {
@@ -554,20 +651,44 @@ test('says when tmag on the computer is older than the page needs', async ({ pag
     (route) => infoAs(route, { version: '0.6.0', operations: undefined }),
   )
   await page.goto('/')
-  await expect(page.locator('.row').first()).toBeVisible()
-  await expect(page.locator('.bar-top .strip')).toHaveText(
+  await unfold(page)
+  await expect(row(page, api)).toBeVisible()
+  await expect(notices(page)).toHaveText(
     'tmag 0.6.0 on the computer is older than this page needs. Update it to 0.7.0 or later.',
   )
+  // Its row in the computers' sheet says it too, among what it says of it.
+  const it = machine(await sheet(page))
+  await expect(it).toContainText('online · tmag 0.6.0 · ')
+  await expect(it.locator('b')).toHaveText('older than this page needs: update it to 0.7.0 or later')
+})
+
+test('says what updating tmag on a computer that reads no changes brings', async ({ page }) => {
+  await paired(page)
+  await page.route(
+    (url) => url.pathname === '/v2/info',
+    async (route) => {
+      const res = await route.fetch()
+      const doc = await res.json()
+      await route.fulfill({
+        response: res,
+        json: { ...doc, operations: (doc.operations ?? []).filter((o: string) => o !== 'changes') },
+      })
+    },
+  )
+  await page.goto('/')
+  const it = await sheet(page)
+  await expect(machine(it).locator('b')).toHaveText('update to use Changes')
+  await expect(notices(page)).toHaveCount(0)
 })
 
 test('asks to pair again once the credential is revoked', async ({ page }) => {
   const [c] = await paired(page)
   await page.goto('/')
-  await expect(page.locator('.row').first()).toBeVisible()
+  await unfold(page)
+  await expect(row(page, api)).toBeVisible()
   person(`tmag auth revoke ${c?.id}`)
-  await expect(page.locator('.notice')).toHaveText(
-    'The computer no longer accepts this device: its credential was revoked or expired. Pair it again.',
-  )
+  await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
+  await expect(page.locator('.callout')).toHaveText(`${noLonger} Pair it again.`)
 })
 
 test('tells how to let tmag serve accept an address it refuses', async ({ page }) => {
@@ -582,113 +703,127 @@ test('tells how to let tmag serve accept an address it refuses', async ({ page }
 test('works with several computers as one inbox, each by a credential of its own', async ({ page }) => {
   await paired(page)
   await page.goto('/')
+  await unfold(page)
   await expect(row(page, api)).toBeVisible()
   await expect(row(page, ops)).toHaveCount(0)
 
-  await computers(page)
-  await page.getByRole('link', { name: 'Add a computer' }).click()
+  const it = await sheet(page)
+  await it.getByRole('button', { name: 'Add computer' }).click()
   // Beside the computer that serves the page, it can only be another,
   // named by the path the page reaches it at.
-  await expect(page.getByRole('heading', { name: 'Add a computer' })).toBeVisible()
-  await expect(page.getByRole('checkbox')).toHaveCount(0)
-  const name = page.getByRole('textbox', { name: 'Name' })
+  await expect(it.getByRole('checkbox')).toHaveCount(0)
+  const name = it.getByRole('textbox', { name: 'Name' })
+  await expect(name).toBeFocused()
   await expect(name).toHaveAccessibleDescription('The path this page reaches it at: /name/')
   await name.fill('Two')
   await expect(name).toHaveAccessibleDescription('The path this page reaches it at: /two/')
-  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
-  await page.getByRole('button', { name: 'Pair' }).click()
-  // Paired, it goes back to the computers, and they to the inbox.
-  await expect(page.locator('.computer')).toHaveCount(2)
-  await back(page)
-  // Each project says the computer it is on.
-  await expect(page.getByRole('region', { name: 'ops' }).locator('.project-head .on')).toHaveText('two')
-  await expect(page.getByRole('region', { name: 'api' }).locator('.project-head .on')).toHaveText('localhost')
+  await it.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
+  await it.getByRole('button', { name: 'Pair', exact: true }).click()
+  // Paired, the form closes on the computer it added; closed, the sheet
+  // goes back to the list.
+  await expect(it.locator('.comp')).toHaveCount(2)
+  await expect(machine(it, 'two').locator('.crow-t')).toBeFocused()
+  await expect(it.getByRole('textbox', { name: 'Code' })).toHaveCount(0)
+  await it.getByRole('button', { name: 'Close' }).click()
+  await expect(it).toHaveCount(0)
+  await expect(page).toHaveURL(inbox)
 
   await tap(page, ops)
   await expect(page).toHaveURL(new RegExp(`#/two/s/${ops.session}$`))
   await prompt(page, 'from the other computer')
-  await expect(page.locator('.reply').last()).toHaveText('answered: from the other computer', { timeout: 15_000 })
-  expect(said(ops)).toContain('from the other computer')
+  await expect.poll(() => said(ops)).toContain('from the other computer')
+  await expect(page.getByText('answered: from the other computer')).toBeVisible({ timeout: 15_000 })
 
   // The first computer at a second address is the same computer.
   const before = serves('credentials') ? admitted() : []
   await page.goto('/#/add')
-  await page.getByRole('textbox', { name: 'Name' }).fill('again')
-  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
-  await page.getByRole('button', { name: 'Pair' }).click()
+  const adding = page.getByRole('dialog', { name: 'Add a computer' })
+  await adding.getByRole('textbox', { name: 'Name' }).fill('again')
+  await adding.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
+  await adding.getByRole('button', { name: 'Pair' }).click()
   if (serves('credentials')) {
     // The page revokes the credential it just made there.
-    await expect(page.getByRole('alert')).toHaveText('That is localhost, which the page already works with.')
+    await expect(adding.getByRole('alert')).toHaveText('That is localhost, which the page already works with.')
     await expect.poll(() => admitted()).toEqual(before)
   } else {
-    await expect(page.getByRole('alert')).toContainText(
+    await expect(adding.getByRole('alert')).toContainText(
       'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
     )
   }
 
   await page.goto('/')
-  const two = (await computers(page)).filter({ hasText: '/two/' })
-  await two.getByRole('button', { name: 'Forget this computer' }).click()
-  await two.getByRole('button', { name: 'Forget', exact: true }).click()
-  await expect(page.locator('.computer')).toHaveCount(1)
-  await back(page)
+  const all = await sheet(page)
+  await machine(all, 'two').getByRole('button', { name: 'Forget two' }).click()
+  await ask(machine(all, 'two')).getByRole('button', { name: 'Forget', exact: true }).click()
+  await expect(all.locator('.comp')).toHaveCount(1)
+  await all.getByRole('button', { name: 'Close' }).click()
+  await unfold(page)
   await expect(row(page, ops)).toHaveCount(0)
   await expect(row(page, api)).toBeVisible()
 })
 
-test("keeps what lights under a mouse on a computer's keylines and its devices' hairlines", async ({ browser }) => {
+test("lines a computer's row and its devices' up on the sheet's keylines, with what acts on each at its end", async ({
+  browser,
+}) => {
   test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
-  const { context, page, mine } = await desktop(browser)
-  const other = mine && (await credentialBy(mine, 'tablet'))
+  const { context, page, mine: own } = await desktop(browser)
+  const other = own && (await credentialBy(own, 'tablet'))
   await page.goto('/')
-  const it = (await computers(page)).first()
-  const tablet = device(it, other?.id ?? '-')
+  const it = await sheet(page)
+  const devices = access(it)
+  const tablet = device(devices, other?.id ?? '-')
   const revoke = tablet.getByRole('button', { name: 'Revoke tablet' })
   await expect(revoke).toBeVisible()
-  await settled(revoke)
-  const keylines = await keylinesOf(revoke)
-  // A device's row spans the keylines, as the hairline between devices
-  // does; the way to revoke it ends where they end, its word on the line
-  // the row's words keep at its end.
-  expect(onLine(await edgesOf(tablet), keylines)).toBe(true)
-  const lit = await edgesOf(revoke)
-  expect(Math.abs(lit.right - keylines.right)).toBeLessThan(0.5)
-  const label = await edgesOf(tablet.locator('.label'))
-  expect(label.left - keylines.left).toBeGreaterThanOrEqual(12)
-  // Forget is a button as the ways to pair another device and to add a
-  // computer are, its box on the keyline as theirs.
-  const forget = it.getByRole('button', { name: 'Forget this computer' })
-  await expect(forget).toHaveClass(/\btonal\b/)
+  await it.evaluate((e) =>
+    Promise.all(
+      [...(e.closest('.ov')?.getAnimations({ subtree: true }) ?? [])]
+        .filter((a) => a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY)
+        .map((a) => a.finished),
+    ),
+  )
+  // The computers and the devices stand on one pair of keylines, the
+  // sheet's; each row spans its group, as the hairline between rows does.
+  const keylines = await edgesOf(it.locator('.cgroup').first())
+  const group = await edgesOf(devices.locator('.cgroup'))
+  expect(onLine(group, keylines)).toBe(true)
+  expect(onLine(await edgesOf(tablet), group)).toBe(true)
+  expect(onLine(await edgesOf(machine(it)), keylines)).toBe(true)
+  // A row's words start 14 px in; what acts on it ends 12 px short of its end,
+  // the way to forget a computer where the way to revoke a device does.
+  expect(Math.abs((await edgesOf(tablet.locator('.label'))).left - group.left - 14)).toBeLessThan(0.5)
+  expect(Math.abs((await edgesOf(revoke)).right - (group.right - 12))).toBeLessThan(0.5)
+  const forget = machine(it).getByRole('button', { name: 'Forget localhost' })
+  expect(Math.abs((await edgesOf(forget)).right - (keylines.right - 12))).toBeLessThan(0.5)
+  // The ways to add a computer and to pair another device start on the keyline.
   for (const b of [
-    forget,
-    it.getByRole('button', { name: 'Pair another device' }),
-    page.getByRole('link', { name: 'Add a computer' }),
-  ]) {
+    it.getByRole('button', { name: 'Add computer' }),
+    devices.getByRole('button', { name: 'Pair another device' }),
+  ])
     expect(Math.abs((await edgesOf(b)).left - keylines.left)).toBeLessThan(0.5)
-  }
-  // Alerts are a row, washed on the keylines, its words where the devices' are.
-  const alerts = it.locator('.alerts-row')
-  await alerts.hover()
-  const washed = await washOf(alerts, '::before')
-  expect(washed.fill).toBe(await tint(page, '--hover'))
-  expect(onLine(washed, keylines)).toBe(true)
-  expect(Math.abs((await edgesOf(alerts.locator('.alerts-title'))).left - label.left)).toBeLessThan(0.5)
   await context.close()
 })
 
 test('says why it forgot a computer while it works with another', async ({ page }) => {
   const [, two] = await paired(page, '', 'two')
   await page.goto('/')
+  await unfold(page)
   await expect(row(page, ops)).toBeVisible()
   person(`tmag auth revoke ${two?.id}`, 'two')
-  await expect(page.getByRole('alert')).toContainText(
+  const forgot = page.getByRole('alert')
+  await expect(forgot).toContainText(
     'The computer two no longer accepts this device: its credential was revoked or expired.',
     { timeout: 15_000 },
   )
   await expect(row(page, ops)).toHaveCount(0)
   await expect(row(page, api)).toBeVisible()
-  await page.getByRole('link', { name: 'Pair it again' }).click()
-  await expect(page.getByRole('heading', { name: 'Add a computer' })).toBeVisible()
+  await forgot.getByRole('link', { name: 'Pair it again' }).click()
+  const adding = page.getByRole('dialog', { name: 'Add a computer' })
+  await expect(adding).toBeVisible()
+  // Closed, the sheet leaves the notice, which the person dismisses.
+  await adding.getByRole('button', { name: 'Close' }).click()
+  await expect(adding).toHaveCount(0)
+  await forgot.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(forgot).toHaveCount(0)
 })
 
 test('keeps a credential the computer issued when it does not say at once which it is', async ({ page }) => {
@@ -706,9 +841,10 @@ test('keeps a credential the computer issued when it does not say at once which 
   await page.getByRole('textbox', { name: 'Name' }).fill('two')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
   await page.getByRole('button', { name: 'Pair' }).click()
+  await unfold(page)
   await expect(row(page, ops)).toBeVisible({ timeout: 15_000 })
   expect(failed).toBe(true)
-  await expect(await computers(page)).toHaveCount(2)
+  await expect((await sheet(page)).locator('.comp')).toHaveCount(2)
 })
 
 test('offers only what the computer serves', async ({ page }) => {
@@ -718,19 +854,20 @@ test('offers only what the computer serves', async ({ page }) => {
     (route) => infoAs(route, { version: '0.7.0', operations: ['list', 'inspect', 'watch', 'read', 'request'] }),
   )
   await open(page, api)
-  await expect(page.locator('.composer')).toHaveText('tmag has no way to prompt this session.')
+  await expect(page.getByText('tmag has no way to prompt this session.')).toBeVisible()
 })
 
 test('goes on to what a link names once the computer it names is added', async ({ page }) => {
   await paired(page)
   await page.goto(`/#/two/s/${ops.session}`)
   await page.getByRole('button', { name: 'Add it' }).click()
-  await expect(page.getByRole('heading', { name: 'Add a computer' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('two')
-  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
-  await page.getByRole('button', { name: 'Pair' }).click()
-  await expect(page).toHaveURL(new RegExp(`#/two/s/${ops.session}$`))
-  await expect(page.locator('header .name')).toHaveText('ops')
+  const adding = page.getByRole('dialog', { name: 'Add a computer' })
+  await expect(adding).toBeVisible()
+  await expect(adding.getByRole('textbox', { name: 'Name' })).toHaveValue('two')
+  await adding.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
+  await adding.getByRole('button', { name: 'Pair' }).click()
+  await opened(page, ops)
+  await expect(adding).toHaveCount(0)
 })
 
 test('keeps the pairing a page made before it worked with several computers', async ({ page }) => {
@@ -739,9 +876,10 @@ test('keeps the pairing a page made before it worked with several computers', as
     if (!localStorage.getItem('tmag.computers')) localStorage.setItem('tmag.credential', JSON.stringify(c))
   }, c)
   await page.goto('/')
+  await unfold(page)
   await expect(row(page, api)).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('tmag.credential'))).toBeNull()
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('tmag.computers') ?? '[]').length)).toBe(1)
+  expect(await kept(page)).toBe(1)
 })
 
 test('works with a computer once, though it said which it is only after another address of it was added', async ({
@@ -758,9 +896,9 @@ test('works with a computer once, though it said which it is only after another 
   await page.getByRole('textbox', { name: 'Name' }).fill('again')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
-  // The notice in the bar says it; the list may say meanwhile that no
-  // computer answers yet, as localhost tries again after its refusal.
-  const notice = page.locator('.strip[role="alert"]')
+  // A notice says it; another may say meanwhile that no computer answers
+  // yet, as localhost tries again after its refusal.
+  const notice = notices(page).and(page.getByRole('alert'))
   if (serves('credentials')) {
     // Found out late, the credential just made is revoked as well.
     await expect(notice).toContainText('That is localhost, which the page already works with.', {
@@ -775,8 +913,9 @@ test('works with a computer once, though it said which it is only after another 
     )
   }
   await page.goto('/')
+  await unfold(page)
   await expect(row(page, api)).toHaveCount(1)
-  await expect(await computers(page)).toHaveCount(1)
+  await expect((await sheet(page)).locator('.comp')).toHaveCount(1)
 })
 
 test('keeps a credential just issued while the computer has not said which it is, across a reload', async ({
@@ -795,10 +934,9 @@ test('keeps a credential just issued while the computer has not said which it is
   await page.getByRole('textbox', { name: 'Name' }).fill('two')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
   await page.getByRole('button', { name: 'Pair' }).click()
-  await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tmag.computers') ?? '[]').length))
-    .toBe(2)
+  await expect.poll(() => kept(page)).toBe(2)
   await page.goto('/')
+  await unfold(page)
   await expect(row(page, ops)).toHaveCount(0)
   hold = false
   await expect(row(page, ops)).toBeVisible({ timeout: 20_000 })
@@ -826,16 +964,17 @@ test('keeps no credential it made at another address of a computer, and names th
     `That is localhost, which the page already works with. If its devices under Computers still list the credential just made, ${made[0]}, revoke it there.`,
   )
   // No one holds it: the page kept no token of it.
-  const kept = await page.evaluate(() => localStorage.getItem('tmag.computers') ?? '')
-  expect(kept).not.toContain(made[0])
+  const saved = await page.evaluate(() => localStorage.getItem('tmag.computers') ?? '')
+  expect(saved).not.toContain(made[0])
   // The person revokes it among the devices of the computer the page kept.
   await page.goto('/')
-  const it = (await computers(page)).first()
-  await device(it, made[0] ?? '-')
+  const it = await sheet(page)
+  const devices = access(it)
+  await device(devices, made[0] ?? '-')
     .getByRole('button', { name: /^Revoke/ })
     .click()
-  await it.locator('.confirm').getByRole('button', { name: 'Revoke' }).click()
-  await expect(page.locator('.snack-text')).toContainText('Revoked')
+  await ask(devices).getByRole('button', { name: 'Revoke' }).click()
+  await expect(told(it)).toContainText('Revoked')
   expect(admitted()).toEqual(before)
 })
 
@@ -859,18 +998,18 @@ test('tells what became of the credential made at another address of a computer,
     },
   )
   await page.goto('/')
-  await computers(page)
-  await page.getByRole('link', { name: 'Add a computer' }).click()
-  await page.getByRole('textbox', { name: 'Name' }).fill('again')
-  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
+  const it = await sheet(page)
+  await it.getByRole('button', { name: 'Add computer' }).click()
+  await it.getByRole('textbox', { name: 'Name' }).fill('again')
+  await it.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   const revoking = page.waitForRequest((r) => new URL(r.url()).pathname === '/again/v2/credentials/revoke')
-  await page.getByRole('button', { name: 'Pair' }).click()
+  await it.getByRole('button', { name: 'Pair', exact: true }).click()
   await revoking
-  // The person leaves while the revocation is on its way.
-  await back(page)
-  await expect(page.getByRole('heading', { name: 'Computers' })).toBeVisible()
+  // The person leaves the form while the revocation is on its way.
+  await it.locator('.pairing').getByRole('button', { name: 'Cancel' }).click()
+  await expect(it.getByRole('button', { name: 'Add computer' })).toBeFocused()
   answer()
-  await expect(page.getByRole('alert')).toContainText(
+  await expect(notices(page).and(page.getByRole('alert'))).toContainText(
     'That is localhost, which the page already works with. If its devices under Computers still list the credential just made, ',
   )
 })
@@ -897,12 +1036,14 @@ test('works once with a computer it kept twice', async ({ page }) => {
     },
   )
   await page.goto('/')
-  await expect(page.getByRole('alert')).toContainText('That is localhost, which the page already works with.')
+  const notice = notices(page).and(page.getByRole('alert'))
+  await expect(notice).toContainText('That is localhost, which the page already works with.')
+  await unfold(page)
   await expect(row(page, api)).toHaveCount(1)
-  await expect(await computers(page)).toHaveCount(1)
+  await expect((await sheet(page)).locator('.comp')).toHaveCount(1)
   if (serves('credentials')) {
     // The credential of the address it forgot is revoked, by what the kept one said.
-    await expect(page.getByRole('alert')).not.toContainText('tmag auth revoke')
+    await expect(notice).not.toContainText('tmag auth revoke')
     await expect.poll(() => admitted()).not.toContain(b?.id)
     expect(admitted()).toContain(a?.id)
   }
@@ -917,7 +1058,7 @@ test('reads nothing of a session its computer does not serve', async ({ page }) 
     (route) => infoAs(route, { version: '0.7.0', operations: ['list', 'watch'] }),
   )
   await open(page, api)
-  await expect(page.locator('main .empty')).toHaveText("tmag on this computer does not read a session's turns.")
+  await expect(page.getByText("tmag on this computer does not read a session's turns.")).toBeVisible()
   expect(reads).toEqual([])
 })
 
@@ -925,14 +1066,15 @@ test('forgets where a link went once the person leaves adding its computer', asy
   await paired(page)
   await page.goto(`/#/two/s/${ops.session}`)
   await page.getByRole('button', { name: 'Add it' }).click()
-  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('two')
-  // Back goes to the link it came from, and on to the sessions.
-  await back(page)
+  const adding = page.getByRole('dialog', { name: 'Add a computer' })
+  await expect(adding.getByRole('textbox', { name: 'Name' })).toHaveValue('two')
+  // Closing it goes back to the link it came from, and Back on to the sessions.
+  await adding.getByRole('button', { name: 'Close' }).click()
   await expect(page.getByRole('button', { name: 'Add it' })).toBeVisible()
   await back(page)
-  await computers(page)
-  await page.getByRole('link', { name: 'Add a computer' }).click()
-  await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('')
+  const it = await sheet(page)
+  await it.getByRole('button', { name: 'Add computer' }).click()
+  await expect(it.getByRole('textbox', { name: 'Name' })).toHaveValue('')
 })
 
 test('watches a computer once, though the page wakes while it says which it is', async ({ page }) => {
@@ -950,6 +1092,7 @@ test('watches a computer once, though the page wakes while it says which it is',
   await page.goto('/')
   await page.evaluate(() => dispatchEvent(new Event('online')))
   hold = false
+  await unfold(page)
   await expect(row(page, api)).toBeVisible()
   await page.waitForTimeout(1000)
   expect(watches).toHaveLength(1)
@@ -981,15 +1124,15 @@ test('leaves the person where they went while a pairing they left ends', async (
   )
   await page.goto(`/#/two/s/${ops.session}`)
   await page.getByRole('button', { name: 'Add it' }).click()
-  await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
-  await page.getByRole('button', { name: 'Pair' }).click()
-  await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tmag.computers') ?? '[]').length))
-    .toBe(2)
-  await back(page)
+  const adding = page.getByRole('dialog', { name: 'Add a computer' })
+  await adding.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
+  await adding.getByRole('button', { name: 'Pair' }).click()
+  await expect.poll(() => kept(page)).toBe(2)
+  await adding.getByRole('button', { name: 'Close' }).click()
   await expect(page).toHaveURL(new RegExp(`#/two/s/${ops.session}$`))
   await back(page)
-  await expect(page.getByRole('heading', { name: 'Inbox' })).toBeVisible()
+  await expect(page).toHaveURL(inbox)
+  await unfold(page)
   await tap(page, api)
   // The pairing ends once the computer it added is watched.
   const watched = page.waitForRequest((r) => new URL(r.url()).pathname === '/two/v2/watch')
@@ -1005,106 +1148,94 @@ test('works with no computer that does not say which it is', async ({ page }) =>
     (route) => infoAs(route, { instance: undefined }),
   )
   await page.goto('/')
-  // A failure that is not the network's is said plainly at once, on a tint
-  // of a failure's red.
-  const strip = page.locator('.bar-top .strip')
-  await expect(strip).toContainText('does not say which computer it is')
-  const look = await strip.evaluate((e) => {
-    const probe = document.body.appendChild(document.createElement('div'))
-    probe.style.background = 'color-mix(in srgb, rgb(211 47 47) 8%, transparent)'
-    const tint = getComputedStyle(probe).backgroundColor
-    probe.remove()
-    return {
-      fill: getComputedStyle(e).backgroundColor,
-      tint,
-      color: getComputedStyle(e).color,
-      text: getComputedStyle(document.body).color,
-    }
-  })
-  expect(look.fill).toBe(look.tint)
-  expect(look.color).toBe(look.text)
-  await expect(page.locator('li.row:not(.skeleton)')).toHaveCount(0)
-  await expect(page.getByRole('link', { name: 'New agent', exact: true })).toHaveCount(0)
+  // A failure that is not the network's is said plainly at once, marked in
+  // a failure's red.
+  const notice = notices(page)
+  await expect(notice).toContainText('does not say which computer it is')
+  await expect(notice).toHaveClass(/\bis-failed\b/)
+  expect(await notice.locator('.notice-mark').evaluate((e) => getComputedStyle(e).color)).toBe(
+    await tint(page, '--failed'),
+  )
+  expect(await notice.evaluate((e) => getComputedStyle(e).color)).toBe(await tint(page, '--text-1'))
+  await expect(page.locator('li.row a.row-link')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Idle', exact: true })).toHaveCount(0)
   await open(page, api)
-  await expect(page.locator('main .empty')).toContainText('does not say which computer it is')
+  await expect(page.locator('.gone')).toContainText('does not say which computer it is')
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
 })
 
-test('says once, in the bar, that a computer stopped answering, and shows its sessions as they were', async ({
+test('says once, in the head, that a computer stopped answering, and shows its sessions as they were', async ({
   page,
 }) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  await expect(page.locator('.card')).toBeVisible()
+  await expect.poll(() => session(api)?.state).toBe('blocked')
   await back(page)
   await expect(row(page, api)).toBeVisible()
   stopServe()
   try {
-    // The bar says it, under its title row and over the inbox, in a quiet
-    // line at a caption's size, as the line under a title is.
-    const strip = page.locator('.bar-top .strip')
-    await expect(strip).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
-    const look = await strip.evaluate((e) => {
-      const s = getComputedStyle(e)
-      const text = e.querySelector('.notice-text')?.getBoundingClientRect().height ?? 0
-      return { font: s.fontSize, line: Number.parseFloat(s.lineHeight), text, color: s.color }
+    // The head says it, under its title and over the list, quietly, in one line.
+    const notice = notices(page)
+    await expect(notice).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
+    await expect(notice).toHaveClass(/\bis-quiet\b/)
+    expect(await notice.evaluate((e) => getComputedStyle(e).color)).toBe(await tint(page, '--text-3'))
+    const look = await notice.evaluate((e) => {
+      const text = e.querySelector('.notice-t')?.getBoundingClientRect()
+      const title = e.closest('.p-head')?.querySelector('.p-nav')?.getBoundingClientRect()
+      return {
+        lines: (text?.height ?? 0) / Number.parseFloat(getComputedStyle(e).lineHeight),
+        under: (e.getBoundingClientRect().top ?? 0) - (title?.bottom ?? Number.POSITIVE_INFINITY),
+        bottom: e.getBoundingClientRect().bottom,
+      }
     })
-    expect(look.font).toBe('13px')
-    expect(look.text).toBeLessThanOrEqual(look.line + 1)
-    const title = await page.locator('.bar-top .head-row').boundingBox()
-    const box = await strip.boundingBox()
-    const views = await page.locator('main .section').first().boundingBox()
-    expect(box?.y ?? 0).toBeGreaterThanOrEqual((title?.y ?? 0) + (title?.height ?? 0))
-    expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual(views?.y ?? 0)
-    // The rows say as of when, dimmed, and nothing else says it.
-    await expect(row(page, api)).toHaveClass(/stale/)
-    await expect(row(page, api).locator('.when')).toHaveText(/^as of \d\d:\d\d$/)
+    expect(look.lines).toBeLessThan(1.5)
+    expect(look.under).toBeGreaterThanOrEqual(0)
+    expect(look.bottom).toBeLessThanOrEqual((await row(page, api).boundingBox())?.y ?? 0)
+    // The rows say as of when, and nothing else says it does not answer.
+    await expect(row(page, api)).toContainText(/as of \d\d:\d\d/)
     await expect(page.getByText(silence)).toHaveCount(1)
-    await expect(page.locator('main .notice')).toHaveCount(0)
-    // In its session, the line under its title says as of when, and its
-    // card, its turns read before and its message box say nothing of it.
+    // In its session, the head says as of when, and its request cannot be
+    // answered; the page's head says it as the list's did.
     await tap(page, api)
-    await expect(page.locator('header .meta')).toHaveText(/^asks permission · as of \d\d:\d\d · Claude Code$/)
-    await expect(page.locator('.turn').first()).toBeVisible()
-    await expect(page.locator('.card').getByRole('button', { name: 'Allow' })).toBeDisabled()
-    await expect(strip).toHaveText('The computer does not answer. Trying again…')
-    expect(await page.locator('header .meta').evaluate((e) => getComputedStyle(e).color)).toBe(look.color)
+    await expect(page.getByText(/as of \d\d:\d\d/).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Allow' })).toBeDisabled()
+    await expect(notices(page)).toHaveText('The computer does not answer. Trying again…')
     await expect(page.getByText(silence)).toHaveCount(1)
   } finally {
     startServe()
   }
-  await expect(page.locator('.strip')).toHaveCount(0, { timeout: 20_000 })
-  await expect(page.locator('header .meta')).toHaveText(/^asks permission · (now|\d+m) · Claude Code$/)
-  await page.locator('.card').getByRole('button', { name: 'Allow' }).click()
+  await expect(notices(page)).toHaveCount(0, { timeout: 20_000 })
+  await page.getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
   await back(page)
-  await expect(row(page, api)).not.toHaveClass(/stale/)
+  await expect(row(page, api)).not.toContainText(/as of \d\d:\d\d/)
 })
 
-test('says plainly that a computer has not answered once it has not for 30 s, on whichever screen shows it', async ({
+test('says plainly that a computer has not answered once it has not for 30 s, on whichever page shows it', async ({
   page,
 }) => {
   await page.clock.install()
   await paired(page)
   await page.goto('/')
+  await unfold(page)
   await expect(row(page, api)).toBeVisible()
   stopServe()
   try {
-    const strip = page.locator('.bar-top .strip')
-    await expect(strip).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
+    const notice = notices(page)
+    await expect(notice).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
     await page.clock.fastForward(31_000)
     const plain = /^localhost has not answered since \d\d:\d\d\. Trying again…$/
-    await expect(strip).toHaveText(plain)
-    await expect(strip).toHaveClass(/danger/)
-    // The session's bar says it as plainly as the inbox's did.
+    await expect(notice).toHaveText(plain)
+    await expect(notice).toHaveClass(/\bis-failed\b/)
+    // The session's head says it as plainly as the list's did.
     await tap(page, api)
-    await expect(page.locator('header .name')).toHaveText('api')
-    await expect(strip).toHaveText(plain, { timeout: 2_000 })
+    await opened(page, api)
+    await expect(notices(page)).toHaveText(plain, { timeout: 2_000 })
   } finally {
     startServe()
   }
-  await expect(page.locator('.strip')).toHaveCount(0, { timeout: 20_000 })
+  await expect(notices(page)).toHaveCount(0, { timeout: 20_000 })
 })
 
 test('says the turns of a session show once its computer answers, which it has not since the page opened', async ({
@@ -1114,44 +1245,39 @@ test('says the turns of a session show once its computer answers, which it has n
   const refused = (url: URL) => url.pathname.startsWith('/v2/')
   await page.route(refused, (route) => route.abort('failed'))
   await open(page, api)
-  await expect(page.locator('.bar-top .strip')).toHaveText('The computer does not answer. Trying again…', {
-    timeout: 20_000,
-  })
-  // Nothing is read while the session is not known: the timeline says when
+  await expect(notices(page)).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
+  // Nothing is read while the session is not known: the page says when
   // its turns show, quietly, and nothing runs.
-  const waits = page.locator('.timeline .state', { hasText: 'Its turns show' })
-  await expect(waits).toHaveText('Its turns show once localhost answers.')
-  await expect(waits).not.toHaveClass(/state-loading/)
-  await expect(page.locator('main .dots')).toHaveCount(0)
+  const waits = page.getByText('Its turns show once localhost answers.')
+  await expect(waits).toBeVisible()
   await expect(page.getByText('Reading its turns…')).toHaveCount(0)
   await page.unroute(refused)
   // Once it answers and shows the session, its turns are read.
-  await expect(page.locator('header .name')).toHaveText('api', { timeout: 20_000 })
-  await expect(page.locator('.turn').first().or(page.getByText('No turns yet.'))).toBeVisible()
-  await expect(waits).toHaveCount(0)
-  await expect(page.locator('.strip')).toHaveCount(0)
+  await expect(waits).toHaveCount(0, { timeout: 20_000 })
+  await expect(notices(page)).toHaveCount(0)
 })
 
-test("says on the computers' screen in the computer's own row that it does not answer, and in no strip", async ({
-  page,
-}) => {
+test("says in the computer's own row of the computers' sheet that it does not answer, and once", async ({ page }) => {
   await paired(page)
   await page.goto('/')
+  await unfold(page)
   await expect(row(page, api)).toBeVisible()
   stopServe()
   try {
-    const strip = page.locator('.bar-top .strip')
-    await expect(strip).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
-    const it = (await computers(page)).first()
-    await expect(it.locator('.computer-state')).toHaveText('The computer does not answer. Trying again…')
-    await expect(strip).toHaveCount(0)
+    await expect(notices(page)).toHaveText('The computer does not answer. Trying again…', { timeout: 20_000 })
+    // The sheet leaves the page as it was, and says it in the computer's
+    // row, in its own words, not again in the notice's.
+    const it = await sheet(page)
+    await expect(machine(it)).toContainText('not answering · trying again…')
+    await expect(it.getByText(silence)).toHaveCount(0)
     await expect(page.getByText(silence)).toHaveCount(1)
-    // Beside the sessions, the list's bar still speaks for the list.
+    // Beside the sessions, the notice is under the list's head, and on the stage none.
     await page.setViewportSize({ width: 1280, height: 800 })
-    await expect(page.locator('.pane.list .bar-top .strip')).toHaveText('The computer does not answer. Trying again…')
-    await expect(page.locator('.pane.detail .strip')).toHaveCount(0)
+    await expect(page.locator('.d-list .notice')).toHaveText('The computer does not answer. Trying again…')
+    await expect(page.locator('.notice')).toHaveCount(1)
+    await expect(machine(it)).toContainText('not answering · trying again…')
   } finally {
     startServe()
   }
-  await expect(page.locator('.strip')).toHaveCount(0, { timeout: 20_000 })
+  await expect(notices(page)).toHaveCount(0, { timeout: 20_000 })
 })
