@@ -1,28 +1,14 @@
-import type { ComponentChildren } from 'preact'
-import type { Where } from '../../places'
-import { Branch } from '../icons'
-import { cls } from './cls'
+import { agentName } from '../../agents'
 
-// Tag names a quality of what it sits beside, in a hairline box: this
-// device, uncommitted, subagent.
-export const Tag = ({ children, class: name }: { children: ComponentChildren; class?: string }) => (
-  <span class={cls('tag', name)}>{children}</span>
-)
-
-// place is where in its project a session runs, in words: the branch its
-// work tree has checked out, wherever tmag names one, and the directory
-// below the work tree's top.
-export const place = (w: Where | undefined) => (w ? [w.branch, w.sub].filter(Boolean).join(' · ') : '')
-
-// Place shows where in its project a session runs, the branch first with its
-// glyph, cut at its end where it does not fit.
-export function Place({ w, class: name }: { w: Where | undefined; class?: string }) {
-  const text = place(w)
-  if (!text) return null
+// Tag is an agent by the program the person runs, in mono, which names it
+// by its makers' name to assistive technology and in its title.
+export function Tag({ agent }: { agent: string }) {
+  const name = agentName(agent)
+  if (name === agent) return <span class="tag">{agent}</span>
   return (
-    <span class={cls('place', w?.worktree && 'tree', name)}>
-      {w?.branch && <Branch />}
-      <span class="place-text">{text}</span>
+    <span class="tag" title={name}>
+      <span aria-hidden="true">{agent}</span>
+      <span class="hidden">{name}</span>
     </span>
   )
 }

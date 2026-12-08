@@ -27,6 +27,44 @@ export function needs(s: Session, seen: Seen | null): Need | null {
   return collected(s) ? null : 'done'
 }
 
+/**
+ * A session as the page draws it: what waits on the person, in its demand's
+ * colour; what works, turning, or quiet where the page guesses it waits on
+ * what tmag cannot see; what starts, before tmag knows its state; what
+ * rests. A place agents left has a glyph of its own.
+ */
+export type Glyph = 'blocked' | 'failed' | 'unseen' | 'working' | 'quiet' | 'starting' | 'idle' | 'place'
+
+// glyphOf draws a session by why it waits on the person, else by its state.
+export function glyphOf(s: Session, need: Need | null, quiet: boolean): Glyph {
+  if (need === 'asks') return 'blocked'
+  if (need === 'failed') return 'failed'
+  if (need === 'done') return 'unseen'
+  if (s.state === 'working') return quiet ? 'quiet' : 'working'
+  if (s.state === 'unknown') return 'starting'
+  return 'idle'
+}
+
+/** How many sessions the page draws with each glyph that counts, each session once. */
+export interface Counts {
+  blocked: number
+  failed: number
+  /** Working, quiet and starting sessions, and panes of agents that show no session yet. */
+  working: number
+  unseen: number
+}
+
+// count adds up glyphs as the status line says them: once each, the
+// working, quiet and starting ones together.
+export function count(glyphs: Iterable<Glyph>): Counts {
+  const n: Counts = { blocked: 0, failed: 0, working: 0, unseen: 0 }
+  for (const g of glyphs) {
+    if (g === 'blocked' || g === 'failed' || g === 'unseen') n[g]++
+    else if (g === 'working' || g === 'quiet' || g === 'starting') n.working++
+  }
+  return n
+}
+
 const since = (s: Session) => (s.since ? Date.parse(s.since) : 0)
 
 // triage orders what waits on the person as tmag jump goes to it: what

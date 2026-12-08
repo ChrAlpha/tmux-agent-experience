@@ -1,272 +1,98 @@
-import './App.css'
-import { Failure } from '../api'
-import type { Computer } from '../computer'
-import { minimum } from '../contract'
-import { explain } from '../explain'
-import { hash, type Route } from '../route'
-import { computers, go, holding, later, linked, named, nextAfter, notice, route, title, waits } from '../store'
-import { clock } from '../view'
-import { Computers } from './Computers'
-import { Home } from './Home'
-import { Chat } from './icons'
+import './shell/shell.css'
+import type { VNode } from 'preact'
+import { useRef } from 'preact/hooks'
+import type { Route } from '../route'
+import { computers, go, named, nextAfter, reviewing, route, waits } from '../store'
+import { ComputersSheet, Missing, Nameless, Pair, PairSheet } from './computers/Computers'
+import { wide } from './frame'
 import { useKeys } from './keys'
-import { Button } from './kit/Button'
-import { useSecond } from './kit/clock'
-import { cls } from './kit/cls'
-import { Notice } from './kit/Notice'
-import { Header, Screen, Scroll, Strips } from './kit/Screen'
-import { SnackHost } from './kit/Snackbar'
-import { State } from './kit/State'
-import { Pair } from './Pair'
-import { PaneScreen } from './Pane'
-import { Session } from './Session'
-import { Start } from './Start'
-import { wide } from './wide'
+import { Spoken } from './kit/say'
+import { LaunchSheet } from './launch/Launch'
+import { NowPage, PlaceView, StageEmpty } from './now/Now'
+import { PaneView } from './screen/Screen'
+import { SessionView } from './session/Session'
+import { Desktop } from './shell/Desktop'
+import { Phone } from './shell/Phone'
 
-// App shows the screen the address names. On a phone that is one screen;
-// with room for two, the person's sessions stay beside what they opened.
-// What holds for the whole page lies in the bar of the one screen, or of
-// the sessions beside what the person opened. What the person opened is
-// the same element in both, so that a window that gains or loses the room
-// for two, as a tablet's does when its keyboard comes up, keeps what they
-// typed there. Wherever it is, n goes on to the next session that waits on
-// the person.
+// App shows what the address names: beside the list of sessions where the
+// window has room for both, one page at a time where it has not. A sheet,
+// as the start sheet, the computers' or pairing another, lies over what
+// showed before it, which neither the keyboard nor assistive technology
+// reaches while it does. Wherever it is, n goes on to what waits next.
 export function App() {
   const r = route.value
-  const all = computers.value
+  const page = useRef<Route>({ name: 'inbox' })
   useKeys({ n: onward })
-  if (!all.length) {
+  if (!computers.value.length)
     return (
-      <div class="app">
+      <div id="app">
         <Pair />
+        <Spoken />
       </div>
     )
-  }
-  const two = wide.value
-  const detail = opened(r)
-  // The computers' screen says how each computer answers in its own row,
-  // so its bar says nothing more of it; beside it, the list's bar speaks
-  // for the list.
-  const strips = (
-    <div class="strips">
-      <Notices answers={two || r.name !== 'settings'} />
-    </div>
-  )
+  const sheet = sheetOf(r)
+  if (!sheet) page.current = r
+  const under = page.current
+  const desk = wide.value
   return (
-    <div class={cls('app', two && 'wide')}>
-      {two && (
-        <div key="list" class="pane list">
-          <SnackHost.Provider value={!detail}>
-            <Strips.Provider value={strips}>
-              <Home />
-            </Strips.Provider>
-          </SnackHost.Provider>
-        </div>
+    <div id="app">
+      {desk ? (
+        <Desktop stage={stageOf(under, true)} covered={!!sheet} />
+      ) : (
+        <Phone page={stageOf(under, false)} pageKey={keyOf(under)} covered={!!sheet} />
       )}
-      <div key="detail" class={cls('pane', two && 'detail')}>
-        <Strips.Provider value={two ? null : strips}>{detail ?? (two ? <Choose /> : <Home />)}</Strips.Provider>
-      </div>
+      {sheet}
+      <Spoken />
     </div>
   )
 }
 
-// onward goes on to the next session that waits on the person: from a
-// session, as its way on does, in its place; from anywhere else, to the
-// first, as its row in the list goes.
+// onward goes on to what waits next, reviewing what waits one after
+// another: from a session, in its place, rising; from anywhere else, to the
+// first.
 function onward() {
   const r = route.value
   const c = r.name === 'session' ? named(r.at) : undefined
   const next = c && r.name === 'session' ? nextAfter(c, r.id) : waits.value[0]
-  if (next) go({ name: 'session', at: next.c.name, id: next.s.id }, { replace: !!c })
+  if (!next) return
+  reviewing.value = true
+  go({ name: 'session', at: next.c.name, id: next.s.id }, { up: !!c })
 }
 
-// opened is the screen a route opens over the person's sessions, if it
-// opens one: a session, a pane, the start sheet, the computers, or pairing
-// another.
-function opened(r: Route) {
-  if (r.name === 'add') return <Pair adding />
-  if (r.name === 'settings') return <Computers />
-  if (r.name === 'start' && (named(r.at) || !(r.at || r.dir)))
-    // The sheet tells one start link from another itself.
-    return <Start key="start" at={r.at} dir={r.dir} />
-  if (r.name === 'start' || r.name === 'session' || r.name === 'pane') {
-    const c = named(r.at)
-    if (!c || r.name === 'start') return <Missing name={r.at} />
-    if (c.info.value && !c.info.value.instance) return <Nameless c={c} />
-    if (r.name === 'session')
-      return <Session key={`${r.at}/${r.id}`} c={c} id={r.id} request={r.request} view={r.view} />
-    return <PaneScreen key={`${r.at}/${r.pane}`} c={c} pane={r.pane} />
+/** Which page a route shows on a phone: its lenses and requests are the same page. */
+function keyOf(r: Route): string {
+  switch (r.name) {
+    case 'session':
+      return `s:${r.at}/${r.id}`
+    case 'pane':
+      return `p:${r.at}/${r.pane}`
+    case 'place':
+      return `d:${r.at}/${r.dir}`
+    default:
+      return r.name
   }
+}
+
+// sheetOf is the sheet a route opens over what showed, if it opens one.
+function sheetOf(r: Route): VNode | null {
+  if (r.name === 'settings') return <ComputersSheet />
+  if (r.name === 'add') return <PairSheet />
+  // The start sheet tells one start link from another itself.
+  if (r.name === 'start') return <LaunchSheet key="start" at={r.at} dir={r.dir} resume={r.resume} />
   return null
 }
 
-// Notices say what holds for the whole page: a computer that does not
-// answer or is too old, where the screen does not say how each answers, one
-// the page forgot, and what became of a start the person left.
-function Notices({ answers }: { answers: boolean }) {
-  const all = computers.value
-  return (
-    <>
-      {answers && all.map((c) => <Bar key={c.name} c={c} several={all.length > 1} />)}
-      {notice.value && <Forgot />}
-      {later.value && <Later />}
-    </>
-  )
-}
-
-// A failure that says only that nothing answered, which passes as the
-// network comes back.
-const unanswered = (p: Error) =>
-  p instanceof Failure && (p.code === 'network' || (p.code === 'http' && (p.status === 0 || p.status >= 500)))
-
-// When the page opened: a computer it has not heard from since has been
-// silent that long.
-const openedAt = Date.now()
-
-// Bar says that a computer's watch does not deliver, quietly while it tries
-// again, plainly once it has not answered for 30 s or the reason is not the
-// network; or that tmag on it is too old for the page. With several
-// computers it names which. It is the one place that says so, but for the
-// computers' own rows: what the page shows of the computer is dimmed, as of
-// when it last answered, with nothing to do on it. Whichever screen's bar
-// shows it, it counts from then.
-function Bar({ c, several }: { c: Computer; several: boolean }) {
-  const p = c.problem.value
-  const failing = !c.live.value && !!p
-  const heard = c.heard.value
-  const long = useSecond(failing) - (heard || openedAt) >= 30_000
-  const on = several ? `${title(c)}: ` : ''
-  if (c.live.value && c.outdated.value) {
-    return (
-      <Notice tone="danger" role="status" class="strip">
-        {on}tmag {c.outdated.value} on the computer is older than this page needs. Update it to {minimum} or later.
-      </Notice>
-    )
+// stageOf is what a route shows: beside the list, on the stage; on a
+// phone, as its page.
+function stageOf(r: Route, desk: boolean): VNode {
+  if (r.name === 'session' || r.name === 'pane' || r.name === 'place') {
+    const c = named(r.at)
+    if (!c) return <Missing name={r.at} />
+    if (c.info.value && !c.info.value.instance) return <Nameless c={c} />
+    if (r.name === 'session')
+      return <SessionView key={`${r.at}/${r.id}`} c={c} id={r.id} request={r.request} view={r.view} />
+    if (r.name === 'pane') return <PaneView key={`${r.at}/${r.pane}`} c={c} pane={r.pane} />
+    return <PlaceView key={`${r.at}/${r.dir}`} c={c} dir={r.dir} />
   }
-  if (!failing || !p) return null
-  if (unanswered(p) && !long) {
-    return (
-      <Notice role="status" class="strip quiet">
-        {several ? title(c) : 'The computer'} does not answer. Trying again…
-      </Notice>
-    )
-  }
-  const why = unanswered(p)
-    ? `${title(c)} has not answered ${heard ? `since ${clock(heard)}` : 'yet'}.`
-    : `${on}${explain(p)}`
-  return (
-    <Notice tone="danger" role="status" class="strip">
-      {why} Trying again…
-    </Notice>
-  )
-}
-
-// Forgot says why the page forgot a computer while it works with others,
-// with the way to pair it again where that is what brings it back.
-function Forgot() {
-  const n = notice.value
-  if (!n) return null
-  return (
-    <Notice
-      tone="danger"
-      role="alert"
-      class="strip"
-      actions={
-        <>
-          {n.pair && (
-            <Button compact href={hash({ name: 'add' })}>
-              Pair it again
-            </Button>
-          )}
-          <Button compact kind="neutral" onClick={() => (notice.value = null)}>
-            Dismiss
-          </Button>
-        </>
-      }
-    >
-      {n.text}
-    </Notice>
-  )
-}
-
-// Later says what became of a start the person left before it ended.
-function Later() {
-  const l = later.value
-  if (!l) return null
-  const on = l.go && 'at' in l.go && l.of ? holding(l.instance, l.of) : undefined
-  const href = l.go && 'at' in l.go && on ? hash({ ...l.go, at: on.name }) : undefined
-  return (
-    <Notice
-      role="status"
-      class="strip"
-      actions={
-        <>
-          {href && (
-            <Button compact href={href} onClick={() => (later.value = null)}>
-              {l.label}
-            </Button>
-          )}
-          <Button compact kind="neutral" onClick={() => (later.value = null)}>
-            Dismiss
-          </Button>
-        </>
-      }
-    >
-      {l.text}
-    </Notice>
-  )
-}
-
-// Choose is the room beside the sessions before the person opens one.
-function Choose() {
-  return (
-    <Screen class="choose" header={<div class="bar-top" />}>
-      <Scroll>
-        <div class="choose-in">
-          <Chat />
-          <p>Choose a session to read its turns.</p>
-        </div>
-      </Scroll>
-    </Screen>
-  )
-}
-
-// Nameless is a link to a computer that does not say which computer it is,
-// of which the page shows nothing.
-function Nameless({ c }: { c: Computer }) {
-  return (
-    <Screen class="session" header={<Header title={title(c)} up={!wide.value} />}>
-      <Scroll>
-        <State kind={c.problem.value ? 'error' : 'loading'}>
-          <p class="empty">{c.problem.value ? explain(c.problem.value) : 'Asking the computer which it is…'}</p>
-        </State>
-      </Scroll>
-    </Screen>
-  )
-}
-
-// Missing is a link to a computer the page does not work with.
-function Missing({ name }: { name: string }) {
-  const which = name ? `a computer named ${name}` : `the computer at ${location.host}`
-  return (
-    <Screen class="session" header={<Header title={name || location.host} up={!wide.value} />}>
-      <Scroll>
-        <State
-          action={
-            <Button
-              kind="filled"
-              onClick={() => {
-                linked.value = { hash: location.hash, name }
-                location.hash = hash({ name: 'add' })
-              }}
-            >
-              Add it
-            </Button>
-          }
-        >
-          <p class="empty">This page does not work with {which}. Add it to open what it links to.</p>
-        </State>
-      </Scroll>
-    </Screen>
-  )
+  return desk ? <StageEmpty /> : <NowPage />
 }

@@ -1,0 +1,627 @@
+/* Where a patch's code begins, a length in the code's own font wherever it
+   is used: a note under a line, and the box a comment is written in, start
+   at the code's column though their font is another. */
+@property --code-x {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@layer views {
+  /* Changes: what a directory changed, in a column wider than prose. Beside
+     the list, a head, a table of the files and every file's patch under a
+     head that sticks; on a phone, the files, then one file at a time. */
+  .changes {
+    max-width: var(--col-wide);
+    margin: 0 auto;
+  }
+  .ch-top {
+    margin: 0 0 10px;
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+  }
+
+  /* The head: the base, how many files with their lines, the commits since
+     the base, and the comments that wait in the review. */
+  .ch-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    min-height: 32px;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .ch-against {
+    color: var(--text-1);
+    font-weight: 560;
+  }
+  .ch-stats {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ch-base > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ch-base-pop {
+    width: min(320px, calc(100vw - 32px));
+    padding: 10px;
+  }
+  .ch-base-form {
+    display: grid;
+    gap: 8px;
+  }
+  .ch-base-acts {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .ch-err {
+    color: var(--failed);
+    font-size: 13px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .ch-review {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+  }
+  .ch-review > .i {
+    color: var(--accent);
+  }
+  .ch-review.is-asking .ch-review-t {
+    color: var(--text-1);
+  }
+  .ch-why {
+    margin: 6px 0;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .commits {
+    margin: 10px 0 0;
+    padding: 4px 0;
+    list-style: none;
+    border-radius: var(--r-5);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .commits li {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 6px 14px;
+    font-size: 13px;
+  }
+  .sha {
+    flex: none;
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .c-msg {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .c-at {
+    flex: none;
+    min-width: 3ch;
+    margin-left: auto;
+    color: var(--text-3);
+    font-size: 12px;
+    text-align: right;
+  }
+  .commits .c-earlier {
+    color: var(--text-3);
+    font-size: 12px;
+  }
+
+  /* A file as a row names it: how it changed in a letter, its directory
+     quiet over or before its name, and what HEAD has not committed of it. */
+  .ch-l {
+    flex: none;
+    width: 2ch;
+    color: var(--text-2);
+    font: 600 11.5px / 1 var(--font-mono);
+  }
+  .ch-l.is-added {
+    color: var(--add-fg);
+  }
+  .ch-l.is-deleted {
+    color: var(--del-fg);
+  }
+  .ch-l.is-unmerged {
+    color: var(--text-1);
+  }
+  .ch-l.is-same,
+  .ch-l.is-untracked {
+    color: var(--text-3);
+  }
+  .ch-path {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ch-path.is-stacked {
+    display: grid;
+    flex: 1;
+  }
+  .ch-dir {
+    color: var(--text-3);
+  }
+  .ch-name {
+    color: var(--text-1);
+  }
+  .ch-tag {
+    margin-left: 8px;
+  }
+  .ch-stat {
+    display: inline-flex;
+    flex: none;
+    gap: 8px;
+    margin-left: 10px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+
+  /* The table of the files, which takes the person to each. */
+  .toc {
+    margin-top: 14px;
+    padding: 4px;
+    border-radius: var(--r-5);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .toc-h {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: var(--r-3);
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .toc-h:hover,
+  .toc-row:hover {
+    background: var(--row-hover);
+  }
+  .toc-row {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 28px;
+    padding: 0 10px 0 8px;
+    border-radius: var(--r-2);
+    font: 12.5px var(--font-mono);
+    text-align: left;
+  }
+  .toc-row .ch-l {
+    margin-left: 6px;
+  }
+
+  /* A file beside the list: its head sticks over its patch as it scrolls
+     by, at the top of what scrolls, past its padding. */
+  .dfile {
+    margin-top: 16px;
+    border-radius: var(--r-5);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .dfile-h {
+    position: sticky;
+    top: -28px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: var(--r-5) var(--r-5) 0 0;
+    background: var(--raised);
+    box-shadow:
+      inset 0 -1px 0 var(--line),
+      inset 0 0 0 1px var(--line);
+    font: 12.5px var(--font-mono);
+    text-align: left;
+  }
+  .dfile-h[aria-expanded="false"] {
+    border-radius: var(--r-5);
+  }
+  .dfile-h > .i:first-child {
+    margin-right: 4px;
+    color: var(--text-3);
+  }
+  .dfile-h .ch-name {
+    font-weight: 600;
+  }
+  .dfile > .ch-patch {
+    padding: 4px 0 6px;
+  }
+
+  /* What became of a read, and what may be done about it. */
+  .ch-reading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-3);
+    font-size: 13px;
+  }
+  .ch-reading.is-list {
+    justify-content: center;
+    padding: 56px 0;
+  }
+  .ch-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    padding: 6px 6px 6px 12px;
+    border-radius: var(--r-4);
+    background: var(--sunken);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .ch-note > .i {
+    color: var(--text-3);
+  }
+  .ch-note-t {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+  }
+  .ch-patch > .ch-note {
+    margin: 6px 12px 8px;
+  }
+  .dfile .ch-why,
+  .dfile .ch-reading {
+    margin: 0;
+    padding: 10px 14px;
+  }
+  .ch-empty {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 56px 16px;
+    color: var(--text-3);
+    font-size: 14px;
+    text-align: center;
+  }
+  .ch-empty-t {
+    color: var(--text-1);
+    font-size: 15px;
+    font-weight: 620;
+  }
+  .ch-empty-s {
+    max-width: 48ch;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .ch-empty > .btn {
+    margin-top: 6px;
+  }
+
+  /* A patch: one gutter as wide as its largest number, a mark of what
+     became of each line, and the code; beside the list it keeps its width
+     and scrolls sideways, what is said of a line staying in sight at the
+     code's column. A line's continuations, where it wraps, hang two
+     columns in from its own indentation. */
+  .diff {
+    --code-x: calc(var(--numbers, 3ch) + 2ch + 2.5ch);
+    container-type: inline-size;
+  }
+  .diff .ln {
+    width: calc(var(--numbers, 3ch) + 2ch);
+  }
+  .diff .dl {
+    position: relative;
+  }
+  .dl-m {
+    color: var(--text-3);
+  }
+  .dc:empty::before {
+    content: " ";
+  }
+  button.ln-g:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .cbox,
+  .cnote {
+    position: sticky;
+    left: var(--code-x);
+    width: min(560px, calc(100cqi - var(--code-x) - 12px));
+    margin: 4px 12px 8px var(--code-x);
+    font-family: var(--font-sans);
+    white-space: normal;
+  }
+  .cbox {
+    display: grid;
+    gap: 8px;
+    margin-block: 6px 10px;
+    padding: 10px;
+    border-radius: var(--r-4);
+    background: var(--raised);
+    box-shadow:
+      inset 0 0 0 1px var(--line-strong),
+      var(--shadow-pop);
+    /* What stays over it as it comes into sight: the head of its file,
+       which sticks; and the island, 16 px over the stage's foot. */
+    scroll-margin: 46px 0 calc(var(--island-h, 0px) + 28px);
+  }
+  .cbox-h {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-2);
+    font-size: 12px;
+  }
+  .cbox-h .mono {
+    color: var(--text-1);
+  }
+  .cbox .field {
+    max-height: calc(var(--app-height, 100dvh) * 0.4);
+  }
+  .cbox-f {
+    display: flex;
+    gap: 6px;
+  }
+  .cnote {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: var(--r-4);
+    background: var(--accent-tint);
+    color: var(--text-1);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .cnote > .i {
+    align-self: center;
+    color: var(--accent);
+  }
+  .cn-t {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cn-s {
+    margin-left: auto;
+    padding-left: 8px;
+    color: var(--text-3);
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  /* What was said of lines or files that no longer show, quoted. */
+  .ch-moved {
+    display: grid;
+    gap: 8px;
+    margin: 12px 0;
+    padding: 12px;
+    border-radius: var(--r-5);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .ch-patch > .ch-moved {
+    margin: 10px 12px 6px;
+  }
+  .ch-moved-h {
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .ch-said {
+    display: grid;
+    gap: 2px;
+  }
+  .ch-quote {
+    color: var(--text-3);
+    font: 12px / 18px var(--font-mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 4;
+  }
+  .ch-said-t {
+    font-size: 13.5px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .ch-moved > .cbox {
+    position: static;
+    width: auto;
+    margin: 0;
+  }
+
+  /* On a phone: the files as rows, then one file under a switcher that
+     sticks below the page's head, its lines wrapped. */
+  .pch,
+  .ch-phone {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .pch .ch-top {
+    margin: 0;
+  }
+  .pch .ch-head {
+    font-size: 15px;
+  }
+  .pch .commits {
+    margin: 0;
+    background: var(--raised);
+  }
+  .pch .commits li {
+    padding: 8px 14px;
+    font-size: 14px;
+  }
+  .btn.pch-commits {
+    justify-content: flex-start;
+    width: 100%;
+    height: 48px;
+    padding: 0 14px;
+    border-radius: var(--r-5);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--text-1);
+    font-size: 15px;
+    font-weight: 400;
+  }
+  .btn.pch-commits > .i:last-child {
+    margin-left: auto;
+  }
+  .pch-files {
+    overflow: hidden;
+    border-radius: var(--r-5);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .frow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 60px;
+    padding: 9px 12px 9px 14px;
+    text-align: left;
+  }
+  .frow + .frow {
+    box-shadow: 0 -1px 0 var(--line);
+  }
+  .frow:active {
+    background: var(--row-hover);
+  }
+  .frow .ch-dir {
+    font: 12px / 16px var(--font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .frow .ch-name {
+    font: 550 15px / 22px var(--font-mono);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .frow .ch-tag {
+    margin-left: 0;
+  }
+  .frow .ch-stat {
+    font-size: 13.5px;
+  }
+  .fswitch {
+    position: sticky;
+    top: -6px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    height: 52px;
+    padding: 4px;
+    border-radius: 26px;
+  }
+  .fs-back {
+    padding: 0 12px 0 8px;
+  }
+  .fs-name {
+    display: flex;
+    flex: 1;
+    justify-content: center;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    color: var(--text-1);
+    font-size: 15px;
+    font-weight: 620;
+  }
+  .fs-name .mono {
+    overflow: hidden;
+    font-size: 14px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .fs-pos {
+    color: var(--text-3);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .pdiff-path {
+    display: flex;
+    align-items: baseline;
+    margin: 2px 2px -4px;
+    color: var(--text-3);
+    font: 12px / 18px var(--font-mono);
+  }
+  .pdiff-path .ch-path {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .pdiff-path .ch-name {
+    color: var(--text-2);
+  }
+  .ch-phone > .ch-patch > .ch-why,
+  .ch-phone > .ch-reading {
+    margin: 0 2px;
+  }
+  .diff-p {
+    --code-x: calc(var(--numbers, 3ch) + 2ch + 2ch);
+    display: block;
+    padding: 4px 0;
+    overflow: hidden;
+    border-radius: var(--r-5);
+    background: var(--raised);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-size: 12px;
+    line-height: 18px;
+  }
+  .diff-p .ln {
+    width: calc(var(--numbers, 3ch) + 1.5ch);
+  }
+  .diff-p .mk {
+    width: 2ch;
+  }
+  .diff-p .dc {
+    padding-left: calc(var(--hang, 0ch) + 2ch);
+    padding-right: 10px;
+    text-indent: calc(-1 * (var(--hang, 0ch) + 2ch));
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .diff-p .dh {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* On a phone the whole line begins a comment on it. */
+  .diff-p button.ln-g::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .diff-p .dl:has(> button.ln-g:active) {
+    background-image: linear-gradient(var(--row-hover), var(--row-hover));
+  }
+  .diff-p :is(.cbox, .cnote) {
+    position: static;
+    width: auto;
+    margin-inline: 10px;
+  }
+  .diff-p .cbox {
+    /* What stays over it: the page's head and the file's switcher, which
+       sticks under it; and the bar at the foot. */
+    scroll-margin: calc(var(--head-h, 0px) + 64px) 0 calc(var(--bottom-h, 0px) + var(--island-bottom, 0px) + 12px);
+  }
+}

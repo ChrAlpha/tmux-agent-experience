@@ -1,8 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Failure } from './api'
 import { Computer, type Hooks } from './computer'
-import type { PlacesDoc, Session, Startable } from './contract'
-import { chosen, derive, after as ended, lastPlace, missing, offers, opening, settle, usual, type Who } from './start'
+import type { Pane, PlacesDoc, Session, Startable } from './contract'
+import {
+  beside,
+  chosen,
+  derive,
+  after as ended,
+  lastPlace,
+  missing,
+  offers,
+  opening,
+  placed,
+  settle,
+  usual,
+  type Who,
+} from './start'
 import { apply, empty } from './view'
 
 const hooks: Hooks = { saved: () => {}, lost: () => {}, identified: () => {} }
@@ -12,10 +25,12 @@ const credential = { id: 'c1', label: 'phone', token: 't' }
 // it said where agents may start, names these places.
 function computer({
   sessions = [],
+  panes = [],
   places,
   operations = ['list', 'watch', 'dirs', 'start'],
 }: {
   sessions?: (Partial<Session> & Pick<Session, 'id' | 'agent'>)[]
+  panes?: Pane[]
   places?: Partial<PlacesDoc['places']>
   operations?: string[]
 } = {}) {
@@ -26,6 +41,7 @@ function computer({
     type: 'snapshot',
     seq: 1,
     sessions: sessions.map((s) => ({ state: 'idle' as const, ...s })),
+    panes,
   })
   if (places) c.places.value = { value: { recent: [], templates: [], ...places } }
   return c
@@ -161,6 +177,83 @@ describe('derive and settle', () => {
     const c = computer({ sessions, places: { recent: [{ dir: '/w/web', at: '' }], agents: [] } })
     expect(derive(c, s)).toMatchObject({ value: '/w/api', who: { agent: 'pi' } })
     expect(settle(s, derive(c, s))).toEqual({})
+  })
+})
+
+describe('opening', () => {
+  it('opens a link that resumes as a sheet that resumes, which the person may change', () => {
+    expect(opening('lab', '/w/api', true)).toMatchObject({ at: 'lab', linked: '/w/api', resumes: true, resume: true })
+    const plain = opening('lab', '/w/api')
+    expect(plain.resume).toBe(false)
+    expect('resumes' in plain).toBe(false)
+  })
+})
+
+describe('worktrees', () => {
+  const repo = { top: '/w/api', main: '/w/api', branch: 'main' }
+  const places = {
+    recent: [
+      { dir: '/w/api', at: '2026-11-30T01:00:00Z', repo },
+      { dir: '/w/api/web', at: '2026-11-30T00:00:00Z', repo },
+      { dir: '/w/notes', at: '2026-11-29T00:00:00Z' },
+    ],
+    agents: [{ name: 'claude', resume: true }],
+  }
+
+  it("names the agents that run in a directory's work tree, panes that show no session yet among them", () => {
+    const c = computer({
+      sessions: [
+        { id: 'a', agent: 'claude', cwd: '/w/api/web' },
+        { id: 'b', agent: 'codex', cwd: '/w/notes' },
+        { id: 'c', agent: 'pi' },
+      ],
+      panes: [
+        { server: 's', id: '%1', agent: 'omp', cwd: '/w/api' },
+        // The pane of a session the view holds is that session's.
+        { server: 's', id: '%2', agent: 'claude', cwd: '/w/api/web', session: 'a' },
+        { server: 's', id: '%3', cwd: '/w/api' },
+      ],
+      places,
+    })
+    expect(beside(c, '/w/api')).toEqual(['claude', 'omp'])
+    expect(beside(c, '/w/api/web')).toEqual(['claude', 'omp'])
+    // Outside a repository, a directory is its own work tree.
+    expect(beside(c, '/w/notes')).toEqual(['codex'])
+    expect(beside(c, '/w')).toEqual([])
+    expect(beside(c, '~/api')).toEqual([])
+  })
+
+  it('starts in a worktree of its own where another agent runs, once the computer said the directory is in a repository', () => {
+    const c = computer({ sessions: [{ id: 'a', agent: 'claude', cwd: '/w/api' }], places })
+    const busy = derive(c, opening('', '/w/api'))
+    expect(busy).toMatchObject({ trees: true, told: true, others: ['claude'], worktree: true })
+    expect(settle(opening('', '/w/api'), busy)).toMatchObject({ worktree: true })
+    // Below the work tree's top, in the same work tree.
+    expect(derive(c, opening('', '/w/api/web'))).toMatchObject({ trees: true, others: ['claude'], worktree: true })
+    // A directory in no repository offers none, and one not yet read is kept from nothing.
+    const notes = derive(c, opening('', '/w/notes'))
+    expect(notes).toMatchObject({ trees: false, told: false, worktree: false })
+    expect(settle(opening('', '/w/notes'), notes)).not.toHaveProperty('worktree')
+    c.dirOf('/w/notes').value = { value: { path: '/w/notes', dirs: [] } }
+    expect(derive(c, opening('', '/w/notes'))).toMatchObject({ told: true, worktree: false })
+    expect(settle(opening('', '/w/notes'), derive(c, opening('', '/w/notes')))).toMatchObject({ worktree: false })
+    // An older tmag does not say: a worktree is offered, as the person's to name.
+    const older = computer({
+      sessions: [{ id: 'a', agent: 'claude', cwd: '/w/notes' }],
+      operations: ['list', 'watch', 'start'],
+    })
+    expect(derive(older, opening('', '/w/notes'))).toMatchObject({ trees: true, told: true, worktree: true })
+  })
+
+  it('keeps whether it starts in a worktree once shown, and decides it anew in another directory unless the person said', () => {
+    const c = computer({ sessions: [{ id: 'a', agent: 'claude', cwd: '/w/api' }], places })
+    const shown = { ...opening('', '/w/api'), who: { agent: 'claude' as const }, worktree: true }
+    // The agent there ended: the sheet still starts in a worktree.
+    c.view.value = apply(empty, { type: 'snapshot', seq: 2, sessions: [] })
+    expect(derive(c, shown).worktree).toBe(true)
+    expect(settle(shown, derive(c, shown))).toEqual({})
+    expect(placed(shown)).toEqual({ who: null, worktree: null })
+    expect(placed({ ...shown, chose: true, split: true })).toEqual({})
   })
 })
 

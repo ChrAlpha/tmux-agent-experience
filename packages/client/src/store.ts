@@ -7,12 +7,26 @@
 
 import { batch, computed, effect, signal } from '@preact/signals'
 import * as api from './api'
-import { type Followed, follow, iconOf, left, type Need, needs, onward, treeOf, triage } from './attention'
+import {
+  type Counts,
+  count,
+  type Followed,
+  follow,
+  type Glyph,
+  glyphOf,
+  iconOf,
+  left,
+  type Need,
+  needs,
+  onward,
+  treeOf,
+  triage,
+} from './attention'
 import { Computer, type Hooks, type Saved } from './computer'
 import type { InfoDoc, Pane, Place, Session } from './contract'
 import { type Where, where } from './places'
 import { hash, parse, type Route } from './route'
-import { agentName, label, windowLabel } from './view'
+import { agentName, label, step, windowLabel } from './view'
 
 const stored = 'tmag.computers'
 
@@ -175,10 +189,22 @@ const here = () => location.hash || '#/'
 let mark: Mark = markOf(history.state) ?? { depth: 0 }
 let address = here()
 let replacing = false
+let upNext = false
 const stamp = () => history.replaceState({ ...(history.state ?? {}), ...mark }, '')
 
-/** Which way the person went last: on to a new entry, back to one before, or in place of the one that showed. */
-export const going = signal<'forward' | 'back' | 'none'>('none')
+/**
+ * Which way the person went last: on to a new entry, back to one before, in
+ * place of the one that showed, or up to what waits next while they review
+ * what waits.
+ */
+export const going = signal<'forward' | 'back' | 'none' | 'up'>('none')
+
+/**
+ * Whether the person reviews what waits on them, one session after another,
+ * as tmag jump goes to them: from the list's Review, or n. It lasts while
+ * the page shows a session.
+ */
+export const reviewing = signal(false)
 
 // arrived follows the person to the entry the browser shows now.
 function arrived() {
@@ -190,20 +216,30 @@ function arrived() {
   } else {
     // An entry in place of another keeps what came before that one.
     if (!replacing) mark = { depth: mark.depth + 1, from: address }
-    going.value = replacing ? 'none' : 'forward'
+    going.value = upNext ? 'up' : replacing ? 'none' : 'forward'
+    upNext = false
     stamp()
   }
   replacing = false
   address = here()
-  route.value = parse(location.hash)
+  const r = parse(location.hash)
+  if (r.name !== 'session') reviewing.value = false
+  route.value = r
 }
 
 // go shows a route: in an entry of its own, or in place of the one that
 // shows, which back then skips; in place of one whose entry before shows
-// the same, by going back to that one.
-export function go(r: Route, { replace = false } = {}) {
+// the same, by going back to that one. Up is in place of the one that
+// shows, on to what waits next.
+export function go(r: Route, { replace = false, up = false } = {}) {
   const to = hash(r)
   if (to === here()) return
+  if (up) {
+    replacing = true
+    location.replace(to)
+    upNext = true
+    return
+  }
   if (replace && mark.depth > 0 && mark.from === to) history.back()
   else if (!replace) location.hash = to
   else {
@@ -255,6 +291,21 @@ export const waits = computed<Entry[]>(() => triage(entries.value.filter((e) => 
 
 /** How many sessions wait on the person. */
 export const waiting = computed(() => waits.value.length)
+
+// glyph is how the page draws a session: by why it waits on the person,
+// else its state, quiet where the page guesses so (attention.ts).
+export const glyph = (e: Entry): Glyph =>
+  glyphOf(
+    e.s,
+    need(e),
+    e.s.state === 'working' &&
+      step(e.c.view.value, e.s, e.c.pulse.value.value, e.c.live.value, now.value)?.kind === 'quiet',
+  )
+
+/** How many sessions the page draws with each glyph that counts, panes of agents that show no session yet as starting. */
+export const counts = computed<Counts>(() =>
+  count([...entries.value.map(glyph), ...bare.value.map((): Glyph => 'starting')]),
+)
 
 // nextAfter is the session that waits on the person after this one, in the
 // order the inbox shows them, from the first again after the last; the

@@ -1,10 +1,9 @@
 import type { Computer } from '../computer'
 import type { Pane } from '../contract'
 import { outcome } from '../explain'
-import { Shell } from './icons'
+import { wide } from './frame'
 import { IconButton } from './kit/Button'
-import { say } from './kit/Snackbar'
-import { wide } from './wide'
+import { say } from './kit/say'
 
 /** The way from the page to a session or a pane in tmux, and why it cannot be taken now, if it cannot. */
 export interface Jump {
@@ -38,8 +37,12 @@ export function jumpOf(c: Computer, pane: Pane | undefined, target: string): Jum
 // away, not one more step in a menu.
 export function ShowInTmux({ jump }: { jump: Jump }) {
   return (
-    <IconButton label="Show in tmux" disabled={!!jump.unless} onClick={jump.show}>
-      <Shell />
-    </IconButton>
+    <IconButton
+      icon="jump"
+      label="Show in tmux"
+      title={jump.unless ?? 'Show in tmux (g)'}
+      disabled={!!jump.unless}
+      onClick={jump.show}
+    />
   )
 }

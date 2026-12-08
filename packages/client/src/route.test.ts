@@ -15,12 +15,17 @@ describe('routes', () => {
       { name: 'start', at: 'mini' },
       { name: 'start', at: '', dir: '/home/me/src/api' },
       { name: 'start', at: 'mini', dir: '/a b/c#d' },
+      { name: 'start', at: '', dir: '/home/me/src/api', resume: true },
       { name: 'pane', at: '', pane: '%12' },
       { name: 'pane', at: 'mini', pane: '/tmp/tmux-1000/default:%3' },
+      { name: 'place', at: '', dir: '/home/me/src/api' },
+      { name: 'place', at: 'mini', dir: '/a b/c#d' },
     ]
     for (const r of routes) expect(parse(hash(r)), hash(r)).toEqual(r)
     expect(hash({ name: 'session', at: 'mini', id: 'x', request: 'r1' })).toBe('#/mini/s/x/r/r1')
     expect(hash({ name: 'start', at: '', dir: '/src/api' })).toBe('#/start/%2Fsrc%2Fapi')
+    expect(hash({ name: 'place', at: 'mini', dir: '/src/api' })).toBe('#/mini/d/%2Fsrc%2Fapi')
+    expect(hash({ name: 'start', at: '', dir: '/src/api', resume: true })).toBe('#/start/%2Fsrc%2Fapi/resume')
   })
 
   // The links tmag-notify sends, and those the page wrote before it had
@@ -58,6 +63,12 @@ describe('routes', () => {
       '#/Mini/s/x',
       '#/start/x',
       '#/start/%2Fa/b',
+      '#/d',
+      '#/d/x',
+      '#/d/%2Fa/b',
+      '#/start/resume',
+      '#/start/%2Fa/again',
+      '#/start/%2Fa/resume/x',
       '#/p',
       '#/p/%251/x',
       '#/projects/x',

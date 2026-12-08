@@ -1,99 +1,91 @@
-import type { AnchorHTMLAttributes, ButtonHTMLAttributes, ComponentChildren } from 'preact'
-import { back } from '../../store'
-import { Lamp, native } from '../axiom'
-import { Back } from '../icons'
+import type { ButtonHTMLAttributes, ComponentChildren, Ref } from 'preact'
 import { cls } from './cls'
+import { Icon, type IconName } from './Icon'
 
-// The page's controls, one shape drawn by what they do: the one thing to do
-// on a screen is filled with the accent; what else may be done sits on a
-// tint; what may be done in passing is words a press shades; what takes
-// something away opens a confirmation, whose last step alone is red.
+type Native = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'class' | 'icon' | 'size' | 'ref'>
 
-export type Kind = 'filled' | 'tonal' | 'neutral' | 'danger'
-
-type Common = {
-  kind?: Kind
-  compact?: boolean
-  wide?: boolean
-  class?: string
-  children: ComponentChildren
-}
-
-type AsButton = Common & Omit<ButtonHTMLAttributes, 'class' | 'children'> & { href?: undefined }
-type AsLink = Common & Omit<AnchorHTMLAttributes, 'class' | 'children'> & { href: string }
-
-// Button is a button, or with an address a link that looks like one.
-export function Button(props: AsButton | AsLink) {
-  const { kind = 'tonal', compact, wide, class: name, children, ...rest } = props
-  const look = cls('btn', kind, compact && 'compact', wide && 'wide', name)
-  if (typeof rest.href === 'string') {
-    return (
-      <a class={look} {...(rest as AnchorHTMLAttributes)}>
-        <Lamp />
-        {children}
-      </a>
-    )
-  }
-  return (
-    <button type="button" class={look} {...(rest as ButtonHTMLAttributes)}>
-      <Lamp />
-      {children}
-    </button>
-  )
-}
-
-// IconButton is a glyph the person presses, named for assistive technology:
-// in a bar, or beside a field. With an address it is a link.
-export function IconButton({
-  label,
-  href,
-  onClick,
-  disabled,
-  pressed,
+// Button is a capsule that does one thing: primary for the one thing to do
+// here, secondary beside it, plain for the rest, danger for what cannot be
+// taken back. It may lead with an icon and end with the key that does the
+// same, and says it is busy while what it runs is on its way.
+export function Button({
+  kind = 'secondary',
+  size,
+  icon,
+  kbd,
+  busy,
+  block,
   class: name,
   children,
-}: {
-  label: string
-  href?: string
-  onClick?: (e: MouseEvent) => void
-  disabled?: boolean
-  pressed?: boolean
+  type = 'button',
+  disabled,
+  ref,
+  ...rest
+}: Native & {
+  kind?: 'primary' | 'secondary' | 'plain' | 'danger'
+  size?: 'sm'
+  icon?: IconName
+  kbd?: string
+  busy?: boolean
+  block?: boolean
   class?: string
-  children: ComponentChildren
+  children?: ComponentChildren
+  ref?: Ref<HTMLButtonElement>
 }) {
-  if (href !== undefined) {
-    return (
-      <a class={cls('icon-btn', name)} href={href} aria-label={label} title={label} onClick={onClick}>
-        <Lamp />
-        {children}
-      </a>
-    )
-  }
   return (
     <button
-      type="button"
-      class={cls('icon-btn', name)}
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      aria-pressed={pressed}
-      onClick={onClick}
+      {...rest}
+      ref={ref}
+      type={type}
+      class={cls('btn', `btn-${kind}`, size && `btn-${size}`, block && 'btn-block', name)}
+      disabled={disabled || busy}
+      aria-busy={busy || undefined}
     >
-      <Lamp />
+      {busy ? (
+        <span class="spin" aria-hidden="true" />
+      ) : (
+        icon && <Icon name={icon} size={size === 'sm' ? 'sm' : undefined} />
+      )}
       {children}
+      {kbd && <Kbd>{kbd}</Kbd>}
     </button>
   )
 }
 
-// BackButton returns to where the person came from: its glyph, leaning away
-// from where it is pressed.
-export function BackButton({ onClick = back }: { onClick?: () => void }) {
+// IconButton is a round control that shows only its icon, and names what
+// it does to assistive technology and in its title.
+export function IconButton({
+  icon,
+  label,
+  size,
+  class: name,
+  type = 'button',
+  ref,
+  ...rest
+}: Native & {
+  icon: IconName
+  label: string
+  size?: 'xs'
+  class?: string
+  ref?: Ref<HTMLButtonElement>
+}) {
   return (
-    <ax-pressure class="press" onDragStartCapture={native}>
-      <button type="button" class="icon-btn back" aria-label="Back" onClick={onClick}>
-        <Lamp />
-        <Back />
-      </button>
-    </ax-pressure>
+    <button
+      {...rest}
+      ref={ref}
+      type={type}
+      class={cls('btn-icon', size && `btn-${size}`, name)}
+      aria-label={label}
+      title={rest.title ?? label}
+    >
+      <Icon name={icon} size={size === 'xs' ? 'sm' : undefined} />
+    </button>
   )
 }
+
+/** Kbd is a key the person may press, as the page names it. */
+export const Kbd = ({ children }: { children: ComponentChildren }) => (
+  <span class="kbd" aria-hidden="true">
+    <kbd>{children}</kbd>
+  </span>
+)

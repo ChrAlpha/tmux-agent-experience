@@ -3,7 +3,8 @@
 // shows (its turns, its screen, its requests, its directory's changes since
 // the base they are compared with), where its agents may start (the places
 // its sessions ran in, with their repositories, what a place left holds,
-// and its directories) and the devices it admits, read when shown, what the
+// and so its changes since their base, and its directories) and the devices
+// it admits, read when shown, what the
 // page sent it until its turns show it, and what the person has seen of it.
 // Of all that, the page keeps only the credential and what was seen, in this
 // browser's storage.
@@ -34,7 +35,7 @@ import {
   type Turn,
   type TurnsDoc,
 } from './contract'
-import { type Comment, isComment } from './patch'
+import { type Comment, isComment, lines, prompt, trusted } from './patch'
 import {
   apply,
   empty,
@@ -89,15 +90,33 @@ interface Compared {
   named: boolean
 }
 
+/**
+ * Where changes are read: a session's directory, by the session's id, or
+ * the work tree of a place agents left, by its directory.
+ */
+export type Where = string | { dir: string }
+
+// keyOf names where changes are read, a place apart from every session.
+const keyOf = (w: Where) => (typeof w === 'string' ? w : `\u0000${w.dir}`)
+const paramsOf = (w: Where): Record<string, string> => (typeof w === 'string' ? { target: w } : { dir: w.dir })
+
+// due says whether what a place agents left changed is to be read for the
+// time tmag names a session last ran there, after the read for the time
+// last: once for each such time, and again after a read that failed, but
+// for one a tmag that reads no directory but a session's refused as asked
+// wrongly, as it refuses each time alike.
+const due = (last: string | undefined, at: string, failed: Error | undefined) =>
+  last !== at || (!!failed && !(failed instanceof api.Failure && failed.status === 400))
+
 /** A base the person asked for that the list does not show yet, or why it was refused. */
 export interface Asked {
   ref: string
   error?: Error
 }
 
-// The refs the page compares a session's changes with until the person
-// names one: the first of them that names a commit. A repository whose HEAD
-// names none yet is compared with HEAD's work tree, as before bases.
+// The refs the page compares changes with until the person names one: the
+// first of them that names a commit. A repository whose HEAD names none yet
+// is compared with HEAD's work tree, as before bases.
 const tried = ['main', 'master', 'HEAD']
 
 const noBase = (e: unknown) => e instanceof api.Failure && e.code === 'no_base'
@@ -200,7 +219,7 @@ export class Computer {
   readonly #stopped = new Map<string, string>()
   readonly #requests = new Map<string, Signal<Read<RequestDoc>>>()
   readonly #changes = new Map<string, Signal<Read<ChangesDoc['changes']>>>()
-  /** The base each session's changes are compared with, once one is known. */
+  /** The base the changes of each session and place are compared with, once one is known. */
   readonly #bases = new Map<string, Compared>()
   readonly #wanted = new Map<string, Signal<Asked | null>>()
   readonly #patches = new Map<string, Signal<Read<PatchDoc>>>()
@@ -227,6 +246,8 @@ export class Computer {
   #pulseless = false
   readonly #left = new Map<string, Signal<Read<LeftChanges>>>()
   readonly #leftAt = new Map<string, string>()
+  /** The time a session last ran in each place whose changes since their base were read for it. */
+  readonly #placeAt = new Map<string, string>()
 
   constructor(saved: Saved, hooks: Hooks) {
     this.name = saved.name
@@ -550,15 +571,17 @@ export class Computer {
   turnsOf = (id: string) => this.#slot(this.#turns, id)
   screenOf = (id: string) => this.#slot(this.#screens, id)
   requestOf = (id: string) => this.#slot(this.#requests, id)
-  changesOf = (id: string) => this.#slot(this.#changes, id)
+  /** What a session's directory, or a place's work tree, changed since its base. */
+  changesOf = (w: Where) => this.#slot(this.#changes, keyOf(w))
   /** A file's patch, since the commit a list of changes compared with, or against HEAD. */
-  patchOf = (id: string, file: string, base?: string) =>
-    this.#slot(this.#patches, `${id}\u0000${base ?? ''}\u0000${file}`)
+  patchOf = (w: Where, file: string, base?: string) =>
+    this.#slot(this.#patches, `${keyOf(w)}\u0000${base ?? ''}\u0000${file}`)
 
-  /** The base the person asked a session's changes to be compared with, until its list shows it. */
-  askedOf(id: string): Signal<Asked | null> {
-    const s = this.#wanted.get(id) ?? signal<Asked | null>(null)
-    this.#wanted.set(id, s)
+  /** The base the person asked changes to be compared with, until their list shows it. */
+  askedOf(w: Where): Signal<Asked | null> {
+    const key = keyOf(w)
+    const s = this.#wanted.get(key) ?? signal<Asked | null>(null)
+    this.#wanted.set(key, s)
     return s
   }
   /** A session's last turn, read for the lists. */
@@ -872,69 +895,92 @@ export class Computer {
     return !!turn && this.#stopped.get(id) === turn
   }
 
-  async #changesSince(token: string, id: string, base?: string) {
-    const params: Record<string, string> = base === undefined ? { target: id } : { target: id, base }
+  async #changesSince(token: string, w: Where, base?: string) {
+    const params = base === undefined ? paramsOf(w) : { ...paramsOf(w), base }
     return (await api.get<ChangesDoc>(this.base, token, 'changes', params)).changes
   }
 
-  // loadChanges reads what a session's directory changed since its base: the
-  // one the person asked for, which it then keeps, or else the one before;
-  // the one the person named, or else the first ref tried that names a
-  // commit, kept until it no longer does. Every read of a session's changes
-  // runs here, one after another, each with the base as it is when it
-  // begins. A tmag that compares only with HEAD answers without a base, and
-  // is asked again the same way.
-  loadChanges(id: string) {
-    const asked = this.askedOf(id)
-    this.#read(this.changesOf(id), async (t) => {
+  // loadChanges reads what a session's directory, or a place's work tree,
+  // changed since its base: the one the person asked for, which it then
+  // keeps, or else the one before; the one the person named, or else the
+  // first ref tried that names a commit, kept until it no longer does. Every
+  // read of the same changes runs here, one after another, each with the
+  // base as it is when it begins. A tmag that compares only with HEAD
+  // answers without a base, and is asked again the same way.
+  loadChanges(w: Where) {
+    const key = keyOf(w)
+    const asked = this.askedOf(w)
+    this.#read(this.changesOf(w), async (t) => {
       const ask = asked.value
       if (ask && !ask.error) {
         try {
-          const changes = await this.#changesSince(t, id, ask.ref)
+          const changes = await this.#changesSince(t, w, ask.ref)
           if (!changes.base) throw new Error('tmag on this computer compares a directory only with HEAD.')
-          this.#bases.set(id, { ref: ask.ref, named: true })
+          this.#bases.set(key, { ref: ask.ref, named: true })
           if (asked.value === ask) asked.value = null
           return changes
         } catch (e) {
           if (asked.value === ask) asked.value = { ref: ask.ref, error: e as Error }
         }
       }
-      const at = this.#bases.get(id)
+      const at = this.#bases.get(key)
       if (at) {
         try {
-          return await this.#changesSince(t, id, at.ref)
+          return await this.#changesSince(t, w, at.ref)
         } catch (e) {
           if (at.named || !noBase(e)) throw e
-          this.#bases.delete(id)
+          this.#bases.delete(key)
         }
       }
       for (const ref of tried) {
         try {
-          const changes = await this.#changesSince(t, id, ref)
-          if (changes.base) this.#bases.set(id, { ref, named: false })
+          const changes = await this.#changesSince(t, w, ref)
+          if (changes.base) this.#bases.set(key, { ref, named: false })
           return changes
         } catch (e) {
           if (!noBase(e)) throw e
         }
       }
-      return this.#changesSince(t, id)
+      return this.#changesSince(t, w)
     })
   }
 
-  /**
-   * Asks for a session's changes compared with a ref the person names: the
-   * next read of them compares with it, and keeps it once it did; one that
-   * names no commit, or a tmag that compares only with HEAD, is refused, as
-   * askedOf then says, and the base before stays.
-   */
-  compare(id: string, ref: string) {
-    this.askedOf(id).value = { ref }
-    this.loadChanges(id)
+  // loadPlace reads what the work tree of a place agents left changed since
+  // its base, as its stage shows it, as the list reads the place: once for
+  // each time tmag names a session last ran there, and again after a read
+  // that failed.
+  loadPlace(dir: string, at: string) {
+    if (!due(this.#placeAt.get(dir), at, this.changesOf({ dir }).value.error)) return
+    this.#placeAt.set(dir, at)
+    this.loadChanges({ dir })
   }
 
-  loadPatch(id: string, file: string, base?: string) {
-    const params: Record<string, string> = base === undefined ? { target: id, file } : { target: id, file, base }
-    this.#read(this.patchOf(id, file, base), (t) => api.get<PatchDoc>(this.base, t, 'changes', params))
+  /**
+   * Asks for changes compared with a ref the person names: the next read of
+   * them compares with it, and keeps it once it did; one that names no
+   * commit, or a tmag that compares only with HEAD, is refused, as askedOf
+   * then says, and the base before stays.
+   */
+  compare(w: Where, ref: string) {
+    this.askedOf(w).value = { ref }
+    this.loadChanges(w)
+  }
+
+  loadPatch(w: Where, file: string, base?: string) {
+    const params = base === undefined ? { ...paramsOf(w), file } : { ...paramsOf(w), file, base }
+    this.#read(this.patchOf(w, file, base), (t) => api.get<PatchDoc>(this.base, t, 'changes', params))
+  }
+
+  /**
+   * What the person said of the lines of a session's changes, written as a
+   * prompt: each line numbered as its file's patch, read since the base the
+   * list compared with, has it now, where it is found there.
+   */
+  review(id: string): string {
+    const base = this.changesOf(id).value.value?.base
+    const rowsOf = (file: string) =>
+      lines(trusted(this.patchOf(id, file, base?.commit).value.value, base?.commit) ?? '')
+    return prompt(this.commentsOf(id).value, rowsOf, base?.ref)
   }
 
   loadDevices() {
@@ -981,13 +1027,10 @@ export class Computer {
     )
   }
 
-  // loadLeft reads what the work tree of a place agents left changed, once
-  // for each time tmag names a session last ran there, and again after a
-  // read that failed, but for one a tmag that reads no directory but a
-  // session's refused as asked wrongly, as it refuses each time alike.
+  // loadLeft reads what the work tree of a place agents left changed against
+  // HEAD, for the list, as it is due.
   loadLeft(dir: string, at: string) {
-    const failed = this.leftOf(dir).value.error
-    if (this.#leftAt.get(dir) === at && (!failed || (failed instanceof api.Failure && failed.status === 400))) return
+    if (!due(this.#leftAt.get(dir), at, this.leftOf(dir).value.error)) return
     this.#leftAt.set(dir, at)
     // A read asked for while one runs runs after it, for the time asked last.
     this.#read(this.leftOf(dir), async (t) => {

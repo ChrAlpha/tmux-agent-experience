@@ -22,26 +22,17 @@ const proxy = {
   ),
 }
 
-// The constant stylesheets Axiom's elements put in their shadow roots, each
-// allowed by its hash, which holds for the versions package.json pins: the
-// acrylic layer's; and, in a browser without constructed stylesheets or
-// CSS.registerProperty, a surface's own and the detector it then uses. The
-// end-to-end tests fail on any stylesheet the policy refuses.
-const axiom = [
-  "'sha256-8jf9fEeH2e8ZSPd6+YIlhTdMwDA1WGV8mU3ONNkGyI8='",
-  "'sha256-C11pwEak+gMp9Jv+4icmt/kTCIinZzGQrU7pj/vBthE='",
-  "'sha256-x5d1M/YJ0WqrLg63IlQZFRAF0bcHnPwqeUNlPDUPUQs='",
-]
-
-// The built page loads nothing but its own files: data: images are the
-// noise of acrylic, drawn in the page, not fetched. The development server
-// injects styles inline, so only the build carries the policy.
+// The built page loads nothing but its own files, and styles only from its
+// own stylesheet: what differs from one element to another, as a screen's
+// colours, it sets through the CSS object model, which the policy allows.
+// The development server injects styles inline, so only the build carries
+// the policy.
 const policy = [
   "default-src 'none'",
   "script-src 'self'",
-  `style-src 'self' ${axiom.join(' ')}`,
+  "style-src 'self'",
   "connect-src 'self'",
-  "img-src 'self' data:",
+  "img-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ')

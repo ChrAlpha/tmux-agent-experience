@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { along, type Press, pressed, type Typed, typing } from './keys'
+import { along, apple, chorded, type Press, pressed, type Typed, typing } from './keys'
 
 // What is open on the page, as the selector the guard asks of the document finds it.
 let shown: string[] = []
@@ -19,6 +19,7 @@ const on = (...within: string[]) => ({
 
 const press = (key: string, extra: Partial<Press> = {}): Press => ({
   key,
+  repeat: false,
   defaultPrevented: false,
   isComposing: false,
   ctrlKey: false,
@@ -42,6 +43,13 @@ describe('pressed', () => {
       expect(pressed(press('n', { [modifier]: true }))).toBeUndefined()
   })
 
+  it('acts once for a held key, but steps on along a list', () => {
+    expect(pressed(press('n', { repeat: true }))).toBeUndefined()
+    expect(pressed(press('1', { repeat: true }))).toBeUndefined()
+    expect(pressed(press('j', { repeat: true }))).toBe('j')
+    expect(pressed(press('k', { repeat: true }))).toBe('k')
+  })
+
   it('leaves a press something else took, or one that composes a character', () => {
     expect(pressed(press('g', { defaultPrevented: true }))).toBeUndefined()
     expect(pressed(press('n', { isComposing: true }))).toBeUndefined()
@@ -58,11 +66,49 @@ describe('pressed', () => {
       expect(pressed(press('j', { target: on(field) as unknown as EventTarget })), field).toBeUndefined()
   })
 
-  it('hears nothing while a menu or a confirmation is open, which hear keys of their own', () => {
+  it('hears nothing while a menu or a dialog is open, which hear keys of their own', () => {
     shown = ['[role=menu]']
     expect(pressed(press('j'))).toBeUndefined()
-    shown = ['.confirm']
+    shown = ['[role=dialog]']
     expect(pressed(press('n'))).toBeUndefined()
+  })
+})
+
+describe('chorded', () => {
+  // The key that holds a chord on the keyboard the tests run with.
+  const held = apple ? { metaKey: true } : { ctrlKey: true }
+  const chord = (key: string, extra: Partial<Press> & { shiftKey?: boolean } = {}) =>
+    chorded({ ...press(key, { ...held, ...extra }), shiftKey: extra.shiftKey ?? false })
+
+  it('hears Enter and Backspace, with Shift or not, under the key that holds chords', () => {
+    expect(chord('Enter')).toBe('mod+Enter')
+    expect(chord('Backspace')).toBe('mod+Backspace')
+    expect(chord('Backspace', { shiftKey: true })).toBe('mod+shift+Backspace')
+    expect(chord('Enter', { shiftKey: true })).toBeUndefined()
+    expect(chord('a')).toBeUndefined()
+  })
+
+  it('decides once for a held chord, so the next request is not decided with it', () => {
+    expect(chord('Enter', { repeat: true })).toBeUndefined()
+    expect(chord('Backspace', { repeat: true })).toBeUndefined()
+  })
+
+  it('hears no chord without its key, or with the other one or Alt', () => {
+    expect(chorded({ ...press('Enter'), shiftKey: false })).toBeUndefined()
+    expect(chord('Enter', { ctrlKey: true, metaKey: true })).toBeUndefined()
+    expect(chord('Enter', { altKey: true })).toBeUndefined()
+  })
+
+  it('allows from a field, and leaves Backspace to it, where it edits the text', () => {
+    const field = on('textarea') as unknown as EventTarget
+    expect(chord('Enter', { target: field })).toBe('mod+Enter')
+    expect(chord('Backspace', { target: field })).toBeUndefined()
+  })
+
+  it('leaves chords to a screen that has the keyboard, and hears none while a dialog is open', () => {
+    expect(chord('Enter', { target: on('.terminal') as unknown as EventTarget })).toBeUndefined()
+    shown = ['[role=dialog]']
+    expect(chord('Enter')).toBeUndefined()
   })
 })
 
@@ -94,6 +140,7 @@ describe('typing', () => {
 
   const key = (k: string, extra: Partial<Typed> = {}): Typed => ({
     key: k,
+    code: '',
     isComposing: false,
     ctrlKey: false,
     metaKey: false,
@@ -147,9 +194,14 @@ describe('typing', () => {
     expect(typing(key('Enter'), all, 'ls', false)).toEqual({ key: 'Enter' })
   })
 
-  it('leaves the screen on Shift+Escape, and goes to it on Escape', () => {
-    expect(typing(key('Escape', { shiftKey: true }), all, '', false)).toEqual({ leave: true })
+  it('leaves the screen on Ctrl+], and gives Escape, with Shift or not, to the agent', () => {
+    expect(typing(key(']', { ctrlKey: true, code: 'BracketRight' }), all, '', false)).toEqual({ leave: true })
+    expect(typing(key(']', { ctrlKey: true }), old, 'ls', true)).toEqual({ leave: true })
+    // Where ] is elsewhere, the key where an American keyboard has it leaves.
+    expect(typing(key('+', { ctrlKey: true, code: 'BracketRight' }), all, '', false)).toEqual({ leave: true })
+    expect(typing(key(']', { ctrlKey: true, altKey: true }), all, '', false)).toBeUndefined()
     expect(typing(key('Escape'), all, '', false)).toEqual({ key: 'Escape' })
+    expect(typing(key('Escape', { shiftKey: true }), all, '', false)).toEqual({ key: 'Escape' })
   })
 
   it('leaves to the browser and the system what is theirs, and keys the computer does not type', () => {
