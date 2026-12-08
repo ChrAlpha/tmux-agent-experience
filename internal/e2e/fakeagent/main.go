@@ -47,7 +47,9 @@
 //	TMAG_BIN      tmag binary
 //
 // It turns on bracketed paste as the agents' TUIs do, so that a pasted
-// prompt of several lines is one prompt. Prompts starting with "/" behave
+// prompt of several lines is one prompt; as claude it writes a prompt
+// pasted whole in its transcript as Claude Code does (claudePaste).
+// Prompts starting with "/" behave
 // like slash commands: no turn, no hooks; "/notify" alone runs the idle
 // notification hook Claude Code sends after a while idle. The prompt "block" raises a
 // permission prompt; in Pi (an extension's dialog) and oh-my-pi (a tool
@@ -107,6 +109,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"os"
 	"os/exec"
@@ -119,6 +122,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc/svctest"
@@ -138,6 +142,9 @@ var (
 	errInboxChanged = errors.New("this agent now serves another session")
 	errInboxIdle    = errors.New("this agent runs no turn to interrupt")
 )
+
+// pasteID is the id Claude Code names a session's pastes with.
+var pasteID = fmt.Sprintf("%04x", rand.IntN(1<<16))
 
 // names are the names an agent's hooks give the events the fake reports:
 // a session's start and end, a prompt, a tool call's start and end, a turn's
@@ -348,7 +355,7 @@ func main() {
 		asked   string // the turn's prompt
 		titled  bool   // the pane has the session's task for its title
 		ends    <-chan time.Time
-		waiting []string
+		waiting []keyInput
 		// dialogs are the permission dialogs open, which Claude Code shows on
 		// screen one after another while their PermissionRequest hooks run;
 		// allowed are the calls a Yes in the terminal, told to no hook, let run
@@ -359,11 +366,15 @@ func main() {
 	)
 	// begin starts a turn of the prompt; end ends the calls allowed to run
 	// until then, and their batch, and finishes the turn with its reply.
-	begin := func(line string) {
+	begin := func(in keyInput) {
+		line := in.line
 		turn, asked = fmt.Sprintf("t%d", n), line
-		if declared {
+		switch {
+		case declared:
 			held.begin(turn, line)
-		} else {
+		case agent == "claude" && in.pasted:
+			writeTurn(agent, session, transcript, turn, claudePaste(line), "")
+		default:
 			writeTurn(agent, session, transcript, turn, line, "")
 		}
 		hook(ev.prompt, map[string]any{turnKey: turn, "prompt": line})
@@ -484,7 +495,7 @@ func main() {
 		}
 	}
 	// toolTurn is a turn on prompt whose Bash tool runs command.
-	toolTurn := func(prompt, command string) {
+	toolTurn := func(prompt keyInput, command string) {
 		begin(prompt)
 		call := map[string]any{turnKey: turn, "tool_name": "Bash", "tool_use_id": fmt.Sprintf("u%d", n)}
 		hook(ev.toolStart, call)
@@ -493,7 +504,8 @@ func main() {
 		hook(ev.toolEnd, call)
 		ends = time.After(time.Duration(turnMS) * time.Millisecond)
 	}
-	handle := func(line string) {
+	handle := func(in keyInput) {
+		line := in.line
 		n++
 		record(line)
 		answering := os.Getenv("FAKE_ANSWER") == "1"
@@ -518,27 +530,27 @@ func main() {
 		case strings.HasPrefix(line, "/"):
 			// slash commands start no turn
 		case line == "block" && answering:
-			begin(line)
+			begin(in)
 			ask("Bash", map[string]any{"command": "date"})
 		case line == "block2" && answering:
 			// Claude Code reads files at once, and asks about each read
 			// outside the project in a dialog of its own.
-			begin(line)
+			begin(in)
 			ask("Read", map[string]any{"file_path": "/etc/hostname"}, map[string]any{"file_path": "/etc/os-release"})
 		case line == "ask" && answering:
-			begin(line)
+			begin(in)
 			ask("AskUserQuestion", map[string]any{"questions": []map[string]any{{"question": "Pick a color", "options": []map[string]string{{"label": "red"}, {"label": "blue"}}}}})
 		case line == "plan" && answering:
 			// Plan mode writes the plan to its file, then asks to approve it:
 			// Claude Code hands the hook the file's plan and path.
-			begin(line)
+			begin(in)
 			file := filepath.Join(cwd, session+".plan.md")
 			_ = os.WriteFile(file, []byte(plan), 0o600)
 			ask("ExitPlanMode", map[string]any{"plan": plan, "planFilePath": file})
 		case line == "block" && piLike(agent):
 			// An extension's dialog in Pi, an approval in oh-my-pi, about a
 			// call that started, open until the next line answers it.
-			begin(line)
+			begin(in)
 			p := &prompt{tool: "bash", call: fmt.Sprintf("u%d", n)}
 			dialogs = append(dialogs, p)
 			call := map[string]any{turnKey: turn, "tool_name": p.tool, "tool_use_id": p.call}
@@ -548,19 +560,19 @@ func main() {
 			hook("PermissionRequest", map[string]any{turnKey: fmt.Sprintf("t%d", n), "tool_name": "Bash"})
 		case sleeps(line):
 			// Lasts a minute unless "/end" or an interrupt ends it.
-			begin(line)
+			begin(in)
 			ends = time.After(time.Minute)
 		case strings.HasPrefix(lastLine(line), "tmag "):
-			toolTurn(line, lastLine(line))
+			toolTurn(in, lastLine(line))
 		default:
-			begin(line)
+			begin(in)
 			ends = time.After(time.Duration(turnMS) * time.Millisecond)
 		}
 	}
 	if prompt := argvPrompt(os.Args[1:]); prompt != "" && !picking {
 		ms, _ := strconv.Atoi(os.Getenv("FAKE_FIRST_MS"))
 		time.Sleep(time.Duration(ms) * time.Millisecond)
-		handle(prompt)
+		handle(keyInput{line: prompt})
 	}
 loop:
 	for {
@@ -592,9 +604,9 @@ loop:
 				record(in.line)
 				break loop
 			case ends != nil:
-				waiting = append(waiting, in.line)
+				waiting = append(waiting, in)
 			default:
-				handle(in.line)
+				handle(in)
 			}
 		case <-ends:
 			ends = nil
@@ -636,10 +648,10 @@ loop:
 				held.given(m.text)
 			case strings.HasPrefix(lastLine(m.text), "tmag "):
 				n++
-				toolTurn(m.text, lastLine(m.text))
+				toolTurn(keyInput{line: m.text}, lastLine(m.text))
 			default:
 				n++
-				begin(m.text)
+				begin(keyInput{line: m.text})
 				ends = time.After(time.Duration(turnMS) * time.Millisecond)
 				if sleeps(m.text) {
 					// As typed: a minute unless "/end" or an interrupt ends it.
@@ -683,9 +695,9 @@ loop:
 			settle(d.prompt, dec.Behavior == "allow")
 		}
 		for ends == nil && len(waiting) > 0 {
-			line := waiting[0]
+			in := waiting[0]
 			waiting = waiting[1:]
-			handle(line)
+			handle(in)
 		}
 	}
 	reason := "other"
@@ -1012,9 +1024,24 @@ type decision struct {
 	out    []byte
 }
 
-// keyInput is a line typed into the agent, or the Escape key.
+// claudePaste is a prompt pasted whole as Claude Code 2.1.337 writes it in
+// its transcript: a paste it folds in its prompt box, one of more than 800
+// characters or 2 line breaks, between tags that name it with the
+// session's random id.
+func claudePaste(prompt string) string {
+	if utf8.RuneCountInString(prompt) <= 800 && strings.Count(prompt, "\n") <= 2 {
+		return prompt
+	}
+	if !strings.HasSuffix(prompt, "\n") {
+		prompt += "\n"
+	}
+	return "\n\n<pasted_content id=\"" + pasteID + "\">\n" + prompt + "</pasted_content id=\"" + pasteID + "\">\n"
+}
+
+// keyInput is a line typed or pasted into the agent, or the Escape key.
 type keyInput struct {
 	line   string
+	pasted bool
 	escape bool
 }
 
@@ -1047,7 +1074,7 @@ func readInput(keys bool) <-chan keyInput {
 				}
 				if i := strings.Index(line, pasteEnd); i >= 0 {
 					paste = append(paste, line[:i]+line[i+len(pasteEnd):])
-					ch <- keyInput{line: strings.Join(paste, "\n")}
+					ch <- keyInput{line: strings.Join(paste, "\n"), pasted: true}
 					paste, pasting = nil, false
 					continue
 				}
@@ -1062,7 +1089,7 @@ func readInput(keys bool) <-chan keyInput {
 		}
 		r := bufio.NewReader(os.Stdin)
 		var line []byte
-		pasting := false
+		pasting, pasted := false, false
 		for {
 			b, err := r.ReadByte()
 			switch {
@@ -1073,7 +1100,7 @@ func readInput(keys bool) <-chan keyInput {
 				seq, _ := r.Peek(len(pasteStart) - 1)
 				switch "\x1b" + string(seq) {
 				case pasteStart:
-					pasting = true
+					pasting, pasted = true, true
 				case pasteEnd:
 					pasting = false
 				default:
@@ -1086,8 +1113,8 @@ func readInput(keys bool) <-chan keyInput {
 			case (b == '\n' || b == '\r') && pasting:
 				line = append(line, '\n')
 			case b == '\n' || b == '\r':
-				ch <- keyInput{line: string(line)}
-				line = line[:0]
+				ch <- keyInput{line: string(line), pasted: pasted}
+				line, pasted = line[:0], false
 			default:
 				line = append(line, b)
 			}

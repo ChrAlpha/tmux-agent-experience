@@ -456,6 +456,26 @@ test('shows a prompt it sent until its turns show it, and then only there', asyn
   }
 })
 
+test('shows a prompt Claude Code folded as a paste as it was sent, in the turn it runs', async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  await expect(page.getByText('Reading its turns…')).toHaveCount(0)
+  // Pasted into the idle session, a prompt of more than two line breaks is
+  // one Claude Code folds, and writes between tags in its transcript.
+  const text = 'A report in lines:\n- the first\n- the second\nsleep while it is read'
+  await prompt(page, text)
+  try {
+    await expect(page.locator('.running .word')).toHaveText('working')
+    await expect
+      .poll(() => page.locator('.turn').last().locator('.prompt .text').textContent(), { timeout: 10_000 })
+      .toBe(text)
+    await expect(page.locator('.prompt.sent')).toHaveCount(0)
+    expect(session(api)?.state).toBe('working')
+  } finally {
+    tmux('send-keys', '-t', paneOf(api).id, '/end', 'Enter')
+  }
+})
+
 test('reads the turn that ended again until its reply is written', async ({ page }, info) => {
   await paired(page)
   await open(page, docs)

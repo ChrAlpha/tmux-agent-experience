@@ -155,6 +155,8 @@ func (m *claudeMessage) reply() string {
 func (o claudeOrigin) prompt(text string) Prompt {
 	if o.Body != "" {
 		text = o.Body
+	} else {
+		text = unpasted(text)
 	}
 	p := Prompt{Text: text}
 	switch o.Kind {
@@ -172,6 +174,63 @@ func (o claudeOrigin) prompt(text string) Prompt {
 		p.From = o.Kind
 	}
 	return p
+}
+
+// unpasted is a prompt as it was given, each paste where it stood. Claude
+// Code writes a paste it folded in its prompt box, one of more than 800
+// characters or 2 line breaks, as "\n\n<pasted_content id=\"ID\">\n" PASTE
+// "\n</pasted_content id=\"ID\">\n", ID four hex digits, and reads it back
+// as unpasted does (2.1.337).
+func unpasted(s string) string {
+	const opens, closes = `<pasted_content id="`, `</pasted_content id="`
+	var b strings.Builder
+	from, next := 0, 0 // the text not yet written, and where the next tag may start
+	for {
+		i := strings.Index(s[next:], opens)
+		if i < 0 {
+			break
+		}
+		at := next + i + len(opens)
+		id := s[at:min(at+4, len(s))]
+		if !pasteID(id) || !strings.HasPrefix(s[at+4:], "\">\n") {
+			next = at
+			continue
+		}
+		body := at + len(id) + 3
+		end := strings.Index(s[body-1:], "\n"+closes+id+`">`)
+		if end < 0 {
+			break
+		}
+		end += body - 1
+		start := next + i
+		for n := 0; n < 2 && start > from && s[start-1] == '\n'; n++ {
+			start--
+		}
+		b.WriteString(s[from:start])
+		b.WriteString(s[body:max(body, end)])
+		from = end + 1 + len(closes) + len(id) + 2
+		for n := 0; n < 2 && from < len(s) && s[from] == '\n'; n++ {
+			from++
+		}
+		next = from
+	}
+	if from == 0 {
+		return s
+	}
+	b.WriteString(s[from:])
+	return b.String()
+}
+
+func pasteID(id string) bool {
+	if len(id) != 4 {
+		return false
+	}
+	for _, c := range id {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // tagged is the text of the first <tag> element in s, if any.
