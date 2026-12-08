@@ -1,0 +1,482 @@
+/* A pane's screen: ink, true to the pane's columns and rows, as a device on a
+   desk's stage, or a phone's whole page, with the line and the keys that
+   type into it. */
+@layer views {
+  /* The mono face's column, measured once (ink.ts). */
+  .ink-probe {
+    position: absolute;
+    visibility: hidden;
+    pointer-events: none;
+    white-space: pre;
+    font: 100px var(--font-mono);
+    font-variant-ligatures: none;
+  }
+
+  /* ---------------------------------------------------------------- the rows */
+  .ink-screen {
+    -webkit-user-select: text;
+    user-select: text;
+    tab-size: 8;
+  }
+  /* A row as tall as a box-drawing glyph, so that the lines a TUI draws
+     join; one the pane wrapped wraps at its width again, column by column,
+     however wide the room that shows it. */
+  .ink-screen .ink-ln {
+    width: calc(var(--cols) * 1ch);
+    height: auto;
+    min-height: calc(var(--ink-lh) * 1em);
+    white-space: break-spaces;
+    word-break: break-all;
+    overflow-wrap: anywhere;
+  }
+  .ink-screen :is(.w1, .w2) {
+    height: calc(var(--ink-lh) * 1em);
+    vertical-align: top;
+  }
+  .w2 {
+    display: inline-block;
+    width: 2ch;
+    text-align: center;
+  }
+  .ink-screen ::selection {
+    background: color-mix(in oklch, var(--ink-accent) 38%, transparent);
+  }
+  .sgr-b {
+    font-weight: 700;
+  }
+  .sgr-d {
+    opacity: 0.6;
+  }
+  .sgr-i {
+    font-style: italic;
+  }
+  .sgr-u {
+    text-decoration: underline;
+  }
+  .sgr-s {
+    text-decoration: line-through;
+  }
+  .sgr-u.sgr-s {
+    text-decoration: underline line-through;
+  }
+
+  /* ---------------------------------------------------------------- desk: the ink device */
+  /* The pane's content box is the room the device fits in: gutters and the
+     island's space are already out of it. */
+  .d-stage-body[data-lens="screen"] > .lens-pane {
+    container-type: size;
+    display: grid;
+    justify-content: center;
+    align-content: start;
+    padding: 24px var(--gutter);
+  }
+  .d-stage-body.has-island[data-lens="screen"] > .lens-pane {
+    padding-bottom: calc(24px + var(--island-h, var(--h-island)) + 16px);
+  }
+  /* What is left for the rows once the device's own head, line and keys
+     are out, and its insets: the type fits it, between 10 and 13 px. A pane
+     too large for the room at 10 px stays within it, and scrolls. */
+  .ink-device {
+    --ink-chrome: calc(34px + 44px + 48px);
+    --fit-w: calc((100cqi - 2 * var(--ink-pad)) / (var(--cols) * var(--ch-ratio)));
+    --fit-h: calc((100cqb - var(--ink-chrome) - 2 * var(--ink-pad)) / (var(--rows) * var(--ink-lh)));
+    --ink-fs: clamp(10px, min(var(--fit-w), var(--fit-h)), 13px);
+    display: grid;
+    min-width: min(580px, 100cqi);
+    max-width: 100cqi;
+    border-radius: var(--r-5);
+    background: var(--ink);
+    color: var(--ink-text);
+    overflow: hidden;
+    box-shadow:
+      var(--shadow-ink),
+      inset 0 1px 0 var(--ink-line);
+    outline: 2px solid transparent;
+    outline-offset: 3px;
+    transition: outline-color var(--d-2);
+  }
+  .ink-device:not(:has(.keybar)) {
+    --ink-chrome: 34px;
+  }
+  .ink-device.is-capturing {
+    outline-color: var(--accent);
+  }
+  .ink-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 34px;
+    padding: 0 12px;
+    border-bottom: 1px solid var(--ink-line);
+    color: var(--ink-dim);
+    font-size: 12px;
+  }
+  .ink-title {
+    min-width: 0;
+    color: var(--ink-text);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ink-note {
+    min-width: 0;
+    color: var(--ink-demand);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ink-keys {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: var(--r-cap);
+    background: var(--accent-fill);
+    color: var(--on-accent);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.08em;
+  }
+  .ink-geo {
+    flex: none;
+    font: 11.5px var(--font-mono);
+    white-space: nowrap;
+  }
+  /* The rows, the pane's columns wide and its rows tall: what it shows past
+     them, the lines it scrolled by, scroll inside them. */
+  .ink-device .ink-screen {
+    justify-self: center;
+    box-sizing: content-box;
+    width: calc(var(--cols) * 1ch);
+    max-width: calc(100cqi - 2 * var(--ink-pad));
+    height: calc(var(--rows) * var(--ink-lh) * 1em);
+    max-height: max(100cqb - var(--ink-chrome) - 2 * var(--ink-pad), 8 * var(--ink-lh) * 1em);
+    margin: var(--ink-pad);
+    font-size: var(--ink-fs);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+  }
+  .ink-screen::-webkit-scrollbar {
+    display: none;
+  }
+  /* Its edge lights instead, as the rest of the page dims. */
+  .ink-screen.terminal:focus-visible {
+    outline: none;
+  }
+
+  /* The line over the keys, and the keys. */
+  .keyline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 9px 0 14px;
+    background: var(--ink-2);
+    border-top: 1px solid var(--ink-line);
+  }
+  .kl-p {
+    color: var(--ink-dim);
+    font-family: var(--font-mono);
+  }
+  .kl-in {
+    flex: 1;
+    min-width: 0;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink-text);
+    font: 13px var(--font-mono);
+  }
+  .kl-in:focus-visible {
+    outline: none;
+  }
+  .kl-in::placeholder {
+    color: var(--ink-dim);
+  }
+  .kl-in:disabled {
+    color: var(--ink-dim);
+  }
+  .kl-note {
+    flex: none;
+    font-size: 11.5px;
+    color: var(--ink-demand);
+    white-space: nowrap;
+  }
+  .key-send {
+    min-width: 36px;
+  }
+  .keybar {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 48px;
+    padding: 0 9px;
+    background: var(--ink-2);
+    border-top: 1px solid var(--ink-line);
+  }
+  .key-w {
+    min-width: 76px;
+  }
+  .key-space {
+    min-width: 64px;
+  }
+  .key-cap {
+    display: inline-flex;
+    gap: 6px;
+    padding: 0 10px 0 7px;
+  }
+  /* A narrow stage keeps every key, closer, and names the capture key only
+     to assistive technology. */
+  @container (width < 680px) {
+    .keybar {
+      gap: 4px;
+    }
+    .keybar :is(.key-w, .key-space) {
+      min-width: 0;
+    }
+    .key-cap {
+      padding: 0 7px;
+    }
+    .key-cap .kc-w {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  .key-cap kbd {
+    height: 17px;
+    min-width: 17px;
+    background: color-mix(in oklch, var(--ink-text) 12%, transparent);
+    box-shadow: none;
+    color: inherit;
+    font-size: 10.5px;
+  }
+  /* What a stage says where it shows no screen. */
+  .ink-state {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    padding: 48px 24px;
+    text-align: center;
+    color: var(--text-3);
+    font-size: 13px;
+  }
+  .ink-state-t {
+    color: var(--text-1);
+    font-size: 15px;
+    font-weight: 620;
+  }
+  .p-ink .ink-state {
+    color: var(--ink-dim);
+  }
+  .p-ink .ink-state-t {
+    color: var(--ink-text);
+  }
+  .pane-empty {
+    min-height: 100%;
+  }
+
+  /* A pane that shows a session now, or keeps a prompt for it: at the
+     stage's foot, or over the phone's keys. */
+  .pn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .island.pn {
+    padding-left: 22px;
+  }
+  .pn-t {
+    flex: 1;
+    min-width: 0;
+    font-size: 13.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .strip .pn {
+    flex: 1;
+    padding-left: 8px;
+  }
+  .strip .pn-t {
+    color: var(--ink-text);
+    font-size: 13px;
+    line-height: 16px;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  /* ---------------------------------------------------------------- phone: full-bleed ink */
+  .p-ink {
+    height: 100%;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    touch-action: manipulation;
+    background: var(--ink);
+    padding: calc(var(--head-h) + 12px) 8px calc(var(--inkbar-h, 0px) + 12px);
+  }
+  .p-ink::-webkit-scrollbar {
+    display: none;
+  }
+  .p-ink .ink-screen {
+    width: calc(var(--cols) * 1ch);
+  }
+  .p-ink[data-mode="fit"] .ink-screen {
+    margin: 0 auto;
+  }
+  .p-ink[data-mode="pan"] .ink-screen {
+    box-sizing: content-box;
+    padding-right: 8px;
+  }
+  .p-ink-mode {
+    position: absolute;
+    z-index: 4;
+    top: calc(var(--head-h) + 8px);
+    right: 10px;
+    display: inline-flex;
+    align-items: center;
+    max-width: calc(100% - 20px);
+    min-height: 22px;
+    padding: 2px 9px;
+    border-radius: 11px;
+    background: color-mix(in oklch, var(--ink-key) 88%, transparent);
+    color: var(--ink-dim);
+    font-size: 11px;
+    pointer-events: none;
+  }
+  .p-ink-mode.stale {
+    color: var(--ink-demand);
+  }
+  .p-inkbar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: var(--safe-b);
+    background: var(--ink-2);
+    border-top: 1px solid var(--ink-line);
+  }
+  .pkeys {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px 8px 6px;
+  }
+  /* A finger between two keys presses one of them. */
+  .pkeys .key {
+    position: relative;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    border-radius: 9px;
+    font-size: 14px;
+  }
+  .pkeys .key::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+  }
+  .p-inkbar .keyline {
+    height: 52px;
+    border-top: 0;
+    border-bottom: 1px solid var(--ink-line);
+  }
+  .p-inkbar .kl-in {
+    height: 40px;
+    font-size: 16px;
+  }
+  .p-inkbar .key-send {
+    height: 40px;
+    min-width: 44px;
+  }
+  /* What the session asks, over the keys: the session's words, in ink. */
+  .strip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0 4px 0 6px;
+    background: var(--ink-3);
+    border-bottom: 1px solid var(--ink-line);
+    color: var(--ink-text);
+  }
+  .strip .db-label {
+    height: 40px;
+    color: var(--ink-text);
+  }
+  .strip .db-detail {
+    color: var(--ink-dim);
+  }
+  .strip .db-label:hover {
+    background: var(--ink-line);
+  }
+  .strip-n {
+    padding: 0 4px;
+    color: var(--ink-dim);
+    font-size: 13px;
+  }
+  .strip .strip-go,
+  .strip .strip-go:hover:not(:disabled) {
+    height: 40px;
+    color: var(--ink-accent);
+  }
+  .strip .strip-go:hover:not(:disabled) {
+    background: var(--ink-line);
+  }
+  .p-page.on-ink > .toast {
+    bottom: calc(var(--inkbar-h, 0px) + 14px);
+  }
+
+  /* Keys that wait on the computer, or on its screen, dim; keys on their
+     way keep their look, and a light runs along the edge over them. */
+  :is(.keyline, .keybar, .pkeys) .key:disabled {
+    opacity: 0.42;
+    translate: none;
+  }
+  .busy :is(.keyline, .keybar, .pkeys) .key:disabled {
+    opacity: 1;
+    cursor: progress;
+  }
+  .key:disabled:hover {
+    background: var(--ink-key);
+  }
+  .ink-device.busy > .keyline {
+    position: relative;
+  }
+  :is(.ink-device.busy > .keyline, .p-inkbar.busy)::before {
+    content: "";
+    position: absolute;
+    top: -1px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--ink-accent), transparent) no-repeat 50% 0 / 40% 100%;
+    pointer-events: none;
+    animation: keys-on-their-way 1.1s var(--ease) infinite;
+  }
+  @keyframes keys-on-their-way {
+    from {
+      background-position: -40% 0;
+    }
+    to {
+      background-position: 140% 0;
+    }
+  }
+}

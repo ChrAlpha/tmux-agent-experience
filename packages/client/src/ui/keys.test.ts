@@ -127,6 +127,7 @@ describe('typing', () => {
 
   const key = (k: string, extra: Partial<Typed> = {}): Typed => ({
     key: k,
+    code: '',
     isComposing: false,
     ctrlKey: false,
     metaKey: false,
@@ -180,9 +181,14 @@ describe('typing', () => {
     expect(typing(key('Enter'), all, 'ls', false)).toEqual({ key: 'Enter' })
   })
 
-  it('leaves the screen on Shift+Escape, and goes to it on Escape', () => {
-    expect(typing(key('Escape', { shiftKey: true }), all, '', false)).toEqual({ leave: true })
+  it('leaves the screen on Ctrl+], and gives Escape, with Shift or not, to the agent', () => {
+    expect(typing(key(']', { ctrlKey: true, code: 'BracketRight' }), all, '', false)).toEqual({ leave: true })
+    expect(typing(key(']', { ctrlKey: true }), old, 'ls', true)).toEqual({ leave: true })
+    // Where ] is elsewhere, the key where an American keyboard has it leaves.
+    expect(typing(key('+', { ctrlKey: true, code: 'BracketRight' }), all, '', false)).toEqual({ leave: true })
+    expect(typing(key(']', { ctrlKey: true, altKey: true }), all, '', false)).toBeUndefined()
     expect(typing(key('Escape'), all, '', false)).toEqual({ key: 'Escape' })
+    expect(typing(key('Escape', { shiftKey: true }), all, '', false)).toEqual({ key: 'Escape' })
   })
 
   it('leaves to the browser and the system what is theirs, and keys the computer does not type', () => {

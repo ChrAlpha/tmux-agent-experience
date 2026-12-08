@@ -1,0 +1,237 @@
+/* The list of what runs now, its sections and rows, beside a stage and as a
+   phone's first page; the stage before anything is opened; a place agents
+   left. */
+@layer views {
+  /* ---------------------------------------------------------------- sections */
+  .rows {
+    list-style: none;
+  }
+  .sec + .sec {
+    margin-top: 14px;
+  }
+  .sec-h {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-2);
+    letter-spacing: 0.005em;
+  }
+  .sec-l {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sec-n {
+    margin-left: auto;
+    font-weight: 500;
+    color: var(--text-3);
+  }
+  .sec-on,
+  .sec-health {
+    font-size: 11.5px;
+    font-weight: 450;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .sec-health {
+    margin-left: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sec-health.is-off {
+    color: var(--text-2);
+  }
+  .sec-fold,
+  .sec-plus {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 22px;
+    height: 22px;
+    border-radius: var(--r-cap);
+    color: var(--text-3);
+  }
+  .sec-fold:hover,
+  .sec-plus:hover {
+    background: var(--row-hover);
+    color: var(--text-1);
+  }
+  [data-density="coarse"] .sec-h {
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13.5px;
+  }
+  [data-density="coarse"] :is(.sec-fold, .sec-plus) {
+    width: 36px;
+    height: 36px;
+  }
+  [data-density="coarse"] :is(.sec-on, .sec-health) {
+    font-size: 12.5px;
+  }
+
+  /* ---------------------------------------------------------------- rows */
+  .row {
+    position: relative;
+  }
+  .row-meta .dot {
+    margin: 0 1px;
+  }
+  .row-meta .br {
+    color: var(--text-2);
+  }
+  .row-time:empty {
+    min-width: 0;
+  }
+
+  .row-fold,
+  .row-more {
+    min-height: 36px;
+    align-items: center;
+  }
+  .row-more {
+    min-height: 40px;
+  }
+  :is(.row-fold, .row-more) .row-title {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+  :is(.row-fold, .row-more) .row-g {
+    height: auto;
+  }
+  :is(.row-fold, .row-more) .row-time {
+    line-height: inherit;
+  }
+  [data-density="coarse"] :is(.row-fold, .row-more) {
+    min-height: 48px;
+  }
+  [data-density="coarse"] :is(.row-fold, .row-more) .row-title {
+    font-size: 15px;
+  }
+
+  /* A place: its + sits over the row's end, beside the link, not in it. */
+  .row-place .row-link {
+    align-items: center;
+    padding-right: 44px;
+  }
+  .row-place .row-g {
+    align-self: start;
+  }
+  .row-br {
+    font-weight: 450;
+    color: var(--text-3);
+  }
+  .row-path {
+    color: var(--text-2);
+  }
+  .row-plus {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    translate: 0 -50%;
+    opacity: 0;
+    transition: opacity var(--d-1);
+  }
+  .row-place:hover .row-plus,
+  .row-plus:focus-visible {
+    opacity: 1;
+  }
+  [data-density="coarse"] .row-place .row-link {
+    padding-right: 52px;
+  }
+  [data-density="coarse"] .row-place .row-plus {
+    right: 4px;
+    opacity: 1;
+  }
+  .dirty {
+    color: var(--text-2);
+    animation: fade-in var(--d-3) var(--ease);
+  }
+
+  /* A session set under the one that started it hangs on a thread. */
+  .row-link[data-depth] {
+    padding-left: 34px;
+  }
+  [data-density="coarse"] .row-link[data-depth] {
+    padding-left: 38px;
+  }
+  .thread {
+    position: absolute;
+    left: 19.25px;
+    top: -14px;
+    bottom: 0;
+    width: 14px;
+    border-left: 1.5px solid var(--line-strong);
+    pointer-events: none;
+  }
+  .thread::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: calc(14px + 18px);
+    width: 8px;
+    border-top: 1.5px solid var(--line-strong);
+  }
+  [data-density="coarse"] .thread {
+    left: 21.25px;
+  }
+  .inset:not(:has(+ .inset)) .thread {
+    bottom: auto;
+    width: 8px;
+    height: calc(14px + 18px);
+    border-bottom: 1.5px solid var(--line-strong);
+    border-bottom-left-radius: 7px;
+  }
+  .inset:not(:has(+ .inset)) .thread::after {
+    display: none;
+  }
+
+  /* Rows still to come. */
+  .row.skeleton {
+    display: grid;
+    gap: 7px;
+    padding: 14px 10px 14px 40px;
+  }
+  .bone {
+    height: 10px;
+    width: 72%;
+    border-radius: var(--r-1);
+    background: var(--sunken);
+  }
+  .bone.short {
+    width: 44%;
+  }
+
+  /* ---------------------------------------------------------------- stage before anything is opened, and a place */
+  .d-stage-body > .stage-empty {
+    height: 100%;
+    padding: 0 var(--gutter);
+  }
+  .se-mark {
+    display: inline-flex;
+  }
+  .se-mark .gw {
+    width: 28px;
+    height: 28px;
+  }
+  .stage-empty .kbd {
+    vertical-align: 1px;
+  }
+
+  /* ---------------------------------------------------------------- phone */
+  .p-actions {
+    display: flex;
+    gap: 6px;
+  }
+  .p-actions > .btn {
+    flex: 1 1 0;
+  }
+}
