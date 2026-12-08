@@ -122,13 +122,14 @@ branch, the devices, the agents a computer has, resuming a conversation, a
 running agent's title and whether a computer sends alerts, which turn
 answered an agent, who started a session, windows' names, the tool a
 session runs, what a place left was not committed, showing a session in
-tmux and reading a turn whole, one newer than 0.8.0. On an older one the
-page leaves them out, counts every turn you have not seen as waiting on
-you, compares with HEAD, takes a directory as a path, among those its
-sessions run in, offers every agent, leaves devices to `tmag auth` on the
-computer, and shows all of a reply it cut, or copies it whole, only while
-its turn is the latest the session finished; else Copy copies what shows,
-and says it is cut.
+tmux and reading a turn whole, one newer than 0.8.0; the keys past the
+bar's and reading the screen keys made with them, one newer than 0.10.2. On
+an older one the page leaves them out, counts every turn you have not seen
+as waiting on you, compares with HEAD, takes a directory as a path, among
+those its sessions run in, offers every agent, leaves devices to
+`tmag auth` on the computer, and shows all of a reply it cut, or copies it
+whole, only while its turn is the latest the session finished; else Copy
+copies what shows, and says it is cut.
 
 ## Set up with Tailscale
 
@@ -143,7 +144,7 @@ with the computer's name in your tailnet: `Self.DNSName` in
 
    ```sh
    mkdir -p ~/tmag-client && cd ~/tmag-client
-   release=https://github.com/ChrAlpha/tmux-agent-experience/releases/download/client/v0.3.2
+   release=https://github.com/ChrAlpha/tmux-agent-experience/releases/download/client/v0.4.0
    curl -fsSLO "$release/tmag-client.tar.gz"
    curl -fsSLO "$release/checksums.txt"
    sha256sum -c checksums.txt
