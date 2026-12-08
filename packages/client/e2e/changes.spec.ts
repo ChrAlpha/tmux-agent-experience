@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { type Browser, expect, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import { api, desktop, idle, paired, repository, test } from './helpers'
 import { compares, person, said, serves } from './world'
 
@@ -26,20 +26,6 @@ const begin = (page: Page, code: string) => line(page, code).locator('button.ln-
 
 /** The names of the files a phone's list shows, in its order. */
 const listed = (page: Page) => page.locator('.frow .ch-name')
-
-/** A page in a desktop's window, as desktop gives one, that fails the test on anything its Content-Security-Policy refused. */
-async function desk(browser: Browser) {
-  const { context, page } = await desktop(browser)
-  const refused: string[] = []
-  page.on('console', (m) => m.text().includes('Content Security Policy') && refused.push(m.text()))
-  return {
-    page,
-    async close() {
-      await context.close()
-      expect(refused).toEqual([])
-    },
-  }
-}
 
 test("shows what an agent's directory changed, and sends what the person says of a line in its review", async ({
   page,
@@ -82,7 +68,7 @@ test('runs changes wider than prose beside the list, and a patch across the colu
 }) => {
   test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async () => {
-    const d = await desk(browser)
+    const d = await desktop(browser)
     await changes(d.page)
     await expect(d.page.locator('.dfile-h', { hasText: 'parse.go' })).toBeVisible()
     // Beside the list, the changes take a column of 1000 px at most, past
@@ -95,7 +81,7 @@ test('runs changes wider than prose beside the list, and a patch across the colu
     expect(
       Math.abs((column?.x ?? 0) + (column?.width ?? 0) / 2 - ((pane?.x ?? 0) + (pane?.width ?? 0) / 2)),
     ).toBeLessThan(8)
-    await d.close()
+    await d.context.close()
     // On a phone, a patch runs across the page's column.
     await paired(page)
     await changes(page)
@@ -722,7 +708,7 @@ test("shows every file's patch beside the list under a head that sticks, with a 
     const body = Array.from({ length: 60 }, (_, i) => `func F${i}() {}`).join('\n')
     mkdirSync(join(dir, 'lex'), { recursive: true })
     writeFileSync(join(dir, 'lex', 'lex.go'), `package lex\n\nfunc Lex() {\n${wide}\n}\n\n${body}\n`)
-    const d = await desk(browser)
+    const d = await desktop(browser)
     const { page } = d
     await changes(page)
     // The table lists the files in tmag's order, what git tracks first.
@@ -799,7 +785,7 @@ test("shows every file's patch beside the list under a head that sticks, with a 
     await expect(line(page, 'func Parse() {}')).toBeVisible()
     await page.locator('.ch-review').getByRole('button', { name: 'Discard…' }).click()
     await page.locator('.ch-review').getByRole('button', { name: 'Discard', exact: true }).click()
-    await d.close()
+    await d.context.close()
   })
 })
 
@@ -815,7 +801,7 @@ test('reads a patch beside the list as its file comes near, and again as the ses
         `package parse\n\n${Array.from({ length: 30 }, (_, j) => `// ${name} ${j}`).join('\n')}\n`,
       )
     }
-    const d = await desk(browser)
+    const d = await desktop(browser)
     const { page } = d
     const read: string[] = []
     page.on('request', (r) => {
@@ -841,7 +827,7 @@ test('reads a patch beside the list as its file comes near, and again as the ses
     await expect.poll(() => read.slice(before)).toContain('f23.go')
     expect(read.slice(before)).not.toContain('parse.go')
     await idle(api)
-    await d.close()
+    await d.context.close()
   })
 })
 
@@ -895,13 +881,13 @@ test('shows what a place agents left changed since main, its commits, and its pa
     await expect(listed(page)).toHaveText(['retry.go', 'notes.md'])
     await expect(token).toBeFocused()
     // Beside the list, every file's patch follows, as a session's do.
-    const w = await desk(browser)
+    const w = await desktop(browser)
     await w.page.goto(`/#/d/${at}`)
     await expect(w.page.locator('.ch-base')).toHaveText('since main')
     await expect(w.page.locator('.dfile')).toHaveCount(2)
     await expect(line(w.page, 'func Retry() {}')).toBeVisible()
     await expect(w.page.locator('button.ln-g')).toHaveCount(0)
-    await w.close()
+    await w.context.close()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

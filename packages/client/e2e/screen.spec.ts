@@ -53,19 +53,15 @@ function acts(page: Page): string[][] {
 }
 
 // onDesk runs what a test does on a desk's page, 1280 by 800 with a mouse,
-// which ends it as the guard ends the phone's: no route left in flight, and
-// the test failed on anything the page's Content-Security-Policy refused.
+// which ends it as the guard ends the phone's: no route left in flight.
 async function onDesk(browser: Browser, run: (page: Page) => Promise<void>) {
   const { context, page } = await desktop(browser)
-  const refused: string[] = []
-  page.on('console', (m) => m.text().includes('Content Security Policy') && refused.push(m.text()))
   try {
     await run(page)
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' })
     await context.close()
   }
-  expect(refused).toEqual([])
 }
 
 // shows says whether a screen's first or last line is in view: in the

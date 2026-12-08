@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { type Browser, test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { Credential } from '../src/contract'
-import { type Agent, type At, agents, credential, origin, person, serves, session, tmux } from './world'
+import { type Agent, type At, agents, credential, origin, person, session, tmux } from './world'
 
 export const { api, web, docs, ops } = agents
 
@@ -67,10 +67,6 @@ export const startIn = (page: Page, a: Agent, at = '') =>
 /** The directory the start sheet chose, which the person may change. */
 export const picked = (page: Page) => page.getByRole('button', { name: /^Directory .*, change it$/ })
 
-/** Chooses one of a few on the start sheet by its cell, whose radio is read and not seen. */
-export const choose = (page: Page, name: string) =>
-  page.locator('label.choice', { has: page.getByRole('radio', { name, exact: true }) }).click()
-
 // placesAs answers a read of where agents may start with what the computer
 // says, as change rewrites it, as a later or an older tmag would say it,
 // once until, if given, is done.
@@ -99,21 +95,8 @@ export function hold(): { held: Promise<void>; go: () => void } {
   return { held, go }
 }
 
-/** The computers this device works with, on their own page. */
-export async function computers(page: Page) {
-  await page.getByRole('link', { name: 'Computers' }).click()
-  await expect(page.getByRole('heading', { name: 'Computers' })).toBeVisible()
-  return page.locator('.computer')
-}
-
 /** A device's row among those a computer admits, by the id tmag auth names it by. */
 export const device = (list: Locator, id: string) => list.locator(`.device[data-id="${id}"]`)
-
-/** What the computers say of this device: its row among the devices a computer admits, or its credential. */
-export const thisDevice = (list: Locator) =>
-  serves('credentials')
-    ? list.locator('.device', { has: list.page().locator('.tag', { hasText: 'this device' }) }).locator('.label')
-    : list.locator('.this-device')
 
 // copies keeps what the page copies in the page, in place of the clipboard,
 // which not every browser lets a test read.
@@ -180,25 +163,6 @@ export async function watchable(page: Page) {
   }
 }
 
-// chevron says where the chevron of a control that shows more sits: how
-// far after its words, and how far short of the right edge of the room the
-// control gives what it holds.
-export const chevron = (control: Locator) =>
-  control.evaluate((e) => {
-    const icon = e.querySelector('svg.icon')?.getBoundingClientRect()
-    const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
-    let words = 0
-    for (let t = texts.nextNode(); t; t = texts.nextNode()) {
-      if (!t.textContent?.trim()) continue
-      const range = document.createRange()
-      range.selectNodeContents(t)
-      words = Math.max(words, range.getBoundingClientRect().right)
-    }
-    const box = e.getBoundingClientRect()
-    const room = box.right - Number.parseFloat(getComputedStyle(e).paddingRight)
-    return { after: (icon?.left ?? 0) - words, short: room - (icon?.right ?? 0) }
-  })
-
 /** Whether a finger anywhere on a finger's target, 44 px tall around a
  * control's middle, presses it, past what is drawn. */
 export const fingered = (control: Locator) =>
@@ -208,10 +172,6 @@ export const fingered = (control: Locator) =>
     const y = r.top + r.height / 2
     return [y - 21, y + 21].every((at) => e.contains(document.elementFromPoint(x, at)))
   })
-
-/** Whether a control's chevron is turned, as it is while what it folds shows. */
-export const turned = (control: Locator) =>
-  control.locator('svg.icon').evaluate((e) => getComputedStyle(e).transform !== 'none')
 
 export async function idle(a: Agent) {
   await expect.poll(() => session(a)?.state, { timeout: 15_000 }).toBe('idle')
@@ -284,40 +244,6 @@ export const inbox = /\/(#\/)?$/
 export const rowsListed = (page: Page) =>
   page.locator('li.row a.row-link').evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''))
 
-/** A row's wash, the pseudo-element that draws it: its box, how far that runs past the row's at either end, and how it draws. */
-export const washOf = (el: Locator, pseudo: '::before' | '::after') =>
-  el.evaluate((e, pseudo) => {
-    const r = e.getBoundingClientRect()
-    const s = getComputedStyle(e, pseudo)
-    const start = -Number.parseFloat(s.left)
-    const end = -Number.parseFloat(s.right)
-    return {
-      left: r.left - start,
-      right: r.right + end,
-      start,
-      end,
-      fill: s.backgroundColor,
-      radius: s.borderTopLeftRadius,
-      ring: s.outlineStyle,
-    }
-  }, pseudo)
-
-/**
- * Brings the keyboard's focus to a control as Tab does, so that it shows
- * the keyboard's ring, and says where the ring is drawn: round the control
- * itself, or on the wash a pseudo-element of the row draws.
- */
-export const ringOf = async (page: Page, control: Locator, row: Locator, pseudo: '::before' | '::after') => {
-  await control.focus()
-  await page.keyboard.press('Shift+Tab')
-  await page.keyboard.press('Tab')
-  await expect(control).toBeFocused()
-  return {
-    own: await control.evaluate((e) => getComputedStyle(e).outlineStyle),
-    wash: (await washOf(row, pseudo)).ring,
-  }
-}
-
 /** The edges of an element's box. */
 export const edgesOf = (el: Locator) =>
   el.evaluate((e) => {
@@ -325,32 +251,16 @@ export const edgesOf = (el: Locator) =>
     return { left: r.left, right: r.right }
   })
 
-/** The keylines of the column an element stands in: the edges of what scrolls, inside its gutters and clear of its scrollbar. */
-export const keylinesOf = (el: Locator) =>
-  el.evaluate((e) => {
-    const scroll = e.closest('.scroll') as HTMLElement
-    const left = scroll.getBoundingClientRect().left + scroll.clientLeft
-    const s = getComputedStyle(scroll)
-    return {
-      left: left + Number.parseFloat(s.paddingLeft),
-      right: left + scroll.clientWidth - Number.parseFloat(s.paddingRight),
-    }
-  })
-
-/** Waits for the screen an element is on to finish coming in, so that what is measured of it stands still. */
-export const settled = (el: Locator) =>
-  el.evaluate((e) => Promise.all((e.closest('.screen')?.getAnimations() ?? []).map((a) => a.finished)))
-
 /** Whether two edges stand on one line, within the half pixel layout rounds to. */
 export const onLine = (a: { left: number; right: number }, b: { left: number; right: number }) =>
   Math.abs(a.left - b.left) < 0.5 && Math.abs(a.right - b.right) < 0.5
 
 /** A page in a desktop's window, 1280 by 800, with a mouse, paired as `paired` pairs one, and its credential; the guard watches it too. */
-export async function desktop(browser: Browser) {
+export async function desktop(browser: Browser, ...at: At[]) {
   const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, hasTouch: false })
   const page = await context.newPage()
   watch(page)
-  const [mine] = await paired(page)
+  const [mine] = await paired(page, ...at)
   return { context, page, mine }
 }
 
@@ -492,13 +402,6 @@ export async function another(name: string, session: string, fake: Record<string
     },
   }
 }
-
-// seamOf is the hairline over a screen's keys, as it shows.
-export const seamOf = (page: Page) =>
-  page.locator('.screen > .dock').evaluate((e) => {
-    const s = getComputedStyle(e, '::before')
-    return { opacity: s.opacity, color: s.backgroundColor }
-  })
 
 // silence is what the page says of a computer that does not answer, in
 // any words it has for it.
