@@ -727,6 +727,9 @@ test('works with several computers as one inbox, each by a credential of its own
   await it.getByRole('button', { name: 'Close' }).click()
   await expect(it).toHaveCount(0)
   await expect(page).toHaveURL(inbox)
+  // With several computers, a row says which it is on.
+  await expect(row(page, ops).locator('.row-meta')).toContainText('two')
+  await expect(row(page, api).locator('.row-meta')).toContainText('localhost')
 
   await tap(page, ops)
   await expect(page).toHaveURL(new RegExp(`#/two/s/${ops.session}$`))
@@ -1159,6 +1162,9 @@ test('works with no computer that does not say which it is', async ({ page }) =>
   expect(await notice.evaluate((e) => getComputedStyle(e).color)).toBe(await tint(page, '--text-1'))
   await expect(page.locator('li.row a.row-link')).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Idle', exact: true })).toHaveCount(0)
+  // It offers no start there either.
+  await expect(page.getByRole('link', { name: /^New agent/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Start/ })).toHaveCount(0)
   await open(page, api)
   await expect(page.locator('.gone')).toContainText('does not say which computer it is')
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
