@@ -516,21 +516,34 @@ test('lines up code indented by tabs with code indented by spaces, and hangs wha
     const codes = page.locator('.diff .dc')
     await expect(codes).toHaveCount(6)
     // Where each line begins and where its code begins, and each of the
-    // lines it takes on the screen. A column is measured from where spaces
-    // put the code, as the eye reads one: one glyph's own box is not one in
-    // every engine.
+    // lines it takes on the screen, whatever runs its colours part it in.
+    // A column is measured from where spaces put the code, as the eye reads
+    // one: one glyph's own box is not one in every engine.
     const shown = await codes.evaluateAll((all) =>
       all.map((code) => {
-        const text = code.firstChild as Text
-        const at = text.data.search(/\S/)
+        const texts: Text[] = []
+        const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) texts.push(n as Text)
+        // point is the text and the offset in it of the line's character i.
+        const point = (i: number): [Text, number] => {
+          let k = i
+          for (const t of texts) {
+            if (k < t.data.length) return [t, k]
+            k -= t.data.length
+          }
+          const last = texts.at(-1) as Text
+          return [last, last.data.length]
+        }
+        const whole = code.textContent ?? ''
+        const at = whole.search(/\S/)
         const range = document.createRange()
         const leftOf = (i: number) => {
-          range.setStart(text, i)
-          range.setEnd(text, i + 1)
+          range.setStart(...point(i))
+          range.setEnd(...point(i + 1))
           return range.getBoundingClientRect().left
         }
-        range.setStart(text, at)
-        range.setEnd(text, text.data.length)
+        range.setStart(...point(at))
+        range.setEnd(...point(whole.length))
         const starts = new Map<number, number>()
         for (const r of range.getClientRects()) {
           if (!r.width) continue
@@ -558,6 +571,26 @@ test('lines up code indented by tabs with code indented by spaces, and hangs wha
       expect(Math.abs((wrapped.lines[1] ?? 0) - wrapped.left - 2 * column)).toBeLessThan(column / 4)
     }
     expect(Math.abs(x.left - y.left)).toBeLessThan(0.5)
+  })
+})
+
+test("colours a patch's code lightly as its file's language is, and leaves it text", async ({ page }) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    writeFileSync(join(dir, 'lex.ts'), "export const name = 'lex' // the name\n")
+    writeFileSync(join(dir, 'NOTES.md'), '# if it lexes\n')
+    await paired(page)
+    await changes(page)
+    await row(page, 'lex.ts').click()
+    const code = line(page, 'export const').locator('.dc')
+    await expect(code).toHaveText("export const name = 'lex' // the name")
+    await expect(code.locator('.tk-k')).toHaveText(['export', 'const'])
+    await expect(code.locator('.tk-s')).toHaveText("'lex'")
+    await expect(code.locator('.tk-c')).toHaveText('// the name')
+    // A file the page knows no language of stays plain.
+    await page.locator('.fs-back').click()
+    await row(page, 'NOTES.md').click()
+    await expect(line(page, '# if it lexes').locator('[class^="tk-"]')).toHaveCount(0)
   })
 })
 
@@ -741,6 +774,23 @@ test("shows every file's patch beside the list under a head that sticks, with a 
     expect(Math.abs(((await page.locator('.cnote').boundingBox())?.x ?? 0) - code)).toBeLessThan(1)
     await expect(at).toBeFocused()
     await expect(page.locator('.ch-review')).toContainText('1 comment in review')
+    // At the foot of what shows, the box comes into sight whole, over the
+    // composer and the review it holds.
+    const low = line(page, 'func F50() {}')
+    await low.evaluate((e) => e.scrollIntoView({ block: 'end' }))
+    await low.locator('button.ln-g').focus()
+    await page.keyboard.press('Enter')
+    await expect(field).toBeFocused()
+    await expect
+      .poll(async () => {
+        const [box, island] = await Promise.all([
+          page.locator('.cbox').boundingBox(),
+          page.locator('.island').boundingBox(),
+        ])
+        return !!box && !!island && box.y + box.height <= island.y
+      })
+      .toBe(true)
+    await page.getByRole('button', { name: 'Cancel' }).click()
     // Its head folds a file.
     await parseHead.click()
     await expect(parseHead).toHaveAttribute('aria-expanded', 'false')

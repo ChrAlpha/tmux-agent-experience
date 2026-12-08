@@ -4,6 +4,7 @@ import { Failure } from '../../api'
 import type { Computer, Where } from '../../computer'
 import type { Base, Changed } from '../../contract'
 import { explain, lost } from '../../explain'
+import { tokens } from '../../markdown'
 import { anchor, type Comment, commentable, type Line, lines, trusted, where } from '../../patch'
 import { coarse, wide } from '../frame'
 import { Button } from '../kit/Button'
@@ -11,7 +12,7 @@ import { cls } from '../kit/cls'
 import { focusOn } from '../kit/focus'
 import { useGrow } from '../kit/grow'
 import { Icon } from '../kit/Icon'
-import { hang, nothing, spaced, split } from './files'
+import { hang, lang, nothing, spaced, split } from './files'
 
 /**
  * Where a list of changes and its files' patches are read, on computer c:
@@ -196,6 +197,7 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
   const begins = !!writing && !writing.value && !read.error
   // One gutter, as wide as the largest number it holds.
   const widest = rows.reduce((n, l) => Math.max(n, l.new ?? l.old ?? 0), 0)
+  const language = lang(file)
   const begin = (i: number) => {
     const a = anchor(rows, i)
     if (writing && a) writing.value = { ...a, file, text: '', ...(base ? { since: base.ref } : {}) }
@@ -212,7 +214,7 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: a patch's lines are its rows
               <Fragment key={i}>
-                <Row l={l} i={i} begin={begins && commentable(l) ? () => begin(i) : undefined} />
+                <Row l={l} i={i} language={language} begin={begins && commentable(l) ? () => begin(i) : undefined} />
                 {placed.get(i)?.map((x, j) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a line's comments only grow at its end
                   <div key={j} class="cnote">
@@ -251,9 +253,10 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
 // Row is a line of a patch: a hunk's head, or a line of a hunk with its
 // number in the file, the work tree's or, for a line removed, the base's;
 // a mark of what became of it, in words too for assistive technology,
-// which reads no colour; and the line, tabs spaced. A number that begins a
-// comment is a button; on a phone, the whole line presses it.
-function Row({ l, i, begin }: { l: Line; i: number; begin?: () => void }) {
+// which reads no colour; and the line, tabs spaced, its code lightly
+// coloured as its file's language is. A number that begins a comment is a
+// button; on a phone, the whole line presses it.
+function Row({ l, i, language, begin }: { l: Line; i: number; language: string; begin?: () => void }) {
   if (l.kind === 'hunk') {
     return (
       <div class="dl dl-h">
@@ -280,7 +283,18 @@ function Row({ l, i, begin }: { l: Line; i: number; begin?: () => void }) {
       </span>
       {(l.kind === 'added' || l.kind === 'removed') && <span class="hidden">{l.kind}: </span>}
       <code class="dc" style={by ? { '--hang': `${by}ch` } : undefined}>
-        {shown}
+        {commentable(l)
+          ? tokens(shown, language).map((r, j) =>
+              r.kind ? (
+                // biome-ignore lint/suspicious/noArrayIndexKey: a line's runs are its own, in order
+                <span key={j} class={`tk-${r.kind}`}>
+                  {r.text}
+                </span>
+              ) : (
+                r.text
+              ),
+            )
+          : shown}
       </code>
     </div>
   )

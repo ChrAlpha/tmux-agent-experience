@@ -78,6 +78,17 @@ export function split(path: string): { dir: string; name: string } {
 }
 
 /**
+ * The language a file's lines are coloured as: its extension, else its
+ * name, as a Makefile or a Dockerfile is named, in lower case; one the page
+ * does not know leaves them plain.
+ */
+export function lang(path: string): string {
+  const { name } = split(path)
+  const dot = name.lastIndexOf('.')
+  return (dot > 0 ? name.slice(dot + 1) : name).toLowerCase()
+}
+
+/**
  * A line as it shows: each tab the spaces that take it to the next of every
  * four columns. A tab would stop counting from the edge of the line's box,
  * which its hanging indent moves away from where it begins.
