@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Computer, type Hooks } from './computer'
 import type { ChangesDoc, InfoDoc } from './contract'
+import { anchor, lines } from './patch'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -104,6 +105,33 @@ describe('changes', () => {
     await vi.waitFor(() => expect(c.changesOf('s1').value.value?.base?.ref).toBe('master'))
     c.loadChanges('s1')
     await vi.waitFor(() => expect(asked).toEqual(['main', 'master', 'master']))
+  })
+
+  it('writes what the person said as a prompt, each line numbered as its patch since the base has it now', async () => {
+    let patch = '@@ -1 +1,3 @@\n package parse\n+\n+func Parse() {}\n'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (input) => {
+        const asked = new URL(String(input), 'http://page').searchParams
+        if (!asked.has('file')) return answer(changes('main', ['parse.go']))
+        return answer({ schema: 'tmag/v2', file: 'parse.go', patch, base: { ref: 'main', commit: 'a'.repeat(40) } })
+      }),
+    )
+    const c = new Computer({ name: '', credential }, hooks)
+    c.loadChanges('s1')
+    await vi.waitFor(() => expect(c.changesOf('s1').value.value?.base?.ref).toBe('main'))
+    const read = () => c.patchOf('s1', 'parse.go', 'a'.repeat(40)).value.value?.patch
+    c.loadPatch('s1', 'parse.go', 'a'.repeat(40))
+    await vi.waitFor(() => expect(read()).toBe(patch))
+    const said = anchor(lines(patch), 3)
+    if (!said) throw new Error('no anchor')
+    c.commentsOf('s1').value = [{ ...said, file: 'parse.go', text: ' name it Read ', since: 'main' }]
+    expect(c.review('s1')).toBe('parse.go:3: name it Read\n> func Parse() {}')
+    // The agent writes a line over it: the comment goes with its line.
+    patch = '@@ -1 +1,4 @@\n package parse\n+\n+// Parse parses.\n+func Parse() {}\n'
+    c.loadPatch('s1', 'parse.go', 'a'.repeat(40))
+    await vi.waitFor(() => expect(read()).toBe(patch))
+    expect(c.review('s1')).toBe('parse.go:4: name it Read\n> func Parse() {}')
   })
 })
 
@@ -477,6 +505,23 @@ describe('left', () => {
     c.loadLeft('/r', 'at1')
     await new Promise((r) => setTimeout(r, 50))
     expect(asked).toHaveBeenCalledTimes(2)
+  })
+
+  it("reads a file's patch in a place's work tree against HEAD", async () => {
+    const asked: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (input) => {
+        asked.push(new URL(String(input), 'http://page').search)
+        return answer({ schema: 'tmag/v2', file: 'a.go', patch: '@@ -1 +1 @@\n-a\n+b\n' })
+      }),
+    )
+    const c = new Computer({ name: '', credential }, hooks)
+    c.loadLeftPatch('/r/.worktrees/a', 'cmd/a.go')
+    await vi.waitFor(() => expect(c.leftPatchOf('/r/.worktrees/a', 'cmd/a.go').value.value?.patch).toContain('+b'))
+    expect(asked).toEqual(['?dir=%2Fr%2F.worktrees%2Fa&file=cmd%2Fa.go'])
+    // A session's patch of the same path is another.
+    expect(c.patchOf('/r/.worktrees/a', 'cmd/a.go').value.value).toBeUndefined()
   })
 })
 

@@ -34,7 +34,7 @@ import {
   type Turn,
   type TurnsDoc,
 } from './contract'
-import { type Comment, isComment } from './patch'
+import { type Comment, isComment, lines, prompt, trusted } from './patch'
 import {
   apply,
   empty,
@@ -227,6 +227,7 @@ export class Computer {
   #pulseless = false
   readonly #left = new Map<string, Signal<Read<LeftChanges>>>()
   readonly #leftAt = new Map<string, string>()
+  readonly #leftPatches = new Map<string, Signal<Read<PatchDoc>>>()
 
   constructor(saved: Saved, hooks: Hooks) {
     this.name = saved.name
@@ -567,6 +568,8 @@ export class Computer {
   dirOf = (path: string) => this.#slot(this.#dirs, path)
   /** What the work tree of a place agents left changed against HEAD, as of when an agent last ran there. */
   leftOf = (dir: string) => this.#slot(this.#left, dir)
+  /** A file's patch in the work tree of a place agents left, against HEAD. */
+  leftPatchOf = (dir: string, file: string) => this.#slot(this.#leftPatches, `${dir}\u0000${file}`)
 
   /**
    * A session's last turn as last read, by its own read or by the read of
@@ -937,6 +940,18 @@ export class Computer {
     this.#read(this.patchOf(id, file, base), (t) => api.get<PatchDoc>(this.base, t, 'changes', params))
   }
 
+  /**
+   * What the person said of the lines of a session's changes, written as a
+   * prompt: each line numbered as its file's patch, read since the base the
+   * list compared with, has it now, where it is found there.
+   */
+  review(id: string): string {
+    const base = this.changesOf(id).value.value?.base
+    const rowsOf = (file: string) =>
+      lines(trusted(this.patchOf(id, file, base?.commit).value.value, base?.commit) ?? '')
+    return prompt(this.commentsOf(id).value, rowsOf, base?.ref)
+  }
+
   loadDevices() {
     this.#read(this.devices, async (t) => (await api.get<DevicesDoc>(this.base, t, 'credentials', {})).credentials)
   }
@@ -994,6 +1009,11 @@ export class Computer {
       const asked = this.#leftAt.get(dir) ?? at
       return { at: asked, changes: (await api.get<ChangesDoc>(this.base, t, 'changes', { dir })).changes }
     })
+  }
+
+  /** Reads a file's patch in the work tree of a place agents left, against HEAD, as its list does. */
+  loadLeftPatch(dir: string, file: string) {
+    this.#read(this.leftPatchOf(dir, file), (t) => api.get<PatchDoc>(this.base, t, 'changes', { dir, file }))
   }
 
   loadPlaces() {
