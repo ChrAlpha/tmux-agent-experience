@@ -1,5 +1,5 @@
 import { type ComponentChildren, createContext, type Ref } from 'preact'
-import { useContext, useEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cls } from './cls'
 import { Icon } from './Icon'
 
@@ -18,7 +18,9 @@ export interface Anchor {
 // Pop is a popover under the control that opens it, solid, so it never
 // lays glass on glass: a menu of what may be done, or what the control
 // says more of. A press outside it, Escape, or a choice in its menu closes
-// it, and Escape gives the focus back to its control.
+// it, and the last two give the focus back to its control. It takes the
+// keys and the focus before it paints, so no key pressed as it shows
+// reaches what holds it.
 export function Pop({
   anchor,
   children,
@@ -40,10 +42,15 @@ export function Pop({
   const box = useRef<HTMLSpanElement>(null)
   const control = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
-  const close = () => setOpen(false)
-  useEffect(() => {
+  const close = useCallback(() => {
+    setOpen(false)
+    control.current?.focus()
+  }, [])
+  useLayoutEffect(() => {
     if (!open) return
-    const first = pop.current?.querySelector<HTMLElement>('[role^=menuitem]:not(:disabled), input, button')
+    const first = pop.current?.querySelector<HTMLElement>(
+      '[role^=menuitem], input:not(:disabled), button:not(:disabled)',
+    )
     first?.focus({ preventScroll: true })
     const outside = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false)
@@ -52,12 +59,11 @@ export function Pop({
       if (e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
-        setOpen(false)
-        control.current?.focus()
+        close()
         return
       }
       if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
-      const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]:not(:disabled)') ?? [])]
+      const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]') ?? [])]
       if (!items.length) return
       e.preventDefault()
       const at = items.indexOf(document.activeElement as HTMLElement)
@@ -70,7 +76,7 @@ export function Pop({
       document.removeEventListener('pointerdown', outside, true)
       document.removeEventListener('keydown', key, true)
     }
-  }, [open, menu])
+  }, [open, menu, close])
   return (
     <span class="pop-anchor" ref={box}>
       {anchor({
@@ -96,7 +102,8 @@ export function Pop({
 
 // Item is a choice in a popover's menu, which closes it once chosen; one of
 // a menu that picks one of several says whether it is the one picked, and
-// leads with a check if it is.
+// leads with a check if it is. One that cannot be chosen now still takes
+// the focus, as a menu's items do, so what it says of why is read.
 export function Item({
   onSelect,
   children,
@@ -114,8 +121,9 @@ export function Item({
   const item = {
     type: 'button' as const,
     class: cls('pop-item', danger && 'is-danger'),
-    disabled,
+    'aria-disabled': disabled || undefined,
     onClick: () => {
+      if (disabled) return
       close()
       onSelect()
     },

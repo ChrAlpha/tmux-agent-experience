@@ -19,6 +19,7 @@ const on = (...within: string[]) => ({
 
 const press = (key: string, extra: Partial<Press> = {}): Press => ({
   key,
+  repeat: false,
   defaultPrevented: false,
   isComposing: false,
   ctrlKey: false,
@@ -40,6 +41,13 @@ describe('pressed', () => {
   it('leaves a press with a modifier to the browser and the system', () => {
     for (const modifier of ['ctrlKey', 'metaKey', 'altKey'] as const)
       expect(pressed(press('n', { [modifier]: true }))).toBeUndefined()
+  })
+
+  it('acts once for a held key, but steps on along a list', () => {
+    expect(pressed(press('n', { repeat: true }))).toBeUndefined()
+    expect(pressed(press('1', { repeat: true }))).toBeUndefined()
+    expect(pressed(press('j', { repeat: true }))).toBe('j')
+    expect(pressed(press('k', { repeat: true }))).toBe('k')
   })
 
   it('leaves a press something else took, or one that composes a character', () => {
@@ -78,6 +86,11 @@ describe('chorded', () => {
     expect(chord('Backspace', { shiftKey: true })).toBe('mod+shift+Backspace')
     expect(chord('Enter', { shiftKey: true })).toBeUndefined()
     expect(chord('a')).toBeUndefined()
+  })
+
+  it('decides once for a held chord, so the next request is not decided with it', () => {
+    expect(chord('Enter', { repeat: true })).toBeUndefined()
+    expect(chord('Backspace', { repeat: true })).toBeUndefined()
   })
 
   it('hears no chord without its key, or with the other one or Alt', () => {
@@ -127,6 +140,7 @@ describe('typing', () => {
 
   const key = (k: string, extra: Partial<Typed> = {}): Typed => ({
     key: k,
+    code: '',
     isComposing: false,
     ctrlKey: false,
     metaKey: false,
@@ -180,9 +194,14 @@ describe('typing', () => {
     expect(typing(key('Enter'), all, 'ls', false)).toEqual({ key: 'Enter' })
   })
 
-  it('leaves the screen on Shift+Escape, and goes to it on Escape', () => {
-    expect(typing(key('Escape', { shiftKey: true }), all, '', false)).toEqual({ leave: true })
+  it('leaves the screen on Ctrl+], and gives Escape, with Shift or not, to the agent', () => {
+    expect(typing(key(']', { ctrlKey: true, code: 'BracketRight' }), all, '', false)).toEqual({ leave: true })
+    expect(typing(key(']', { ctrlKey: true }), old, 'ls', true)).toEqual({ leave: true })
+    // Where ] is elsewhere, the key where an American keyboard has it leaves.
+    expect(typing(key('+', { ctrlKey: true, code: 'BracketRight' }), all, '', false)).toEqual({ leave: true })
+    expect(typing(key(']', { ctrlKey: true, altKey: true }), all, '', false)).toBeUndefined()
     expect(typing(key('Escape'), all, '', false)).toEqual({ key: 'Escape' })
+    expect(typing(key('Escape', { shiftKey: true }), all, '', false)).toEqual({ key: 'Escape' })
   })
 
   it('leaves to the browser and the system what is theirs, and keys the computer does not type', () => {
