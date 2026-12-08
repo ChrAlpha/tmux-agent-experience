@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { expect, type Locator, type Page, type Route, test } from '@playwright/test'
+import { type Browser, expect, type Locator, type Page, type Route, test } from '@playwright/test'
 import type { Credential, Startable } from '../src/contract'
 import {
   type Agent,
@@ -2001,6 +2001,130 @@ test('goes down and up the sessions with j and k, beside the list, and on a phon
   await expect(page).toHaveURL(inbox)
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(new RegExp(`${rows[1]}$`))
+})
+
+/** A row's wash, the pseudo-element that draws it: its box, how far that runs past the row's at either end, and how it draws. */
+const washOf = (el: Locator, pseudo: '::before' | '::after') =>
+  el.evaluate((e, pseudo) => {
+    const r = e.getBoundingClientRect()
+    const s = getComputedStyle(e, pseudo)
+    const start = -Number.parseFloat(s.left)
+    const end = -Number.parseFloat(s.right)
+    return {
+      left: r.left - start,
+      right: r.right + end,
+      start,
+      end,
+      fill: s.backgroundColor,
+      radius: s.borderTopLeftRadius,
+      ring: s.outlineStyle,
+    }
+  }, pseudo)
+
+/**
+ * Brings the keyboard's focus to a control as Tab does, so that it shows
+ * the keyboard's ring, and says where the ring is drawn: round the control
+ * itself, or on the wash a pseudo-element of the row draws.
+ */
+const ringOf = async (page: Page, control: Locator, row: Locator, pseudo: '::before' | '::after') => {
+  await control.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(control).toBeFocused()
+  return {
+    own: await control.evaluate((e) => getComputedStyle(e).outlineStyle),
+    wash: (await washOf(row, pseudo)).ring,
+  }
+}
+
+/** The edges of an element's box. */
+const edgesOf = (el: Locator) =>
+  el.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    return { left: r.left, right: r.right }
+  })
+
+/** A page in a desktop's window, 1280 by 800, with a mouse, paired as `paired` pairs one. */
+async function desktop(browser: Browser) {
+  const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, hasTouch: false })
+  const page = await context.newPage()
+  await paired(page)
+  return { context, page }
+}
+
+/** A colour of the page's tokens, as the browser computes it. */
+const tint = (page: Page, token: string) =>
+  page.evaluate((token) => {
+    const probe = document.createElement('i')
+    probe.style.backgroundColor = `var(${token})`
+    document.body.append(probe)
+    const c = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return c
+  }, token)
+
+test('lights a row under a mouse on its wash, past the keylines its words keep, as beside the session it opened', async ({
+  browser,
+}) => {
+  const { context, page } = await desktop(browser)
+  await open(page, api)
+  const list = await edgesOf(page.locator('.pane.list'))
+  const none = 'rgba(0, 0, 0, 0)'
+  const [hover, press, accent] = await Promise.all(['--hover', '--press', '--wash'].map((t) => tint(page, t)))
+
+  // Beside the session it opened, the list marks its row with the accent,
+  // from edge to edge of the list.
+  const current = row(page, api)
+  await expect.poll(async () => (await washOf(current, '::after')).fill).toBe(accent)
+  expect(await washOf(current, '::after')).toMatchObject({ ...list, radius: '0px' })
+
+  // A row under the pointer tints that same box, its dot and words clear
+  // of its edges by the list's margin: no light outlines the words.
+  const other = row(page, web)
+  expect((await washOf(other, '::after')).fill).toBe(none)
+  await other.locator('.name').hover()
+  expect(await washOf(other, '::after')).toMatchObject({ ...list, fill: hover })
+  await expect(other.locator('.lamp')).toHaveCount(0)
+  const words = await edgesOf(other.locator('.row-link'))
+  expect(words.left - list.left).toBeGreaterThanOrEqual(20)
+  expect(list.right - words.right).toBeGreaterThanOrEqual(20)
+  // The open session's row stays as it is under the pointer; a press shows
+  // on a row, which then marks the session it opens.
+  await current.locator('.name').hover()
+  expect((await washOf(current, '::after')).fill).toBe(accent)
+  await other.locator('.name').hover()
+  await page.mouse.down()
+  expect((await washOf(other, '::after')).fill).toBe(press)
+  await page.mouse.up()
+  await expect(page).toHaveURL(new RegExp(`s/${web.session}$`))
+  await expect.poll(async () => (await washOf(other, '::after')).fill).toBe(accent)
+
+  // The keyboard's ring goes round the wash, not round the words.
+  expect(await ringOf(page, current.locator('.row-link'), current, '::after')).toEqual({ own: 'none', wash: 'solid' })
+  await context.close()
+})
+
+test("lights the start sheet's Where and a directory to pick on a wash a little past the keylines, where the column stands apart", async ({
+  browser,
+}) => {
+  test.skip(!serves('dirs') || !serves('start'), 'tmag lists directories after 0.8.0')
+  const { context, page } = await desktop(browser)
+  // Where the column stands apart from the screen's edges, a row's wash
+  // runs a little past its keylines, rounded.
+  await startIn(page, api)
+  const where = picked(page)
+  await expect(where).toBeVisible()
+  const hover = await tint(page, '--hover')
+  await where.hover()
+  expect(await washOf(where, '::before')).toMatchObject({ start: 12, end: 12, fill: hover, radius: '4px' })
+  expect(await ringOf(page, where, where, '::before')).toEqual({ own: 'none', wash: 'solid' })
+  await where.click()
+  const folder = page.locator('.recent .folder').first()
+  await expect(folder).toBeVisible()
+  await folder.hover()
+  expect(await washOf(folder, '::before')).toMatchObject({ start: 12, end: 12, fill: hover, radius: '4px' })
+  expect(await ringOf(page, folder, folder, '::before')).toEqual({ own: 'none', wash: 'solid' })
+  await context.close()
 })
 
 test('goes on to what waits with n, between what a session shows with 1, 2 and 3, and to its message box with /', async ({

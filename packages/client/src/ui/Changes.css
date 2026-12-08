@@ -157,17 +157,13 @@
   .file::before {
     content: "";
     position: absolute;
-    inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
+    inset: var(--wash-inset);
+    border-radius: var(--wash-radius);
     z-index: -1;
     transition: background-color var(--t-fade) var(--ease-out);
   }
   .file:is(:hover, :active)::before {
     transition-duration: 0s;
-  }
-  @media (min-width: 600px) {
-    .file::before {
-      inset: 0 calc(-1 * var(--s3));
-    }
   }
   .file:active::before {
     background: var(--press);
@@ -186,13 +182,15 @@
     outline-offset: -2px;
   }
   /* The row of a file whose patch shows stays under the bar while its
-     patch scrolls, so that it can be closed from anywhere in it. */
+     patch scrolls, so that it can be closed from anywhere in it: square,
+     what scrolls passes under it. */
   .files > .open > .file {
     position: sticky;
     top: var(--stick-top);
     z-index: 1;
   }
   .files > .open > .file::before {
+    border-radius: 0;
     background: var(--paper);
     box-shadow: 0 1px 0 var(--rule);
   }
