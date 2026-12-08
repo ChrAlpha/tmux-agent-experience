@@ -28,12 +28,6 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .lc-told.is-failed {
-    background: var(--sunken);
-  }
-  .lc-told.is-failed .i {
-    color: var(--failed);
-  }
 
   /* The sentence: Start [agent] in [directory] on [computer]. Its words
      wrap between tokens; a token as long as a path keeps its end in sight. */

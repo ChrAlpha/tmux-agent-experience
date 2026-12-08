@@ -107,6 +107,7 @@
     --demand-tint: oklch(65% 0.17 50 / 0.1);
     --failed: oklch(56% 0.2 27);
     --failed-fill: oklch(55% 0.2 27);
+    --failed-tint: oklch(56% 0.2 27 / 0.09);
 
     --add-fg: oklch(50% 0.13 150);
     --del-fg: oklch(54% 0.17 27);
@@ -169,6 +170,7 @@
       --demand-tint: oklch(80% 0.15 68 / 0.12);
       --failed: oklch(70% 0.18 25);
       --failed-fill: oklch(56% 0.19 27);
+      --failed-tint: oklch(70% 0.18 25 / 0.12);
 
       --add-fg: oklch(78% 0.14 150);
       --del-fg: oklch(74% 0.15 25);

@@ -1335,6 +1335,12 @@
   .callout.is-warn .i {
     color: var(--demand-text);
   }
+  .callout.is-failed {
+    background: var(--failed-tint);
+  }
+  .callout.is-failed .i {
+    color: var(--failed);
+  }
   .choice {
     display: grid;
     gap: 8px;

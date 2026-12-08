@@ -124,10 +124,6 @@
     align-items: center;
     gap: 8px;
   }
-  .callout.is-failed {
-    background: color-mix(in oklab, var(--failed) 10%, transparent);
-    color: var(--text-1);
-  }
   .invite {
     display: grid;
     justify-items: start;
