@@ -7,6 +7,7 @@ import {
   desktop,
   docs,
   hold,
+  notices,
   ops,
   paired,
   picked,
@@ -684,7 +685,7 @@ test('says where to pick the conversation of a resume the person left', async ({
   await page.goto(`/#/s/${api.session}`)
   opened.go()
   // What became of it shows among the notices (unit M), with the way to its pane (unit K).
-  await expect(page.getByText('its conversations show on its screen, for you to pick one.')).toBeVisible()
+  await expect(notices(page).getByText('its conversations show on its screen, for you to pick one.')).toBeVisible()
   await page.getByRole('link', { name: 'Open its pane' }).click()
   await expect(page.getByRole('heading', { name: basename(cwd) })).toBeVisible()
   await page.goBack()

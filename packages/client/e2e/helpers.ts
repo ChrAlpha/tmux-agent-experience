@@ -403,6 +403,11 @@ export async function another(name: string, session: string, fake: Record<string
   }
 }
 
+// notices are what holds for the whole page, where they show: under the
+// list's head beside it, in the head of the page a phone shows, and not in
+// one it leaves.
+export const notices = (page: Page) => page.locator('.notice:not([inert] *)')
+
 // silence is what the page says of a computer that does not answer, in
 // any words it has for it.
 export const silence = /does not answer|has not answered/

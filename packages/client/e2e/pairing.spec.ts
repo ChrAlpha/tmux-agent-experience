@@ -11,6 +11,7 @@ import {
   edgesOf,
   inbox,
   infoAs,
+  notices,
   onLine,
   open,
   ops,
@@ -73,11 +74,6 @@ const asked = (scope: Locator) => ask(scope).locator('.crow-ask-t')
 /** What the page says over the sheet: in its toast on a phone, on the status line beside a list. */
 const told = (sheet: Locator) =>
   sheet.locator('.toast-t').or(sheet.page().locator('.statusline .sl-msg > span[aria-hidden]'))
-
-// notices are what holds for the whole page, where they show: under the
-// list's head beside it, in the head of the page a phone shows, and not in
-// one it leaves.
-const notices = (page: Page) => page.locator('.notice:not([inert] *)')
 
 // unfold shows the sessions that rest, which the Now list folds under a
 // count until the person shows them.
