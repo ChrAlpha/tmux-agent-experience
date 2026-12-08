@@ -11,9 +11,11 @@
   }
 
   /* Where: the directory chosen, a row on the plane between hairlines, and
-     the way to change it. Its path keeps its end in sight, where the
-     directory's name is. */
+     the way to change it, its wash past the keylines. Its path keeps its
+     end in sight, where the directory's name is. */
   .start .where-row {
+    position: relative;
+    isolation: isolate;
     display: grid;
     grid-template-columns: 24px minmax(0, 1fr) auto;
     align-items: center;
@@ -22,18 +24,33 @@
     min-height: 64px;
     padding: var(--s3) 0;
     border-block: 1px solid var(--rule);
+  }
+  .start .where-row::before {
+    content: "";
+    position: absolute;
+    inset: var(--wash-inset);
+    border-radius: var(--wash-radius);
+    z-index: -1;
     transition: background-color var(--t-fade) var(--ease-out);
   }
-  .start .where-row:is(:hover, :active) {
+  .start .where-row:is(:hover, :active)::before {
     transition-duration: 0s;
   }
-  .start .where-row:active {
-    background: var(--press);
-  }
   @media (hover: hover) {
-    .start .where-row:hover {
-      background: var(--hover);
+    .start .where-row:hover::before {
+      background-color: var(--hover);
     }
+  }
+  .start .where-row:active::before {
+    background-color: var(--press);
+  }
+  /* The keyboard's ring goes round the wash. */
+  .start .where-row:focus-visible {
+    outline: none;
+  }
+  .start .where-row:focus-visible::before {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
   }
   .start .where-row > .icon {
     width: 24px;

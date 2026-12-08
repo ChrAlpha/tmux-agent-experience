@@ -122,6 +122,11 @@
     --s12: 48px;
     --margin: max(20px, env(safe-area-inset-left));
     --margin-end: max(20px, env(safe-area-inset-right));
+    /* How far a row's wash runs past the keylines its words keep: on a
+       phone, to the screen's edges, square; wider, where a column may stand
+       apart from them, a little, rounded as what is pressed. */
+    --wash-inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
+    --wash-radius: 0;
     --control: 44px;
     /* A row's leading slot, for its dot, and where its words start. */
     --lead: 16px;
@@ -151,6 +156,8 @@
     :root {
       --margin: max(24px, env(safe-area-inset-left));
       --margin-end: max(24px, env(safe-area-inset-right));
+      --wash-inset: 0 calc(-1 * var(--s3));
+      --wash-radius: var(--r-control);
     }
   }
 

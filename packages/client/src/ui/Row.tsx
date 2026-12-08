@@ -22,7 +22,7 @@ import {
   whereIs,
 } from '../store'
 import { agentName, ago, asOf, can, failure, helpers, run, starter, status, step, ties, unwritten } from '../view'
-import { Lamp, native } from './axiom'
+import { native } from './axiom'
 import { Decision } from './Decision'
 import { useAction } from './kit/action'
 import { Button } from './kit/Button'
@@ -95,7 +95,6 @@ export function Row({ e, in: inProject = false, inset = false }: { e: Entry; in?
       )}
     >
       <ax-pressure class="row-press" onDragStartCapture={native}>
-        <Lamp />
         <a
           class="row-link"
           href={hash({ name: 'session', at: c.name, id: s.id })}
@@ -147,7 +146,6 @@ export function PaneRow({ b, in: inProject = false }: { b: Bare; in?: boolean })
   return (
     <li class={cls('row', !live && 'stale', open && 'current')}>
       <ax-pressure class="row-press" onDragStartCapture={native}>
-        <Lamp />
         <a class="row-link" href={hash({ name: 'pane', at: c.name, pane })} aria-current={open ? 'page' : undefined}>
           <span class="line1">
             <span class="name">{label || (inProject ? agent : (w?.name ?? agent))}</span>

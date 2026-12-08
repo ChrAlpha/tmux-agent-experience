@@ -14,20 +14,39 @@
   .row + .row {
     background: linear-gradient(var(--rule), var(--rule)) no-repeat right top / calc(100% - var(--indent)) 1px;
   }
-  /* Beside the session it opened, a list marks it with a wash of the
-     accent, from edge to edge; a row pressed shows it at once. */
+  /* A row's wash runs past the keylines its dot and words keep: beside
+     the session it opened, a list marks it with the accent; a row under the
+     pointer, or pressed, shows it at once, and lets go over a moment. */
   .row::after {
     content: "";
     position: absolute;
-    inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
+    inset: var(--wash-inset);
+    border-radius: var(--wash-radius);
     z-index: -1;
     pointer-events: none;
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  .row:is(.current, :has(.row-link:is(:hover, :active)))::after {
+    transition-duration: 0s;
   }
   .row.current::after {
-    background: var(--wash);
+    background-color: var(--wash);
+  }
+  @media (hover: hover) {
+    .row:where(:not(.current)):has(.row-link:hover)::after {
+      background-color: var(--hover);
+    }
   }
   .row:has(.row-link:active)::after {
-    background: var(--press);
+    background-color: var(--press);
+  }
+  /* The keyboard's ring goes round the wash. */
+  .row-link:focus-visible {
+    outline: none;
+  }
+  .row:has(.row-link:focus-visible)::after {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
   }
   /* A row leans as it is pressed, as Windows Phone's did, and what it says
      can be selected, its link opened apart with a long press. */
@@ -58,9 +77,6 @@
     left: calc(var(--lead) / 2 - 0.5px);
     width: 1px;
     background: var(--rule);
-  }
-  .row-press .lamp {
-    --reveal-border-fill-radius: 0.6;
   }
   .row-link {
     display: grid;

@@ -6,11 +6,10 @@
      once and fades out. */
   .btn,
   .menu-item,
-  .choice,
-  .folder {
+  .choice {
     transition: background-color var(--t-fade) var(--ease-out);
   }
-  :is(.btn, .menu-item, .choice, .folder):is(:hover, :active) {
+  :is(.btn, .menu-item, .choice):is(:hover, :active) {
     transition-duration: 0s;
   }
 
@@ -192,11 +191,14 @@
     display: flex;
     flex-direction: column;
   }
-  /* The list's divider runs the pane's height, over its bar too. */
+  /* The list's divider runs the pane's height, over its bar too. Its
+     column is a phone's, and so are its rows' washes, to its edges. */
   .pane.list {
     box-shadow: inset -1px 0 0 var(--rule);
     --margin: 20px;
     --margin-end: 20px;
+    --wash-inset: 0 calc(-1 * var(--margin-end)) 0 calc(-1 * var(--margin));
+    --wash-radius: 0;
   }
   .pane.detail {
     --margin: 32px;
@@ -1019,8 +1021,11 @@
 
   /* A directory, a row of a list: a folder's glyph on the keyline, its
      name, and of a place agents ran in, where in its project, the branch
-     first, over its path, which keeps its end in sight where it is cut. */
+     first, over its path, which keeps its end in sight where it is cut.
+     Its wash runs past the keylines, clear of the glyph and the words. */
   .folder {
+    position: relative;
+    isolation: isolate;
     display: flex;
     align-items: center;
     gap: var(--s3);
@@ -1029,13 +1034,32 @@
     padding: var(--s2) 0;
     color: inherit;
   }
-  .folder:active {
-    background: var(--press);
+  .folder::before {
+    content: "";
+    position: absolute;
+    inset: var(--wash-inset);
+    border-radius: var(--wash-radius);
+    z-index: -1;
+    transition: background-color var(--t-fade) var(--ease-out);
+  }
+  .folder:is(:hover, :active)::before {
+    transition-duration: 0s;
   }
   @media (hover: hover) {
-    .folder:hover {
-      background: var(--hover);
+    .folder:hover::before {
+      background-color: var(--hover);
     }
+  }
+  .folder:active::before {
+    background-color: var(--press);
+  }
+  /* The keyboard's ring goes round the wash. */
+  .folder:focus-visible {
+    outline: none;
+  }
+  .folder:focus-visible::before {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: -2px;
   }
   .folder > .icon {
     color: var(--text-2);
