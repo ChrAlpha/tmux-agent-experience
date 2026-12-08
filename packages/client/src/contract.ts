@@ -209,6 +209,8 @@ export interface InfoDoc {
   operations?: string[]
   /** Whether it sends alerts (`@tmag-notify` set, alerts on), where it says. */
   notify?: boolean
+  /** The keys `keys` presses, by tmux's names, where it says: else keyNames. */
+  keys?: string[]
 }
 
 /** The credential `POST /v2/pair` issues; the page keeps it. */
@@ -371,7 +373,7 @@ export interface ResumeDoc {
 /** The agents `start` runs by name. */
 export const startable = ['claude', 'codex', 'pi', 'omp'] as const
 
-/** The keys `keys` presses, by tmux's names. */
+/** The keys `keys` presses, by tmux's names, on a computer that does not list them. */
 export const keyNames = [
   'Enter',
   'Escape',
@@ -419,8 +421,13 @@ export type Action =
       text?: string
       resume?: boolean
     }
-  | { verb: 'keys'; target: string; screen: string; keys: Key[]; text?: string }
+  | { verb: 'keys'; target: string; screen: string; keys: string[]; text?: string }
   | { verb: 'jump'; target: string }
+
+/** A keys action's result: what the pane shows once they were typed, where tmag reads it. */
+export interface KeysDoc {
+  read?: ScreenDoc
+}
 
 /** The error document of tmag/http/v2 and of tmag/v2's refusals. */
 export interface ErrorDoc {

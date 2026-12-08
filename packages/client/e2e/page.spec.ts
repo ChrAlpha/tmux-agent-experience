@@ -1409,6 +1409,14 @@ test('shows a short screen at the top of its window, and follows the end of a lo
     appendFileSync(tty, `\r\n${Array.from({ length: 80 }, (_, i) => `row ${i}`).join('\r\n')}\r\nthe last row\r\n`)
     await expect(terminal).toContainText('the last row')
     await expect.poll(() => line('last')).toBe(true)
+    // Taking a keyboard's keys, from one or a click, it stays at its end.
+    await page.keyboard.press('i')
+    await expect(terminal).toBeFocused()
+    expect(await line('last')).toBe(true)
+    await page.keyboard.press('Shift+Escape')
+    await terminal.click()
+    await expect(terminal).toBeFocused()
+    expect(await line('last')).toBe(true)
   } finally {
     short.stop()
   }
@@ -5288,6 +5296,181 @@ test('waits to type while the watch does not deliver, keeping what was typed', a
     expect(await watched.state()).toBe('idle')
   } finally {
     watched.stop()
+  }
+})
+
+// seamOf is the hairline over a screen's keys, as it shows.
+const seamOf = (page: Page) =>
+  page.locator('.screen > .dock').evaluate((e) => {
+    const s = getComputedStyle(e, '::before')
+    return { opacity: s.opacity, color: s.backgroundColor }
+  })
+
+test("takes a keyboard's keys on the screen once it has the focus, and leaves the page's to the page once it leaves", async ({
+  page,
+}) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '4a000000-0000-7000-8000-00000000004a'
+  const focused = await another('focused', session)
+  try {
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    const terminal = page.locator('pre.terminal')
+    await expect(terminal).toContainText('ready')
+    await expect(terminal).toHaveAttribute('aria-label', 'Terminal')
+    await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeEnabled()
+    const before = await terminal.boundingBox()
+    // A click gives it the focus, which lights the seam over the keys, and
+    // moves it nowhere.
+    await terminal.click()
+    await expect(terminal).toBeFocused()
+    await expect.poll(() => seamOf(page)).toEqual({ opacity: '1', color: 'rgb(159, 168, 218)' })
+    expect(await terminal.boundingBox()).toEqual(before)
+    // Keys the page hears elsewhere go to the agent.
+    for (const key of ['1', '2', 'y', 'Enter']) await page.keyboard.press(key)
+    const lines = () => said({ ...api, name: 'focused' })
+    await expect.poll(lines).toContain('12y')
+    expect(new URL(page.url()).hash).toBe(`#/s/${session}/screen`)
+    // Shift+Escape leaves it, and the page's keys are the page's again.
+    await page.keyboard.press('Shift+Escape')
+    await expect(terminal).not.toBeFocused()
+    await expect.poll(async () => (await seamOf(page)).color).not.toBe('rgb(159, 168, 218)')
+    await page.keyboard.press('1')
+    await expect.poll(() => new URL(page.url()).hash).toBe(`#/s/${session}`)
+    await page.keyboard.press('2')
+    await expect(terminal).toContainText('ready')
+    // i gives it the focus from a keyboard.
+    await page.keyboard.press('i')
+    await expect(terminal).toBeFocused()
+    await page.keyboard.press('3')
+    await page.keyboard.press('Enter')
+    await expect.poll(lines).toContain('3')
+    expect(new URL(page.url()).hash).toBe(`#/s/${session}/screen`)
+  } finally {
+    focused.stop()
+  }
+})
+
+test('leaves text selected on the screen to copy, and types ^C where none is', async ({ page }) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '4b000000-0000-7000-8000-00000000004b'
+  const copied = await another('copied', session)
+  try {
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    const terminal = page.locator('pre.terminal')
+    await expect(terminal).toContainText('ready')
+    await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeEnabled()
+    // A drag over its rows selects them, and the selection stays.
+    const box = await terminal.locator('.rows').boundingBox()
+    if (!box) throw new Error('no rows')
+    await page.mouse.move(box.x + 1, box.y + 4)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 60, box.y + 6, { steps: 8 })
+    await page.mouse.up()
+    const selected = () => page.evaluate(() => getSelection()?.toString() ?? '')
+    await expect.poll(selected).toContain('rea')
+    await terminal.focus()
+    expect(await selected()).toContain('rea')
+    // ^C over it is the browser's, to copy it: only the key after it goes.
+    const sent: string[][] = []
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/v2/act') sent.push(r.postDataJSON().keys)
+    })
+    await page.keyboard.press('Control+c')
+    expect(await selected()).toContain('rea')
+    await page.keyboard.press('7')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => said({ ...api, name: 'copied' })).toContain('7')
+    expect(sent.flat()).toEqual(['7', 'Enter'])
+    // With nothing selected, ^C goes to the agent, which its terminal stops.
+    await page.evaluate(() => getSelection()?.removeAllRanges())
+    await page.keyboard.press('Control+c')
+    await expect.poll(() => sent.flat()).toEqual(['7', 'Enter', 'C-c'])
+  } finally {
+    copied.stop()
+  }
+})
+
+test("goes to the line over the screen's keys with /, and puts there what the agent's keys do not type, and what is pasted", async ({
+  page,
+}) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '4c000000-0000-7000-8000-00000000004c'
+  const lined = await another('lined', session)
+  try {
+    await paired(page)
+    // As a tmag that lists no keys says: it types no letter.
+    await page.route('**/v2/info', (route) => infoAs(route, { keys: undefined }))
+    await page.goto(`/#/s/${session}/screen`)
+    const terminal = page.locator('pre.terminal')
+    const type = page.getByRole('textbox', { name: 'Type' })
+    await expect(terminal).toContainText('ready')
+    await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeEnabled()
+    await page.keyboard.press('/')
+    await expect(type).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(type).not.toBeFocused()
+    expect(new URL(page.url()).hash).toBe(`#/s/${session}/screen`)
+    // A character the computer does not type goes to the line, which takes
+    // the focus and what is typed next.
+    await terminal.click()
+    await page.keyboard.press('a')
+    await expect(type).toBeFocused()
+    await expect(type).toHaveValue('a')
+    await page.keyboard.type('1')
+    await expect(type).toHaveValue('a1')
+    // What is pasted on the screen goes there too, for the person to send.
+    await terminal.focus()
+    await terminal.evaluate((e) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', ' pasted')
+      e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    })
+    await expect(type).toBeFocused()
+    await expect(type).toHaveValue('a1 pasted')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => said({ ...api, name: 'lined' })).toContain('a1 pasted')
+    await expect(type).toHaveValue('')
+  } finally {
+    lined.stop()
+  }
+})
+
+test('sends the keys pressed on the screen while keys are on their way after them, in one action', async ({ page }) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  const session = '4d000000-0000-7000-8000-00000000004d'
+  const burst = await another('burst', session)
+  try {
+    await paired(page)
+    const sent: string[][] = []
+    const { held, go } = hold()
+    await page.route(
+      (url) => url.pathname === '/v2/act',
+      async (route) => {
+        sent.push(route.request().postDataJSON().keys)
+        const response = await route.fetch()
+        if (sent.length === 1) await held
+        await route.fulfill({ response })
+      },
+    )
+    await page.goto(`/#/s/${session}/screen`)
+    const terminal = page.locator('pre.terminal')
+    await expect(terminal).toContainText('ready')
+    await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeEnabled()
+    await terminal.click()
+    // The first goes at once; its receipt is held while more are pressed.
+    await page.keyboard.press('1')
+    await expect.poll(() => sent.length).toBe(1)
+    for (const key of ['2', '3', '4']) await page.keyboard.press(key)
+    await expect(page.getByRole('button', { name: 'Enter', exact: true })).toBeDisabled()
+    go()
+    await expect.poll(() => sent).toEqual([['1'], ['2', '3', '4']])
+    await page.keyboard.press('Enter')
+    await expect.poll(() => said({ ...api, name: 'burst' })).toContain('1234')
+    expect(sent).toEqual([['1'], ['2', '3', '4'], ['Enter']])
+  } finally {
+    burst.stop()
   }
 })
 

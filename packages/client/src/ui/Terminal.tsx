@@ -1,7 +1,7 @@
 import './Terminal.css'
-import { Fragment } from 'preact'
+import { type DOMAttributes, Fragment } from 'preact'
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
-import { type Colour, type Run, runs } from '../ansi'
+import { type Colour, columns, type Run, runs } from '../ansi'
 import { cls } from './kit/cls'
 
 // The 6 levels of each primary in xterm's 256-colour cube.
@@ -75,10 +75,21 @@ function useLines(text: string, ansi?: string): Run[][] {
 // tmux gives a line the pane wrapped as one line, which wraps here again at
 // the pane's width, as the pane shows it. Agents draw their own cursor, so
 // the page draws none. tmag leaves out the blank rows under the last, so a
-// short screen shows at the top of the room it is given.
-export function Terminal({ text, ansi, width }: { text: string; ansi?: string; width?: number }) {
+// short screen shows at the top of the room it is given. One that hears
+// keys takes the focus, and what is pressed and pasted there.
+export function Terminal({
+  text,
+  ansi,
+  width,
+  hears,
+}: {
+  text: string
+  ansi?: string
+  width?: number
+  hears?: Pick<DOMAttributes<HTMLPreElement>, 'onKeyDown' | 'onPaste'>
+}) {
   const lines = useLines(text, ansi)
-  const cols = width ?? Math.max(1, ...lines.map((l) => l.reduce((n, r) => n + [...r.text].length, 0)))
+  const cols = width ?? Math.max(1, ...lines.map((l) => l.reduce((n, r) => n + columns(r.text), 0)))
   const box = useRef<HTMLPreElement>(null)
   const [size, setSize] = useState(largest)
   const [clipped, setClipped] = useState(false)
@@ -100,7 +111,12 @@ export function Terminal({ text, ansi, width }: { text: string; ansi?: string; w
   }, [cols])
   return (
     <>
-      <pre class={cls('terminal', clipped && 'cut')} ref={box} style={{ fontSize: `${size}px` }}>
+      <pre
+        class={cls('terminal', clipped && 'cut')}
+        ref={box}
+        style={{ fontSize: `${size}px` }}
+        {...(hears && { ...hears, tabIndex: 0, 'aria-label': 'Terminal' })}
+      >
         <code class="rows" style={{ '--cols': String(cols) }}>
           {lines.map((line, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a screen's lines are its rows

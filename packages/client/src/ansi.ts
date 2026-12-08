@@ -1,6 +1,7 @@
 // A terminal's lines with their SGR escapes, as `read --lines --json` gives
 // them in `ansi`, read into runs of text that share a style. Every other
-// escape a capture may hold is dropped; the text stays text.
+// escape a capture may hold is dropped; the text stays text. And how many
+// of a terminal's columns text takes.
 
 /** How a run of text looks: tmux's colours by number, or by RGB. */
 export interface Style {
@@ -121,4 +122,21 @@ export function runs(ansi: string): Run[][] {
     lines.push(out)
   }
   return lines
+}
+
+// What a terminal draws two columns wide, East Asian Wide and Fullwidth:
+// Hangul's leading jamo, CJK's radicals, punctuation, kana, ideographs and
+// syllables, the fullwidth forms, the ideographs of the planes past the
+// first, and the emoji drawn as emoji; and what it draws in none:
+// combining marks and format characters, a joiner among them.
+const wide =
+  /[\u1100-\u115f\u2e80-\u303e\u3041-\u33ff\u3400-\u4dbf\u4e00-\u9fff\ua000-\ua4cf\ua960-\ua97f\uac00-\ud7a3\uf900-\ufaff\ufe10-\ufe19\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]|\p{Emoji_Presentation}/u
+const none = /[\p{Mn}\p{Me}\p{Cf}]/u
+
+// columns is how many of a terminal's columns text takes, as a terminal
+// draws it.
+export function columns(text: string): number {
+  let n = 0
+  for (const ch of text) n += wide.test(ch) ? 2 : none.test(ch) ? 0 : 1
+  return n
 }

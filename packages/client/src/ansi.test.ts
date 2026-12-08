@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { runs } from './ansi'
+import { columns, runs } from './ansi'
 
 // What a pane shows, as capture-pane -e prints it: the text, in runs that
 // share a style, and nothing an escape could make of it.
@@ -124,5 +124,29 @@ describe('runs', () => {
       ],
       [{ text: 'tc', style: { fg: '#ff8000' } }],
     ])
+  })
+})
+
+// How many columns a terminal gives text, as a screen without its width is
+// fitted by its longest line.
+describe('columns', () => {
+  it('gives a column to each character a terminal draws narrow', () => {
+    expect(columns('')).toBe(0)
+    expect(columns('ready > ls -l')).toBe(13)
+    expect(columns('café ─│╭ ❯ λ')).toBe(12)
+  })
+  it('gives two to what East Asian scripts and emoji draw wide', () => {
+    expect(columns('中文')).toBe(4)
+    expect(columns('日本語のテキスト')).toBe(16)
+    expect(columns('한국어')).toBe(6)
+    expect(columns('ＡＢ')).toBe(4)
+    expect(columns('a😀b')).toBe(4)
+    expect(columns('\u{20000}')).toBe(2)
+  })
+  it('gives none to combining marks and format characters', () => {
+    expect(columns('e\u0301')).toBe(1)
+    expect(columns('a\u200bb')).toBe(2)
+    expect(columns('👩\u200d💻')).toBe(4)
+    expect(columns('✔\ufe0f')).toBe(1)
   })
 })

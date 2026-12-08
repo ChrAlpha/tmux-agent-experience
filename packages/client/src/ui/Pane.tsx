@@ -146,7 +146,7 @@ export function PaneScreen({ c, pane }: { c: Computer; pane: string }) {
             Its window closed before it showed a session{held.value ? ', so it did not get your prompt.' : '.'}
           </State>
         ) : (
-          <ScreenView c={c} target={pane} />
+          <ScreenView c={c} target={pane} say={say} />
         )}
       </Scroller>
     </Screen>

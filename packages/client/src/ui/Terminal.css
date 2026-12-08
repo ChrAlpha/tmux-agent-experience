@@ -17,10 +17,13 @@
     --elevation-depth: 0;
     background: color-mix(in srgb, var(--term-bg) 94%, transparent);
   }
+  /* Over the tint the surface's own layers paint after it, in the
+     padding over the tray's rows. */
   .screen.window > .dock::before {
     content: "";
     position: absolute;
     inset: 0 0 auto;
+    z-index: 1;
     height: 1px;
     background: var(--term-rule);
     opacity: 0;
@@ -28,6 +31,15 @@
   }
   .screen.window.under > .dock::before {
     opacity: 1;
+  }
+  /* While the screen has a keyboard's keys, the hairline lights in the
+     accent, rows under it or not: the screen itself keeps its place. */
+  .screen.window:has(.terminal:focus) > .dock::before {
+    opacity: 1;
+    background: var(--accent-ink);
+  }
+  .terminal:focus {
+    outline: none;
   }
 
   /* The rows run from the console's top, a line under the bar, and what
