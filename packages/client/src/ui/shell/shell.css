@@ -134,10 +134,17 @@
     overscroll-behavior: contain;
   }
   .has-island > .lens-pane {
-    padding-bottom: calc(var(--h-island) + 16px + 48px);
+    padding-bottom: calc(var(--island-h, var(--h-island)) + 16px + 48px);
   }
-  .has-island:has(.chips) > .lens-pane {
-    padding-bottom: calc(var(--h-island) + 52px + 48px);
+  /* The island floats over what scrolls, 16 px over the foot, as wide as
+     the column; it is as high as what it holds, which --island-h says. */
+  .island-slot {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    z-index: 5;
+    translate: -50% 0;
+    width: min(calc(100% - 2 * var(--gutter)), var(--col));
   }
 
   /* status line: the tmux register */

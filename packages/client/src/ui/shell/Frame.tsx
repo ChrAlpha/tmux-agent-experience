@@ -31,7 +31,8 @@ export function useHeight(part: RefObject<HTMLElement | null>, on: RefObject<HTM
 // says what it is and what may be done with it, what it shows under it, and
 // the island at its foot, glass over what scrolls, when it has one. What it
 // shows scrolls in its own element, a `.lens-pane`, which keeps clear of
-// the island by `--island-h`. While the person hid the list, the bar leads
+// the island by `--island-h`, the island's height as what it holds grows
+// it. While the person hid the list, the bar leads
 // with the way to show it again.
 export function Stage({
   head,
