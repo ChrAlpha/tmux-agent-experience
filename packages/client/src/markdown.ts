@@ -1,8 +1,10 @@
 // The Markdown agents write in replies and plans, rendered by markdown-it to
-// HTML that holds only the tags Markdown makes, and the page's own caption
+// HTML that holds only the tags Markdown makes, and the page's own head
 // over a block of code: raw HTML in the text stays text, links go to http
 // and https only, and images, which the page's policy would not load, show
-// as links. Nothing it renders scrolls sideways.
+// as links. A block of code in a language the page knows is lightly
+// coloured: its comments, strings, numbers, keywords and the names it
+// calls, each piece escaped before it is wrapped.
 
 import MarkdownIt from 'markdown-it'
 
@@ -20,13 +22,101 @@ md.renderer.rules.link_open = (tokens, i, options, _env, self) => {
   return self.renderToken(tokens, i, options)
 }
 
-// A block of code, fenced or indented, goes under a caption that names its
-// language and copies it, as the kit's CodeBlock draws one; its lines wrap.
+const escaped = md.utils.escapeHtml
+
+// The languages the page colours, by how they write a comment to the end
+// of a line and the words that steer them: C's family after // (with /* */
+// besides), shells, Python and their kin after # where it starts a word,
+// SQL and Lua after --, whose words are a keyword in any case.
+interface Family {
+  comment: string
+  keywords: ReadonlySet<string>
+  anyCase?: boolean
+}
+const family = (comment: string, keywords: string, anyCase = false): Family => ({
+  comment,
+  keywords: new Set(keywords.split(/\s+/)),
+  anyCase,
+})
+const slash = family(
+  String.raw`\/\/[^\n]*|\/\*[\s\S]*?\*\/`,
+  `if else for while do switch case default break continue return func function fn class struct interface type
+  enum impl trait const let var val mut pub import export from package module use as in of new delete try catch
+  finally throw throws async await yield go defer select chan range static public private protected extends
+  implements match where self this super nil null true false undefined void`,
+)
+const hash = family(
+  String.raw`(?<![^\s])#[^\n]*`,
+  `if else elif for while do done then fi case esac in function return local export def class import from as
+  with try except finally raise lambda yield async await not and or is pass None True False self nil true false
+  end begin module require unless`,
+)
+const dash = family(
+  '--[^\\n]*',
+  `select from where join left right inner outer on group by order having limit insert into values update set
+  delete create table index drop alter and or not null is in as case when then else end local function return
+  if for while do true false nil`,
+  true,
+)
+const languages: [Family, string][] = [
+  [
+    slash,
+    'go js jsx mjs cjs ts tsx mts javascript typescript json jsonc json5 c h cc cpp cxx hpp c++ cs csharp java kotlin kt kts swift rust rs scala dart zig css scss less php proto groovy gradle',
+  ],
+  [
+    hash,
+    'sh bash zsh fish shell py python rb ruby yaml yml toml make makefile mk dockerfile docker perl pl r nix ex exs elixir tf hcl ps1 powershell',
+  ],
+  [dash, 'sql lua hs haskell elm'],
+]
+const families = new Map(languages.flatMap(([f, names]) => names.split(' ').map((name) => [name, f] as const)))
+
+const strings = String.raw`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\x60(?:[^\x60\\]|\\.)*\x60`
+const numbers = String.raw`\b(?:0[xX][0-9a-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)\b`
+const words = String.raw`\b[A-Za-z_]\w*`
+const pieces = new Map(
+  [slash, hash, dash].map((f) => [f, new RegExp(`(${f.comment})|(${strings})|(${numbers})|(${words})`, 'g')]),
+)
+
+// highlight is a block of code as HTML, its pieces coloured where its
+// language is one the page knows, and every character escaped.
+export function highlight(code: string, lang: string): string {
+  const f = families.get(lang.toLowerCase())
+  const re = f && pieces.get(f)
+  if (!f || !re) return escaped(code)
+  re.lastIndex = 0
+  let out = ''
+  let last = 0
+  for (let m = re.exec(code); m; m = re.exec(code)) {
+    const [all, comment, string, number, word] = m
+    const kind = comment
+      ? 'c'
+      : string
+        ? 's'
+        : number
+          ? 'n'
+          : word && f.keywords.has(f.anyCase ? word.toLowerCase() : word)
+            ? 'k'
+            : word && code[m.index + all.length] === '('
+              ? 'f'
+              : ''
+    if (!kind) continue
+    out += `${escaped(code.slice(last, m.index))}<span class="tk-${kind}">${escaped(all)}</span>`
+    last = m.index + all.length
+  }
+  return out + escaped(code.slice(last))
+}
+
+// The icon of the button that copies a block of code, as the page's own.
+const copyIcon =
+  '<svg class="i i-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.75"/><path d="M10.5 3.25A.75.75 0 0 0 9.75 2.5h-6.5a.75.75 0 0 0-.75.75v6.5c0 .41.34.75.75.75"/></svg>'
+
+// A block of code, fenced or indented, goes under a head that names its
+// language and copies it.
 const block: NonNullable<typeof md.renderer.rules.fence> = (tokens, i) => {
   const t = tokens[i]
-  const lang = md.utils.escapeHtml(t?.info.trim().split(/\s+/)[0] ?? '')
-  const code = md.utils.escapeHtml(t?.content ?? '')
-  return `<figure class="code-block"><figcaption><span class="code-lang">${lang}</span><button type="button" class="btn compact neutral" data-copy>Copy</button></figcaption><pre><code>${code}</code></pre></figure>\n`
+  const lang = t?.info.trim().split(/\s+/)[0] ?? ''
+  return `<figure class="code"><figcaption class="code-head"><span class="code-lang">${escaped(lang)}</span><button type="button" class="code-copy" data-copy>${copyIcon}<span>Copy</span></button></figcaption><pre><code>${highlight(t?.content ?? '', lang)}</code></pre></figure>\n`
 }
 md.renderer.rules.fence = block
 md.renderer.rules.code_block = block
