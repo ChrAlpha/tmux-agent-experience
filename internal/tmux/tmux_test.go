@@ -16,6 +16,36 @@ func TestLiteralArgs(t *testing.T) {
 	}
 }
 
+// Type pastes first, then presses each run of characters by their hex codes
+// and each run of named keys after "--", all in one command: ";" and "-"
+// reach the pane as characters, never as tmux's separator or an option.
+func TestTypeSendsCharactersByTheirCodes(t *testing.T) {
+	for _, c := range []struct {
+		buf  string
+		keys []string
+		want []string
+	}{
+		{"b", []string{";", "-", "a", "Down", "Enter", `\`, "Home"}, []string{
+			"paste-buffer", "-p", "-d", "-b", "b", "-t", "%3",
+			";", "send-keys", "-t", "%3", "-H", "3b", "2d", "61",
+			";", "send-keys", "-t", "%3", "--", "Down", "Enter",
+			";", "send-keys", "-t", "%3", "-H", "5c",
+			";", "send-keys", "-t", "%3", "--", "Home",
+		}},
+		{"", []string{"y"}, []string{"send-keys", "-t", "%3", "-H", "79"}},
+		{"b", nil, []string{"paste-buffer", "-p", "-d", "-b", "b", "-t", "%3"}},
+		{"", nil, nil},
+	} {
+		got := typeArgs("%3", c.buf, c.keys)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("typeArgs(%q, %q) = %q, want %q", c.buf, c.keys, got, c.want)
+		}
+		if !slices.Equal(literalArgs(got), got) {
+			t.Errorf("typeArgs(%q, %q) = %q holds an argument tmux reads as the end of a command", c.buf, c.keys, got)
+		}
+	}
+}
+
 // A pane says whether its program ended, which tmux keeps the pane after
 // while remain-on-exit is on, and the status it exited with when tmux gives
 // one: none while it runs, nor for a program a signal ended.

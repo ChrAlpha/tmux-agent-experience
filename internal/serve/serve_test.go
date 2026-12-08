@@ -558,6 +558,25 @@ func TestKeysNameTheirScreen(t *testing.T) {
 	}
 }
 
+// info names every key keys presses, so that a client offers those and no
+// other: the named keys, then each printable ASCII character but space.
+func TestInfoNamesTheKeys(t *testing.T) {
+	s, _, c := fixture(t, func(context.Context, []string, io.Reader, io.Writer, io.Writer) int { return 0 })
+	var info struct{ Keys []string }
+	if res := call(s, "GET", "/v2/info", "", c.Token, "", ""); res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &info) != nil {
+		t.Fatalf("info: %d %s", res.Code, res.Body)
+	}
+	n := len(query.NamedKeys)
+	if len(info.Keys) != n+94 || !slices.Equal(info.Keys[:n], query.NamedKeys) {
+		t.Fatalf("info names the keys %q", info.Keys)
+	}
+	for i, k := range info.Keys[n:] {
+		if k != string(rune('!'+i)) {
+			t.Fatalf("info names the characters %q", info.Keys[n:])
+		}
+	}
+}
+
 // A changes read names its target, and a file, literally.
 func TestChangesNameTheirTarget(t *testing.T) {
 	var got []string

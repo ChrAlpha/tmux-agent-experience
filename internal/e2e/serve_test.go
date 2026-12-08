@@ -389,8 +389,18 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 		screen.Screen == "" || screen.Width < 1 || screen.Height < 1 {
 		t.Fatalf("read lines: %d %s", code, body)
 	}
-	if code, body := call(http.MethodPost, "/v2/act", `{"verb":"keys","target":"`+sidA+`","screen":"`+screen.Screen+`","keys":["BSpace"]}`); code != http.StatusOK {
+	var info struct{ Keys []string }
+	if code, body := call(http.MethodGet, "/v2/info", ""); code != http.StatusOK || json.Unmarshal([]byte(body), &info) != nil || !slices.Equal(info.Keys, query.KeyNames) {
+		t.Fatalf("info names the keys %q", info.Keys)
+	}
+	// The receipt reads the screen the keys made, which the next keys types on.
+	var typed struct{ Read struct{ Text, Screen string } }
+	if code, body := call(http.MethodPost, "/v2/act", `{"verb":"keys","target":"`+sidA+`","screen":"`+screen.Screen+`","keys":["-",";"]}`); code != http.StatusOK ||
+		json.Unmarshal([]byte(body), &typed) != nil || !strings.Contains(typed.Read.Text, "-;") || typed.Read.Screen == screen.Screen {
 		t.Fatalf("keys: %d %s", code, body)
+	}
+	if code, body := call(http.MethodPost, "/v2/act", `{"verb":"keys","target":"`+sidA+`","screen":"`+typed.Read.Screen+`","keys":["BSpace","BSpace"]}`); code != http.StatusOK {
+		t.Fatalf("keys on the screen the last keys made: %d %s", code, body)
 	}
 	if i := slices.IndexFunc(h.events(sidA), func(e eventlog.Event) bool { return e.Event == eventlog.Keys }); i < 0 || h.events(sidA)[i].Credential != issued.ID {
 		t.Fatalf("no Keys event on the credential: %+v", h.events(sidA))

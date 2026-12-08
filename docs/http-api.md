@@ -57,7 +57,7 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 
 | Method/path | Input | Result |
 | --- | --- | --- |
-| GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, supported operation names, and `notify`: true when serve's tmux server tells the person of alerts away from the terminal, its `@tmag-notify` set and its `@tmag-alert` naming an alert, false when it does not, and absent when serve could not read those options; never the command, which may hold a secret |
+| GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, supported operation names, `keys`, every key a keys action presses (the named keys, then each printable ASCII character but space, `!` to `~`), and `notify`: true when serve's tmux server tells the person of alerts away from the terminal, its `@tmag-notify` set and its `@tmag-alert` naming an alert, false when it does not, and absent when serve could not read those options; never the command, which may hold a secret |
 | GET /v2/list | optional calls=1 | `list --json`; with calls=1, `list --json --calls`: each session also carries `calls`, the tool calls it runs as inspect gives them, an empty array when none, and `title`, what its first pane's title says it works on, as inspect gives it, and the document `at`, when tmag read them: no event reports them, so a client reads them here for every session at once |
 | GET /v2/inspect | target | `inspect --json`; for a session, `calls` lists the tool calls it runs, oldest first, each its `tool`, the subagent that called it as `agent`, and `since`, when tmag saw it start: no event reports them, so a client reads them here |
 | GET /v2/request | target, request | `request --json` |
@@ -120,9 +120,17 @@ person used last to the pane that shows the session the target names, or to
 the pane it names, as attachments prove them; one whose server has no client
 attached is `not_found`.
 Keys carry `target`, `screen` (as a read with lines gave it), and
-`keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, Space, BSpace, C-c,
-y, n, 0-9) after an optional `text`: they are typed only once a shot of the
-pane right before matches that screen.
+`keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, Home, End, PPage,
+NPage, Space, BSpace, DC, C-c, C-d, C-a, C-e, C-u, C-w, C-l, and any one
+printable ASCII character but space, as info's `keys` lists them) after an
+optional `text`: they are typed only once a shot of the pane right before
+matches that screen. The result carries `read`, the screen the keys made,
+as a read with as many lines gives it, without `pane`: the first shot that
+differs from `screen`, taken within 75 ms of typing, or the last shot then.
+Its `screen` is what the next keys types on; nothing holds the pane
+meanwhile, so what the agent draws later is another screen. `read` is
+absent when no shot came within those 75 ms, or one failed, as when the
+keys closed the pane.
 There is no machine selector, command string, sender identity or arbitrary shell.
 Bodies are limited to 1 MiB and ten seconds to read; a connection has ten
 seconds to send a request's header and closes after five idle minutes between

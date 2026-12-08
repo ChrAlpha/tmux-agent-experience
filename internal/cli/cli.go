@@ -60,7 +60,8 @@ Usage:
   tmag keys     <target> --screen DIGEST [--text TEXT] [KEY...] [--json]
                                                type into a pane that shows the screen you read
                                                (keys: Enter Escape Tab BTab Up Down Left Right
-                                               Space BSpace C-c y n 0-9)
+                                               Home End PPage NPage Space BSpace DC C-c C-d
+                                               C-a C-e C-u C-w C-l, and a character of !-~)
   tmag request  <target> <request> [--json]    what an open request asks
   tmag answer   <target> <request> allow|deny [--message M] [--answers JSON] [--json]
                                                decide an open request

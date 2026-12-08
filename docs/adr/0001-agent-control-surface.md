@@ -113,7 +113,18 @@ keeps talking to agents through the verbs.
   does not close it.
 - **A small vocabulary.** Text is a bracketed paste, its control characters
   removed, without Enter; keys are Enter, Escape, Tab, BTab, the arrows,
-  Space, BSpace, C-c, y, n and 0-9, at most 32, after at most 4 KiB of text.
+  Home, End, PPage, NPage, Space, BSpace, DC, C-c, C-d, C-a, C-e, C-u, C-w
+  and C-l, and any one printable ASCII character but space, at most 32,
+  after at most 4 KiB of text. A character is pressed by its code (tmux's
+  `send-keys -H`), so `;` and `-` reach the pane as themselves, never as
+  tmux's command separator or an option. `tmag serve`'s `/v2/info` lists
+  them.
+- **The screen they made.** `keys --json` reads the pane again once it has
+  typed, outside the lock: the first shot of as many lines that differs
+  from the screen read, within 75 ms, or the last shot then, as `read`, as
+  `read --lines N --json` gives it. Its `screen` is what the next `keys`
+  types on, without another read; a person who types without `--json`
+  waits for none of it.
 - **Any pane an agent runs in.** A pane that shows no session yet takes
   keys, which is what a trust dialog needs; a session's target types into
   the one pane that shows it.
