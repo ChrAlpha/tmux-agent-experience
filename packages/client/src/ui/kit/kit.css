@@ -561,6 +561,7 @@
   .pop-sep {
     height: 1px;
     margin: 4px 2px;
+    border: 0;
     background: var(--line);
   }
   .pop-dim {
@@ -881,6 +882,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
+    min-width: 0;
     min-height: 0;
     background: var(--raised);
   }
