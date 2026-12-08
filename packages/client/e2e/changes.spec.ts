@@ -1,103 +1,111 @@
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { expect } from '@playwright/test'
-import { api, chevron, idle, open, paired, repository, test, turned } from './helpers'
+import { type Browser, expect, type Page } from '@playwright/test'
+import { api, desktop, idle, paired, repository, test } from './helpers'
 import { compares, person, said, serves } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
 // share the agents.
 test.describe.configure({ mode: 'serial' })
 
-test("shows what an agent's directory changed, and puts what the person says of a line in its message", async ({
+/** An agent's session with its Changes lens showing. */
+const changes = (page: Page) => page.goto(`/#/s/${api.session}/changes`)
+
+/** One of a session's lenses, as its stage names them. */
+const lens = (page: Page, name: string) => page.getByRole('tab', { name, exact: true })
+
+/** A file's row on a phone's list of files, by its name. */
+const row = (page: Page, name: string) =>
+  page.locator('.frow', { has: page.locator('.ch-name').getByText(name, { exact: true }) })
+
+/** A line of a patch that shows, by its code. */
+const line = (page: Page, code: string) => page.locator('.dl', { has: page.locator('.dc', { hasText: code }) })
+
+/** The control that begins a comment on a line of a patch, by its code. */
+const begin = (page: Page, code: string) => line(page, code).locator('button.ln-g')
+
+/** The names of the files a phone's list shows, in its order. */
+const listed = (page: Page) => page.locator('.frow .ch-name')
+
+/** A page in a desktop's window, as desktop gives one, that fails the test on anything its Content-Security-Policy refused. */
+async function desk(browser: Browser) {
+  const { context, page } = await desktop(browser)
+  const refused: string[] = []
+  page.on('console', (m) => m.text().includes('Content Security Policy') && refused.push(m.text()))
+  return {
+    page,
+    async close() {
+      await context.close()
+      expect(refused).toEqual([])
+    },
+  }
+}
+
+test("shows what an agent's directory changed, and sends what the person says of a line in its review", async ({
   page,
 }) => {
   test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     await paired(page)
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    const file = page.getByRole('button', { name: /parse\.go/ })
-    await expect(file).toContainText('+2 −0')
-    // A file is a row that ends in a chevron, which turns as its patch shows.
-    expect((await chevron(file)).short).toBeLessThanOrEqual(1)
+    await changes(page)
+    const file = row(page, 'parse.go')
+    await expect(file).toContainText('+2')
+    await expect(file).not.toContainText('−')
     await file.click()
-    await expect.poll(() => turned(file)).toBe(true)
-    await page.locator('.patch .line.added', { hasText: 'func Parse() {}' }).click()
+    await expect(page.locator('.fs-name')).toHaveText('parse.go1/1')
+    // On a phone, the whole line begins a comment on it.
+    await line(page, 'func Parse() {}').click()
     await page.getByRole('textbox', { name: 'Comment' }).fill('name it Read')
     // The agent changes the file while the comment is written: the comment
     // stays with its line, and is sent as the file numbers that line now.
     writeFileSync(join(dir, 'parse.go'), 'package parse\n\n// Parse parses.\nfunc Parse() {}\n')
     person(`tmag send ${api.session} 'look again'`)
-    await expect(page.locator('.patch .line.added', { hasText: '// Parse parses.' })).toBeVisible()
+    await expect(line(page, '// Parse parses.')).toBeVisible()
     await expect(page.getByRole('textbox', { name: 'Comment' })).toHaveValue('name it Read')
-    await page.getByRole('button', { name: 'Add' }).click()
-    await expect(page.locator('.patch .comment').locator('..').locator('.code')).toHaveText('func Parse() {}')
-    await page.getByRole('button', { name: 'Put in the message' }).click()
-    await expect(page.getByRole('button', { name: 'Turns' })).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
-      'parse.go:4: name it Read\n> func Parse() {}',
+    await page.getByRole('button', { name: 'Add to review' }).click()
+    const note = page.locator('.cnote')
+    await expect(note.locator('.cn-t')).toHaveText('name it Read')
+    await expect(note.locator('xpath=preceding-sibling::div[contains(@class, "dl")][1]').locator('.dc')).toHaveText(
+      'func Parse() {}',
     )
+    // The review waits over the composer, and goes with what it holds.
     await idle(api)
-    await page.getByRole('button', { name: 'Send' }).click()
+    await page.getByRole('button', { name: 'Send review' }).click()
     await expect.poll(() => said(api).join('\n')).toContain('parse.go:4: name it Read\n> func Parse() {}')
-    // Its turn ends, so that the next test finds the agent idle.
-    await expect(page.locator('.reply .md').last()).toHaveText('answered: > func Parse() {}')
+    await expect(note).toHaveCount(0)
   })
 })
 
-test("keeps the hairlines of a directory's files on the keylines where the list has room, as every list's", async ({
+test('runs changes wider than prose beside the list, and a patch across the column of a phone', async ({
   page,
+  browser,
 }) => {
   test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async () => {
-    await paired(page)
-    await page.setViewportSize({ width: 700, height: 900 })
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    const file = page.getByRole('button', { name: /parse\.go/ })
-    await expect(file).toBeVisible()
-    const [files, keylines, row] = await Promise.all(
-      [page.locator('.files'), page.locator('.changes'), file].map((l) => l.boundingBox()),
+    const d = await desk(browser)
+    await changes(d.page)
+    await expect(d.page.locator('.dfile-h', { hasText: 'parse.go' })).toBeVisible()
+    // Beside the list, the changes take a column of 1000 px at most, past
+    // the 680 the turns read in, as far as the stage has room.
+    const [column, pane] = await Promise.all(
+      [d.page.locator('.changes'), d.page.locator('.lens-pane')].map((l) => l.boundingBox()),
     )
-    expect(files?.x).toBe(keylines?.x)
-    expect(files?.width).toBe(keylines?.width)
-    expect(row?.x).toBe(keylines?.x)
-  })
-})
-
-test("runs a patch on past the reading measure beside the list, from the bar's keyline, and edge to edge on a phone", async ({
-  page,
-}) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
-  await repository(api, async () => {
+    expect(column?.width).toBeGreaterThan(680)
+    expect(column?.width).toBeLessThanOrEqual(1000)
+    expect(
+      Math.abs((column?.x ?? 0) + (column?.width ?? 0) / 2 - ((pane?.x ?? 0) + (pane?.width ?? 0) / 2)),
+    ).toBeLessThan(8)
+    await d.close()
+    // On a phone, a patch runs across the page's column.
     await paired(page)
-    await page.setViewportSize({ width: 1440, height: 900 })
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await page.getByRole('button', { name: /parse\.go/ }).click()
-    const patch = page.locator('.patch')
-    await expect(patch).toBeVisible()
-    const [title, turns, changes] = await Promise.all(
-      [page.locator('.pane.detail .bar-top .name'), page.locator('.pane.detail .tabs'), page.locator('.changes')].map(
-        (l) => l.boundingBox(),
-      ),
+    await changes(page)
+    await row(page, 'parse.go').click()
+    const [patch, body] = await Promise.all(
+      [page.locator('.diff'), page.locator('.p-body')].map((l) => l.boundingBox()),
     )
-    // The list of changes starts on the keyline of the bar's title, and runs
-    // on past the 720 px the turns read in.
-    expect(changes?.x).toBe(title?.x)
-    expect(changes?.x).toBe(turns?.x)
-    expect(changes?.width).toBeGreaterThan(840)
-    // The turns keep their measure.
-    await page.getByRole('button', { name: 'Turns' }).click()
-    await expect.poll(async () => (await page.locator('.timeline').boundingBox())?.width).toBeLessThanOrEqual(720)
-    // On a phone, a patch runs from edge to edge.
-    await page.setViewportSize({ width: 393, height: 852 })
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await page.getByRole('button', { name: /parse\.go/ }).click()
-    await expect(patch).toBeVisible()
-    const box = await patch.boundingBox()
-    expect(box?.x).toBe(0)
-    expect(box?.width).toBe(393)
+    const gutter = await page.locator('.p-body').evaluate((e) => Number.parseFloat(getComputedStyle(e).paddingLeft))
+    expect(patch?.x).toBe((body?.x ?? 0) + gutter)
+    expect(patch?.width).toBe((body?.width ?? 0) - 2 * gutter)
   })
 })
 
@@ -105,25 +113,25 @@ test('keeps the comment being written across a reload, and while its file goes b
   test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     await paired(page)
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await page.getByRole('button', { name: /parse\.go/ }).click()
-    await page.locator('.patch .line.added', { hasText: 'func Parse() {}' }).click()
+    await changes(page)
+    await row(page, 'parse.go').click()
+    await begin(page, 'func Parse() {}').click()
     await page.getByRole('textbox', { name: 'Comment' }).fill('kept while it goes')
     // One comment at a time: no other line begins one meanwhile.
-    await expect(page.locator('.patch button.line')).toHaveCount(0)
+    await expect(page.locator('button.ln-g')).toHaveCount(0)
     await page.reload()
-    await page.getByRole('button', { name: 'Changes' }).click()
+    // The file of the comment being written opens with it.
     await expect(page.getByRole('textbox', { name: 'Comment' })).toHaveValue('kept while it goes')
+    await expect(page.locator('.fs-name')).toContainText('parse.go')
     writeFileSync(join(dir, 'parse.go'), 'package parse\n')
     person(`tmag send ${api.session} 'look again'`)
-    await expect(page.locator('.changes .state-title')).toHaveText(
+    await expect(page.locator('.ch-empty-t')).toHaveText(
       compares() ? 'Nothing changed since main' : 'Nothing changed against HEAD',
     )
-    await expect(page.locator('.changes > .moved')).toContainText('Writing on parse.go:3')
+    await expect(page.locator('.changes .ch-moved')).toContainText('Writing on parse.go:3')
     await expect(page.getByRole('textbox', { name: 'Comment' })).toHaveValue('kept while it goes')
-    await page.getByRole('button', { name: 'Add' }).click()
-    await expect(page.locator('.put')).toContainText('1 comment')
+    await page.getByRole('button', { name: 'Add to review' }).click()
+    await expect(page.locator('.ch-review')).toContainText('1 comment in review')
     await idle(api)
   })
 })
@@ -140,20 +148,19 @@ test('says when what a directory changed could not be read again, and takes no c
           ? route.fulfill({ status: 503, json: { schema: 'tmag/v2', error: { code: 'backend', message: 'not now' } } })
           : route.continue(),
     )
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await page.getByRole('button', { name: /parse\.go/ }).click()
-    await expect(page.locator('.patch button.line.added')).toHaveCount(2)
+    await changes(page)
+    await row(page, 'parse.go').click()
+    await expect(page.locator('.dl-a button.ln-g')).toHaveCount(2)
     failing = true
-    await page.getByRole('button', { name: 'Turns' }).click()
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await expect(page.locator('.changes > .stale')).toContainText('Not read again: not now')
-    await page.getByRole('button', { name: /parse\.go/ }).click()
-    await expect(page.locator('.patch .stale')).toContainText('Not read again: not now')
-    await expect(page.locator('.patch button.line')).toHaveCount(0)
+    await lens(page, 'Turns').click()
+    await lens(page, 'Changes').click()
+    await expect(page.locator('.changes > .is-stale')).toContainText('Not read again: not now')
+    await row(page, 'parse.go').click()
+    await expect(page.locator('.ch-patch > .is-stale')).toContainText('Not read again: not now')
+    await expect(page.locator('button.ln-g')).toHaveCount(0)
     failing = false
-    await page.locator('.patch .stale').getByRole('button', { name: 'Read again' }).click()
-    await expect(page.locator('.patch button.line.added')).toHaveCount(2)
+    await page.locator('.ch-patch > .is-stale').getByRole('button', { name: 'Read again' }).click()
+    await expect(page.locator('.dl-a button.ln-g')).toHaveCount(2)
   })
 })
 
@@ -169,72 +176,73 @@ test('shows what a branch changed since main and its commits, and comments on li
     git('add', 'lex.go', 'old.go')
     git('commit', '-q', '-m', 'feat: lex, without Old')
     await paired(page)
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await expect(page.locator('.since-head .against')).toHaveText('Since main')
-    // The count carries its chevron right after it.
-    const made = (await chevron(page.getByRole('button', { name: '1 commit' }))).after
-    expect(made).toBeGreaterThanOrEqual(2)
-    expect(made).toBeLessThanOrEqual(8)
-    await page.getByRole('button', { name: '1 commit' }).click()
-    await expect(page.getByRole('button', { name: '1 commit' })).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.locator('.commit .subject')).toHaveText(['feat: lex, without Old'])
-    await expect(page.locator('.commit .sha')).toHaveText([/^[0-9a-f]{7}$/])
-    await expect(page.locator('.commit .when')).toHaveText([/^(now|\d+s)$/])
+    await changes(page)
+    const token = page.locator('.ch-base')
+    await expect(token).toHaveText('since main')
+    const made = page.getByRole('button', { name: '1 commit' })
+    await made.click()
+    await expect(made).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.locator('.commits .c-msg')).toHaveText(['feat: lex, without Old'])
+    await expect(page.locator('.commits .sha')).toHaveText([/^[0-9a-f]{7}$/])
+    await expect(page.locator('.commits .c-at')).toHaveText([/^(now|\d+m)$/])
     // What HEAD committed, and what it has not; how each changed, in words too.
-    await expect(page.locator('.file .path')).toHaveText(['lex.go', 'old.go', 'parse.go'])
-    const lex = page.getByRole('button', { name: /lex\.go/ })
-    await expect(lex.locator('.status')).toHaveText('A')
-    await expect(lex).toHaveAccessibleName('new lex.go +3 −0')
-    await expect(lex.locator('.tag')).toHaveCount(0)
-    await expect(page.getByRole('button', { name: /parse\.go/ }).locator('.tag')).toHaveText('uncommitted')
+    await expect(listed(page)).toHaveText(['lex.go', 'old.go', 'parse.go'])
+    const lex = row(page, 'lex.go')
+    await expect(lex.locator('.ch-l')).toHaveText('A')
+    await expect(lex).toHaveAccessibleName('new lex.go +3')
+    await expect(lex.locator('.ch-tag')).toHaveCount(0)
+    await expect(row(page, 'parse.go').locator('.ch-tag')).toHaveText('uncommitted')
 
     // A patch is read since the very commit the list compared with.
     const read = page.waitForRequest((r) => new URL(r.url()).searchParams.get('file') === 'lex.go')
     await lex.click()
     expect(new URL((await read).url()).searchParams.get('base')).toMatch(/^[0-9a-f]{40}$/)
-    await page.locator('.patch .line.added', { hasText: 'func Lex() {}' }).click()
+    await begin(page, 'func Lex() {}').click()
     await page.getByRole('textbox', { name: 'Comment' }).fill('export it?')
-    await page.getByRole('button', { name: 'Add' }).click()
-    await page.getByRole('button', { name: /old\.go/ }).click()
-    await page.locator('.patch .line.removed', { hasText: 'func Old() {}' }).click()
+    await page.getByRole('button', { name: 'Add to review' }).click()
+    await page.getByRole('button', { name: 'Next file' }).click()
+    await expect(page.locator('.fs-name')).toHaveText('old.go2/3')
+    await begin(page, 'func Old() {}').click()
     await page.getByRole('textbox', { name: 'Comment' }).fill('why drop it?')
-    await page.getByRole('button', { name: 'Add' }).click()
+    await page.getByRole('button', { name: 'Add to review' }).click()
 
     // Only what is not committed: what was said of the files it no longer
     // lists stays in sight, and a removed line names the base it counts from.
-    await page.getByRole('button', { name: 'Compare with…' }).click()
+    await page.getByRole('button', { name: '3 files' }).click()
+    await token.click()
     await page.getByRole('button', { name: 'Uncommitted only' }).click()
-    await expect(page.locator('.since-head .against')).toHaveText('Uncommitted')
-    await expect(page.locator('.file .path')).toHaveText(['parse.go'])
-    await expect(page.locator('.changes > .moved .comment')).toHaveText([
+    await expect(token).toHaveText('Uncommitted')
+    await expect(listed(page)).toHaveText(['parse.go'])
+    await expect(page.locator('.changes .ch-moved .ch-said')).toHaveText([
       'lex.go:3 func Lex() {} export it?',
       'old.go:3 func Old() {} why drop it?',
     ])
-    await page.getByRole('button', { name: 'Put in the message' }).click()
-    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(
-      'lex.go:3: export it?\n> func Lex() {}\nold.go:3 (removed since main): why drop it?\n> func Old() {}',
-    )
-    await page.getByRole('textbox', { name: 'Message' }).fill('')
+    await idle(api)
+    await page.getByRole('button', { name: 'Send review' }).click()
+    await expect
+      .poll(() => said(api).join('\n'))
+      .toContain('lex.go:3: export it?\n> func Lex() {}\nold.go:3 (removed since main): why drop it?\n> func Old() {}')
+    await expect(page.locator('.ch-moved')).toHaveCount(0)
 
     // A base that names no commit changes nothing of what shows; the form
-    // opens again on it, selected, to be named again.
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await page.getByRole('button', { name: 'Compare with…' }).click()
+    // says why, the ref selected, to be named again.
+    await token.click()
     const base = page.getByRole('textbox', { name: 'Base' })
     await base.fill('nope')
     await page.getByRole('button', { name: 'Compare', exact: true }).click()
-    await expect(page.locator('.since [role="alert"]')).toContainText('Not compared with nope: "nope" names no commit')
-    await expect(page.locator('.since [role="alert"]')).not.toContainText('no base:')
+    const refused = page.locator('.ch-base-form [role="alert"]')
+    await expect(refused).toContainText('Not compared with nope: "nope" names no commit')
+    await expect(refused).not.toContainText('no base:')
     await expect(base).toBeFocused()
     expect(await base.evaluate((e: HTMLInputElement) => [e.selectionStart, e.selectionEnd])).toEqual([0, 4])
-    await expect(page.locator('.since-head .against')).toHaveText('Uncommitted')
-    await expect(page.locator('.file .path')).toHaveText(['parse.go'])
+    await expect(token).toHaveText('Uncommitted')
+    await expect(listed(page)).toHaveText(['parse.go'])
     await base.fill('main')
     await page.getByRole('button', { name: 'Compare', exact: true }).click()
-    await expect(page.locator('.file .path')).toHaveText(['lex.go', 'old.go', 'parse.go'])
-    // The keyboard is back where the base was asked for.
-    await expect(page.getByRole('button', { name: 'Compare with…' })).toBeFocused()
+    await expect(listed(page)).toHaveText(['lex.go', 'old.go', 'parse.go'])
+    // The form closes, and the keyboard is back where the base was asked for.
+    await expect(base).toHaveCount(0)
+    await expect(token).toBeFocused()
   })
 })
 
@@ -256,27 +264,26 @@ test('shows a patch with the list of its base, though HEAD moved since the list 
           ? route.fulfill({ status: 503, json: { schema: 'tmag/v2', error: { code: 'backend', message: 'not now' } } })
           : route.continue(),
     )
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
+    await changes(page)
     await expect(page.getByRole('button', { name: '1 commit' })).toBeVisible()
     // HEAD goes back past main's last commit, and no agent reports it: the
     // patch compares with another commit than the list, and shows no line
     // while the list cannot be read again.
     git('reset', '-q', '--soft', 'HEAD~2')
     failing = true
-    const old = page.getByRole('button', { name: /old\.go/ })
-    await old.click()
-    await expect(page.locator('.files .muted')).toHaveText(
+    await row(page, 'old.go').click()
+    await expect(page.locator('.ch-patch .ch-why')).toHaveText(
       'Its base moved since the list was read: reading what changed again…',
     )
-    await expect(page.locator('.changes > .stale')).toContainText('Not read again: not now')
-    await expect(page.locator('.patch')).toHaveCount(0)
+    await expect(page.locator('.changes > .is-stale')).toContainText('Not read again: not now')
+    await expect(page.locator('.diff')).toHaveCount(0)
     failing = false
-    await page.locator('.changes > .stale').getByRole('button', { name: 'Read again' }).click()
-    await expect(old.locator('.status')).toHaveText('A')
+    await page.locator('.changes > .is-stale').getByRole('button', { name: 'Read again' }).click()
+    await expect(page.locator('.pdiff-path .ch-l')).toHaveText('A')
+    await expect(line(page, 'package parse')).toHaveClass(/dl-a/)
+    await expect(page.locator('.dl-d')).toHaveCount(0)
+    await page.locator('.fs-back').click()
     await expect(page.getByRole('button', { name: /commit/ })).toHaveCount(0)
-    await expect(page.locator('.patch .line.added', { hasText: 'package parse' })).toBeVisible()
-    await expect(page.locator('.patch .line.removed')).toHaveCount(0)
   })
 })
 
@@ -293,13 +300,12 @@ test('shows no line of a patch whose tmag does not say what it compares with', a
         await route.fulfill({ response: res, json: doc })
       },
     )
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await page.getByRole('button', { name: /parse\.go/ }).click()
-    await expect(page.locator('.files .muted')).toHaveText(
+    await changes(page)
+    await row(page, 'parse.go').click()
+    await expect(page.locator('.ch-patch .ch-why')).toHaveText(
       'tmag on this computer does not say what this patch compares with: update it to see its lines.',
     )
-    await expect(page.locator('.patch')).toHaveCount(0)
+    await expect(page.locator('.diff')).toHaveCount(0)
   })
 })
 
@@ -309,10 +315,9 @@ test('compares with master in a repository that has no main', async ({ page }) =
     api,
     async () => {
       await paired(page)
-      await open(page, api)
-      await page.getByRole('button', { name: 'Changes' }).click()
-      await expect(page.locator('.since-head .against')).toHaveText('Since master')
-      await expect(page.getByRole('button', { name: /parse\.go/ }).locator('.status')).toHaveText('M')
+      await changes(page)
+      await expect(page.locator('.ch-base')).toHaveText('since master')
+      await expect(row(page, 'parse.go').locator('.ch-l')).toHaveText('M')
     },
     'master',
   )
@@ -335,10 +340,10 @@ test('shows what a directory changed against HEAD where tmag compares with no ba
         await route.fulfill({ response: res, json: doc })
       },
     )
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await expect(page.getByRole('button', { name: /parse\.go/ }).locator('.status')).toHaveText('M')
-    await expect(page.locator('.since')).toHaveCount(0)
+    await changes(page)
+    await expect(row(page, 'parse.go').locator('.ch-l')).toHaveText('M')
+    await expect(page.locator('.ch-base')).toHaveCount(0)
+    await expect(page.locator('.ch-against')).toHaveText('Uncommitted')
   })
 })
 
@@ -354,13 +359,12 @@ test('says when what a directory changed could not be read at all, and reads it 
           ? route.fulfill({ status: 503, json: { schema: 'tmag/v2', error: { code: 'backend', message: 'not now' } } })
           : route.continue(),
     )
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await expect(page.locator('.changes .state-title')).toHaveText('Not read')
-    await expect(page.locator('.changes .state-body')).toHaveText('Not now.')
+    await changes(page)
+    await expect(page.locator('.ch-empty-t')).toHaveText('Not read')
+    await expect(page.locator('.ch-empty-s')).toHaveText('Not now.')
     failing = false
     await page.getByRole('button', { name: 'Read again' }).click()
-    await expect(page.getByRole('button', { name: /parse\.go/ })).toBeVisible()
+    await expect(row(page, 'parse.go')).toBeVisible()
   })
 })
 
@@ -383,53 +387,48 @@ test("shows a patch as its hunks, numbered in one gutter, without git's header, 
         await route.fulfill({ response: res, json: { ...doc, places: { ...doc.places, home } } })
       },
     )
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
+    await changes(page)
     // The home a path is written from comes with the directories, which
     // tmag lists after 0.8.0; without it, the path is whole.
-    await expect(page.locator('.changes .top')).toHaveText(serves('dirs') ? '~/work/api' : realpathSync(dir))
-    const main = page.getByRole('button', { name: /main\.go/ })
-    await expect(main.locator('.dir')).toHaveText('cmd/parse/')
-    await expect(main.locator('.name')).toHaveText('main.go')
-    const parse = page.getByRole('button', { name: /parse\.go/ })
-    await parse.click()
-    await expect(parse).toHaveAttribute('aria-expanded', 'true')
-    const patch = page.locator('.patch')
-    await expect(patch.locator('.hunk')).toHaveText(['@@ -1 +1,4 @@'])
+    await expect(page.locator('.ch-top')).toHaveText(serves('dirs') ? '~/work/api' : realpathSync(dir))
+    const main = row(page, 'main.go')
+    await expect(main.locator('.ch-dir')).toHaveText('cmd/parse/')
+    await row(page, 'parse.go').click()
+    const patch = page.locator('.diff')
+    await expect(patch.locator('.dh')).toHaveText(['@@ -1 +1,4 @@'])
     await expect(patch).not.toContainText('diff --git')
     await expect(patch).not.toContainText('+++')
-    await expect(patch.locator('.line .no')).toHaveText(['1', '2', '3', '4'])
-    await expect(patch.locator('.line.added')).toHaveCount(3)
-    await parse.click()
+    await expect(patch.locator('.dl:not(.dl-h) .ln')).toHaveText(['1', '2', '3', '4'])
+    await expect(patch.locator('.dl-a')).toHaveCount(3)
+    await page.getByRole('button', { name: '2 files' }).click()
     await expect(patch).toHaveCount(0)
+    await expect(row(page, 'parse.go')).toBeFocused()
   })
 })
 
-test('offers another base where nothing changed since its base, under what offers it', async ({ page }) => {
+test('offers another base where nothing changed since its base, from the base it names', async ({ page }) => {
   test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   await repository(api, async (_dir, git) => {
     git('commit', '-q', '-a', '-m', 'feat: parse')
     await paired(page)
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await expect(page.locator('.changes .state-title')).toHaveText('Nothing changed since main')
-    await expect(page.locator('.since-head')).toHaveCount(0)
-    const other = page.getByRole('button', { name: 'Compare with…' })
-    await other.click()
-    await expect(other).toHaveAttribute('aria-expanded', 'true')
-    const base = page.locator('.changes .state').getByRole('textbox', { name: 'Base' })
+    await changes(page)
+    await expect(page.locator('.ch-empty-t')).toHaveText('Nothing changed since main')
+    const token = page.locator('.ch-base')
+    await token.click()
+    await expect(token).toHaveAttribute('aria-expanded', 'true')
+    const base = page.getByRole('textbox', { name: 'Base' })
     await expect(base).toBeFocused()
     await base.fill('HEAD~1')
     await page.getByRole('button', { name: 'Compare', exact: true }).click()
-    await expect(page.locator('.since-head .against')).toHaveText('Since HEAD~1')
+    await expect(token).toHaveText('since HEAD~1')
     await expect(page.getByRole('button', { name: '1 commit' })).toBeVisible()
-    await expect(page.locator('.file .path')).toHaveText(['parse.go'])
-    // The keyboard is on the way to compare with another, which the list now shows.
-    await expect(other).toBeFocused()
+    await expect(listed(page)).toHaveText(['parse.go'])
+    // The keyboard is on the way to compare with another.
+    await expect(token).toBeFocused()
   })
 })
 
-test('keeps the comment being written in sight under its file and over the dock, at the code, and discards what waits once asked', async ({
+test('keeps the comment being written in sight under its file and over the composer, and discards what waits once asked', async ({
   page,
 }) => {
   test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
@@ -438,72 +437,68 @@ test('keeps the comment being written in sight under its file and over the dock,
     const body = Array.from({ length: 60 }, (_, i) => `func F${i}() {}`).join('\n')
     writeFileSync(join(dir, 'parse.go'), `package parse\n\nfunc Parse() {\n${wide}\n}\n\n${body}\n`)
     await paired(page)
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await page.getByRole('button', { name: /parse\.go/ }).click()
+    await changes(page)
+    await row(page, 'parse.go').click()
     // A line wider than the phone wraps, and nothing scrolls sideways.
-    const long = page.locator('.patch .line', { hasText: 'term23' })
+    const long = line(page, 'term23')
     await expect(long).toBeVisible()
     expect((await long.boundingBox())?.height ?? 0).toBeGreaterThan(40)
     const sideways = await page.evaluate(() =>
-      [...document.querySelectorAll('.scroll, .patch')].some((e) => e.scrollWidth > e.clientWidth + 1),
+      [...document.querySelectorAll('.p-body, .diff')].some((e) => e.scrollWidth > e.clientWidth + 1),
     )
     expect(sideways).toBe(false)
     // The box a comment is written in comes into sight whole, above the
-    // dock, its edge at the code's.
-    const line = page.locator('.patch .line.added', { hasText: 'func F59() {}' })
-    await line.click()
-    const add = page.getByRole('button', { name: 'Add' })
+    // composer, under the file's switcher.
+    const at = begin(page, 'func F59() {}')
+    await at.click()
+    const add = page.getByRole('button', { name: 'Add to review' })
     const field = page.getByRole('textbox', { name: 'Comment' })
     await expect(field).toBeFocused()
-    const dock = await page.locator('.dock').boundingBox()
-    const box = await add.boundingBox()
-    expect(box && dock && box.y + box.height <= dock.y).toBe(true)
-    const code = (await line.locator('.code').boundingBox())?.x ?? -1
-    expect(Math.abs(((await page.locator('.say').boundingBox())?.x ?? 0) - code)).toBeLessThan(1)
-    await expect(add).toBeDisabled()
-    // Added from the keyboard, it is a note at the code, and the keyboard is
-    // back on its line.
-    await field.fill('one is enough')
-    await field.press('Control+Enter')
-    await expect(page.locator('.put')).toContainText('1 comment')
-    const note = page.locator('.patch .comment')
-    await expect(note).toHaveText('one is enough')
-    expect(Math.abs(((await note.boundingBox())?.x ?? 0) - code)).toBeLessThan(1)
-    await expect(line).toBeFocused()
-    // A keyboard on the screen takes half of it while another is written:
-    // the comment that waits steps aside, and the box shows whole between
-    // its file's row and the dock.
-    const size = page.viewportSize() ?? { width: 390, height: 844 }
-    await page.setViewportSize({ width: size.width, height: 460 })
-    const next = page.locator('.patch .line.added', { hasText: 'func F57() {}' })
-    await next.click()
-    await expect(field).toBeFocused()
     const fits = async () => {
-      const row = await page.locator('.files > .open > .file').boundingBox()
-      const at = await field.boundingBox()
+      const top = await page.locator('.fswitch').boundingBox()
+      const box = await field.boundingBox()
       const last = await add.boundingBox()
-      const foot = await page.locator('.dock').boundingBox()
+      const foot = await page.locator('.p-bottom').boundingBox()
       return (
-        !!row && !!at && !!last && !!foot && at.y >= row.y + row.height - 0.5 && last.y + last.height <= foot.y + 0.5
+        !!top && !!box && !!last && !!foot && box.y >= top.y + top.height - 0.5 && last.y + last.height <= foot.y + 0.5
       )
     }
     await expect.poll(fits).toBe(true)
-    expect(await page.locator('.put').evaluate((e) => getComputedStyle(e).position)).toBe('relative')
+    await expect(add).toBeDisabled()
+    // Added from the keyboard, it is a note under its line, and the
+    // keyboard is back on its line.
+    await field.fill('one is enough')
+    await field.press('Control+Enter')
+    const note = page.locator('.cnote')
+    await expect(note.locator('.cn-t')).toHaveText('one is enough')
+    await expect(at).toBeFocused()
+    // A keyboard on the screen takes half of it while another is written:
+    // the box shows whole between the file's switcher and the composer.
+    const size = page.viewportSize() ?? { width: 390, height: 844 }
+    await page.setViewportSize({ width: size.width, height: 460 })
+    const next = begin(page, 'func F57() {}')
+    await next.click()
+    await expect(field).toBeFocused()
+    await expect.poll(fits).toBe(true)
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expect(next).toBeFocused()
     await page.setViewportSize(size)
     // Discarding what waits asks first, the keyboard on Keep.
-    await page.getByRole('button', { name: 'Discard' }).click()
-    await expect(page.locator('.put')).toContainText('The comment goes for good.')
-    await expect(page.getByRole('button', { name: 'Keep' })).toBeFocused()
-    await page.getByRole('button', { name: 'Keep' }).click()
-    await expect(page.locator('.put')).toContainText('1 comment')
-    await expect(page.getByRole('button', { name: 'Discard' })).toBeFocused()
-    await page.getByRole('button', { name: 'Discard' }).click()
-    await page.getByRole('button', { name: 'Discard' }).click()
-    await expect(page.locator('.put')).toHaveCount(0)
+    await page.getByRole('button', { name: '1 file' }).click()
+    const review = page.locator('.ch-review')
+    await expect(review).toContainText('1 comment in review')
+    await review.getByRole('button', { name: 'Discard…' }).click()
+    await expect(review).toContainText('The comment goes for good.')
+    await expect(review.getByRole('button', { name: 'Keep' })).toBeFocused()
+    await review.getByRole('button', { name: 'Keep' }).click()
+    await expect(review).toContainText('1 comment in review')
+    await expect(review.getByRole('button', { name: 'Discard…' })).toBeFocused()
+    await review.getByRole('button', { name: 'Discard…' }).click()
+    await review.getByRole('button', { name: 'Discard', exact: true }).click()
+    await expect(review).toHaveCount(0)
+    await row(page, 'parse.go').click()
     await expect(note).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Send review' })).toHaveCount(0)
   })
 })
 
@@ -516,10 +511,9 @@ test('lines up code indented by tabs with code indented by spaces, and hangs wha
     const text = ['\tone tab', '    four spaces', '\t\ttwo tabs', '        eight spaces']
     writeFileSync(join(dir, 'indent.go'), [...text, `\tx := 1 // ${long}`, `    y := 2 // ${long}`, ''].join('\n'))
     await paired(page)
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await page.getByRole('button', { name: /indent\.go/ }).click()
-    const codes = page.locator('.patch .line .code')
+    await changes(page)
+    await row(page, 'indent.go').click()
+    const codes = page.locator('.diff .dc')
     await expect(codes).toHaveCount(6)
     // Where each line begins and where its code begins, and each of the
     // lines it takes on the screen. A column is measured from where spaces
@@ -578,22 +572,19 @@ test('says why a patch shows no line, and of a new file only what its row does n
     writeFileSync(join(dir, 'logo.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d]))
     writeFileSync(join(dir, 'run.sh'), '#!/bin/sh\necho\n', { mode: 0o755 })
     await paired(page)
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    const why = async (file: RegExp, said: string) => {
-      const row = page.getByRole('button', { name: file })
-      await row.click()
-      await expect(page.locator('.patch .nothing')).toHaveText(said)
-      await row.click()
+    await changes(page)
+    const why = async (file: string, said: string) => {
+      await row(page, file).click()
+      await expect(page.locator('.ch-patch .ch-why')).toHaveText(said)
+      await page.locator('.fs-back').click()
     }
-    await expect(page.getByRole('button', { name: /parse\.go/ }).locator('.status')).toHaveText('=')
-    await why(/parse\.go/, 'Nothing of it differs from main now.')
-    await why(/empty\.go/, 'It is empty.')
-    await why(/logo\.png/, 'tmag shows no lines of a binary file.')
-    const run = page.getByRole('button', { name: /run\.sh/ })
-    await run.click()
-    await expect(page.locator('.patch .line.meta')).toHaveText(['new file mode 100755'])
-    await expect(page.locator('.patch .line.added')).toHaveCount(2)
+    await expect(row(page, 'parse.go').locator('.ch-l')).toHaveText('=')
+    await why('parse.go', 'Nothing of it differs from main now.')
+    await why('empty.go', 'It is empty.')
+    await why('logo.png', 'tmag shows no lines of a binary file.')
+    await row(page, 'run.sh').click()
+    await expect(page.locator('.dl-m .dc')).toHaveText(['new file mode 100755'])
+    await expect(page.locator('.dl-a')).toHaveCount(2)
   })
 })
 
@@ -621,14 +612,12 @@ test('names a file a merge left unresolved', async ({ page }) => {
         await route.fulfill({ response: res, json: doc })
       },
     )
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
-    const parse = page.getByRole('button', { name: /parse\.go/ })
-    await expect(parse.locator('.tag')).toHaveText('unmerged')
+    await changes(page)
+    const parse = row(page, 'parse.go')
+    await expect(parse.locator('.ch-tag')).toHaveText('unmerged')
     head = true
     await page.reload()
-    await page.getByRole('button', { name: 'Changes' }).click()
-    await expect(parse.locator('.status')).toHaveText('U')
+    await expect(parse.locator('.ch-l')).toHaveText('U')
     await expect(parse).toHaveAccessibleName(/^unmerged parse\.go/)
   })
 })
@@ -656,36 +645,193 @@ test('reads again only what reading again may get past, and says in its words wh
         return route.continue()
       },
     )
-    await open(page, api)
-    await page.getByRole('button', { name: 'Changes' }).click()
+    await changes(page)
     // A directory in no repository: nothing failed, and nothing to read again.
-    await expect(page.locator('.changes .state-title')).toHaveText('No changes to show')
-    await expect(page.locator('.changes .state-body')).toHaveText('Its directory is in no git repository.')
+    await expect(page.locator('.ch-empty-t')).toHaveText('No changes to show')
+    await expect(page.locator('.ch-empty-s')).toHaveText('Its directory is in no git repository.')
     await expect(page.getByRole('alert')).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Read again' })).toHaveCount(0)
     list = ''
     person(`tmag send ${api.session} 'look again'`)
     // A file larger than tmag reads.
-    const parse = page.getByRole('button', { name: /parse\.go/ })
+    const parse = row(page, 'parse.go')
     await parse.click()
-    await expect(page.locator('.files .muted')).toHaveText('No patch: parse.go is larger than the 8 MiB tmag reads.')
+    await expect(page.locator('.ch-patch .ch-why')).toHaveText(
+      'No patch: parse.go is larger than the 8 MiB tmag reads.',
+    )
     await expect(page.getByRole('button', { name: 'Read again' })).toHaveCount(0)
-    await parse.click()
+    await page.locator('.fs-back').click()
     // A patch the computer did not give in time, read again.
     patch = 'busy'
     await parse.click()
-    await expect(page.locator('.files .unread .notice-text')).toHaveText('Its patch was not read: not now.')
+    await expect(page.locator('.ch-patch .is-unread .ch-note-t')).toHaveText('Its patch was not read: not now.')
     patch = ''
-    await page.locator('.files .unread').getByRole('button', { name: 'Read again' }).click()
-    await expect(page.locator('.patch .line.added')).toHaveCount(2)
+    await page.locator('.ch-patch .is-unread').getByRole('button', { name: 'Read again' }).click()
+    await expect(page.locator('.dl-a')).toHaveCount(2)
     // What was read stays when tmag refuses to read it again.
     await idle(api)
     list = 'repository'
     person(`tmag send ${api.session} 'look again'`)
-    await expect(page.locator('.changes > .stale')).toHaveText(
+    await expect(page.locator('.changes > .is-stale')).toHaveText(
       'Not read again: Its directory is in no git repository. It shows what was read before.',
     )
-    await expect(page.locator('.changes > .stale').getByRole('button')).toHaveCount(0)
-    await expect(parse).toBeVisible()
+    await expect(page.locator('.changes > .is-stale').getByRole('button')).toHaveCount(0)
+    await expect(page.locator('.dl-a')).toHaveCount(2)
   })
+})
+
+test("shows every file's patch beside the list under a head that sticks, with a table of the files, and lines that scroll sideways", async ({
+  browser,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    const wide = `\tvar sink = []string{${Array.from({ length: 40 }, (_, i) => `"term${i}"`).join(', ')}}`
+    const body = Array.from({ length: 60 }, (_, i) => `func F${i}() {}`).join('\n')
+    mkdirSync(join(dir, 'lex'), { recursive: true })
+    writeFileSync(join(dir, 'lex', 'lex.go'), `package lex\n\nfunc Lex() {\n${wide}\n}\n\n${body}\n`)
+    const d = await desk(browser)
+    const { page } = d
+    await changes(page)
+    // The table lists the files in tmag's order, what git tracks first.
+    const toc = page.getByRole('navigation', { name: 'Files' })
+    await expect(toc.locator('.toc-row .ch-name')).toHaveText(['parse.go', 'lex.go'])
+    await expect(toc.locator('.toc-row', { hasText: 'lex.go' })).toHaveAccessibleName(
+      compares() ? 'new lex/lex.go untracked +66' : 'untracked lex/lex.go +66',
+    )
+    // Every file's patch follows the one before, in one gutter.
+    const parseHead = page.locator('.dfile-h[data-file="parse.go"]')
+    const lexHead = page.locator('.dfile-h[data-file="lex/lex.go"]')
+    await expect(page.locator('.dfile')).toHaveCount(2)
+    await expect(line(page, 'func Parse() {}').locator('.ln')).toHaveText('3')
+    await expect(line(page, 'func Lex() {')).toBeVisible()
+    // A line keeps its width: the patch scrolls sideways, and nothing else.
+    const long = line(page, 'term39')
+    expect((await long.boundingBox())?.height).toBe(20)
+    const [patch, pane] = await Promise.all(
+      [long.locator('xpath=ancestor::div[contains(@class, "diff")]'), page.locator('.lens-pane')].map((l) =>
+        l.evaluate((e) => e.scrollWidth > e.clientWidth + 1),
+      ),
+    )
+    expect(patch).toBe(true)
+    expect(pane).toBe(false)
+    // The table takes the person to a file, whose head sticks over its
+    // patch as it scrolls by.
+    await toc.locator('.toc-row', { hasText: 'lex.go' }).click()
+    await expect(lexHead).toBeFocused()
+    const top = async () => {
+      const [head, scroller] = await Promise.all([lexHead.boundingBox(), page.locator('.lens-pane').boundingBox()])
+      return Math.round((head?.y ?? 0) - (scroller?.y ?? 0))
+    }
+    await expect.poll(top).toBe(0)
+    await page.locator('.lens-pane').evaluate((e) => {
+      e.scrollTop += 600
+    })
+    await expect.poll(top).toBe(0)
+    await expect(line(page, 'func Lex() {')).not.toBeInViewport()
+    // A line's number begins a comment, in a box at the code's column; Enter adds it.
+    const at = begin(page, 'func F40() {}')
+    await at.click()
+    const field = page.getByRole('textbox', { name: 'Comment' })
+    await expect(field).toBeFocused()
+    const code = (await line(page, 'func F40() {}').locator('.dc').boundingBox())?.x ?? -1
+    expect(Math.abs(((await page.locator('.cbox').boundingBox())?.x ?? 0) - code)).toBeLessThan(1)
+    await field.fill('split it')
+    await field.press('Enter')
+    await expect(page.locator('.cnote .cn-t')).toHaveText('split it')
+    expect(Math.abs(((await page.locator('.cnote').boundingBox())?.x ?? 0) - code)).toBeLessThan(1)
+    await expect(at).toBeFocused()
+    await expect(page.locator('.ch-review')).toContainText('1 comment in review')
+    // Its head folds a file.
+    await parseHead.click()
+    await expect(parseHead).toHaveAttribute('aria-expanded', 'false')
+    await expect(line(page, 'func Parse() {}')).toHaveCount(0)
+    await parseHead.click()
+    await expect(line(page, 'func Parse() {}')).toBeVisible()
+    await page.locator('.ch-review').getByRole('button', { name: 'Discard…' }).click()
+    await page.locator('.ch-review').getByRole('button', { name: 'Discard', exact: true }).click()
+    await d.close()
+  })
+})
+
+test('reads a patch beside the list as its file comes near, and again as the session reports while it is near', async ({
+  browser,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    for (let i = 0; i < 24; i++) {
+      const name = `f${String(i).padStart(2, '0')}.go`
+      writeFileSync(
+        join(dir, name),
+        `package parse\n\n${Array.from({ length: 30 }, (_, j) => `// ${name} ${j}`).join('\n')}\n`,
+      )
+    }
+    const d = await desk(browser)
+    const { page } = d
+    const read: string[] = []
+    page.on('request', (r) => {
+      const file = new URL(r.url()).searchParams.get('file')
+      if (file) read.push(file)
+    })
+    await changes(page)
+    await expect(line(page, 'func Parse() {}')).toBeVisible()
+    // What is far below is not read until the person gets near it.
+    expect(read).toContain('parse.go')
+    expect(read).not.toContain('f23.go')
+    // Patches grow as they are read: the person scrolls on until the
+    // last stays in sight.
+    await expect(async () => {
+      await page.locator('.lens-pane').evaluate((e) => {
+        e.scrollTop = e.scrollHeight
+      })
+      await expect(line(page, '// f23.go 29')).toBeInViewport({ timeout: 500 })
+    }).toPass()
+    // A report of the session reads again what is near, and nothing else.
+    const before = read.length
+    person(`tmag send ${api.session} 'look again'`)
+    await expect.poll(() => read.slice(before)).toContain('f23.go')
+    expect(read.slice(before)).not.toContain('parse.go')
+    await idle(api)
+    await d.close()
+  })
+})
+
+test('shows what a place agents left changed against HEAD, and its patches, which take no comment', async ({
+  page,
+  browser,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  const d = process.env.TMAG_E2E_DIR ?? ''
+  const dir = join(d, 'work', 'left-place')
+  const git = (...args: string[]) =>
+    person(`git -C ${dir} -c user.name=t -c user.email=t@example.com ${args.map((a) => `'${a}'`).join(' ')}`)
+  mkdirSync(dir, { recursive: true })
+  try {
+    git('init', '-q', '-b', 'main')
+    writeFileSync(join(dir, 'retry.go'), 'package retry\n')
+    git('add', '.')
+    git('commit', '-q', '-m', 'init')
+    writeFileSync(join(dir, 'retry.go'), 'package retry\n\nfunc Retry() {}\n')
+    writeFileSync(join(dir, 'notes.md'), 'try again\n')
+    const at = encodeURIComponent(realpathSync(dir))
+    await paired(page)
+    await page.goto(`/#/d/${at}`)
+    await expect(page.locator('.ch-against')).toHaveText('Uncommitted')
+    await expect(listed(page)).toHaveText(['retry.go', 'notes.md'])
+    await expect(row(page, 'notes.md').locator('.ch-l')).toHaveText('?')
+    const read = page.waitForRequest((r) => new URL(r.url()).searchParams.get('file') === 'retry.go')
+    await row(page, 'retry.go').click()
+    expect(new URL((await read).url()).searchParams.get('dir')).toBe(realpathSync(dir))
+    await expect(line(page, 'func Retry() {}')).toHaveClass(/dl-a/)
+    await expect(page.locator('button.ln-g')).toHaveCount(0)
+    await expect(page.locator('.ch-review')).toHaveCount(0)
+    // Beside the list, every file's patch follows, as a session's do.
+    const w = await desk(browser)
+    await w.page.goto(`/#/d/${at}`)
+    await expect(w.page.locator('.dfile')).toHaveCount(2)
+    await expect(line(w.page, 'func Retry() {}')).toBeVisible()
+    await expect(w.page.locator('button.ln-g')).toHaveCount(0)
+    await w.close()
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
