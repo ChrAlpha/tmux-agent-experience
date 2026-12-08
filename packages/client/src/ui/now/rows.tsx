@@ -1,8 +1,8 @@
-import { type ComponentChildren, Fragment } from 'preact'
+import type { ComponentChildren } from 'preact'
 import { useEffect } from 'preact/hooks'
 import { treeOf } from '../../attention'
 import type { Session, Turn } from '../../contract'
-import { snippet, tilde, unprompted, type Where } from '../../places'
+import { tilde, type Where } from '../../places'
 import { hash, type Route } from '../../route'
 import {
   type Bare,
@@ -11,7 +11,6 @@ import {
   type Entry,
   glyph,
   type Left,
-  labelOf,
   now,
   paneLabel,
   paneWhere,
@@ -19,11 +18,13 @@ import {
   title,
   whereIs,
 } from '../../store'
-import { agentName, ago, clock, failure, helpers, run, status, step, ties, unwritten } from '../../view'
+import { agentName, ago, clock, failure, helpers, status, step, ties, unwritten } from '../../view'
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
+import { Meta } from '../kit/Meta'
 import { Tag } from '../kit/Tag'
+import { toldOf } from '../naming'
 
 // The rows of the list: a session, a pane whose agent shows no session yet,
 // and a place agents left. Each is one link, its glyph, a title over a line
@@ -58,42 +59,6 @@ function useLast({ c, s }: Entry): Turn | null | undefined {
     return () => clearInterval(again)
   }, [c, s.id, at, late])
   return last
-}
-
-// asked is the first line of what a turn was asked, without the line tmag
-// writes over an agent's prompt, as plain text.
-function asked(t: Turn | null | undefined): string {
-  const text = unprompted(t?.prompts[0]?.text ?? '')
-  const line = text.split('\n').find((l) => l.trim()) ?? ''
-  return snippet(line, 160)
-}
-
-// The parts of a row's second line, apart by a middle dot, with spaces that
-// keep its words apart for whatever reads them.
-export function Meta({
-  parts,
-  class: name = 'row-meta',
-}: {
-  parts: (ComponentChildren | false | null | undefined | '')[]
-  class?: string
-}) {
-  const shown = parts.filter((p) => p !== false && p !== null && p !== undefined && p !== '')
-  return (
-    <span class={name}>
-      {shown.map((p, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a line's parts keep their places
-        <Fragment key={i}>
-          {i > 0 && (
-            <>
-              {' '}
-              <span class="dot">·</span>{' '}
-            </>
-          )}
-          {p}
-        </Fragment>
-      ))}
-    </span>
-  )
 }
 
 // spot says where in its project a session runs: the project and its
@@ -178,8 +143,7 @@ export function SessionRow({
   const to: Route = { name: 'session', at: c.name, id: s.id }
   const open = opens(route.value, to)
   const view = c.view.value
-  const works = s.state === 'working' ? run(c.pulse.value.value, s)?.title : undefined
-  const told = labelOf(e) || works || asked(last)
+  const told = toldOf(e, last)
   const name = told || (inProject ? agentName(s.agent) : (w?.name ?? s.id.slice(0, 8)))
   // A row set in stands under the session that started it, which says it.
   const all = ties(view, s).filter((t) => !inset || t.text !== 'started by')

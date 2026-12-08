@@ -15,10 +15,11 @@ import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { say } from '../kit/say'
 import { Tag } from '../kit/Tag'
+import { worksOn } from '../naming'
 import { Ask } from './Ask'
 import type { Decisions, Trace } from './Decision'
 import { Markdown } from './Markdown'
-import { sender, worksOn } from './naming'
+import { sender } from './sender'
 
 // newest is what of the turns the person reads first: what the bar
 // decides, what else the session asks, a prompt on its way, what the turn

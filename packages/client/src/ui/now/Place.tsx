@@ -6,8 +6,9 @@ import { wide } from '../frame'
 import { Button } from '../kit/Button'
 import { Glyph } from '../kit/Glyph'
 import { Island } from '../kit/Island'
+import { Meta } from '../kit/Meta'
 import { Page, Stage } from '../shell/Frame'
-import { Meta, ranAgo, uncommitted, useLeft } from './rows'
+import { ranAgo, uncommitted, useLeft } from './rows'
 
 // PlaceView is a place agents left on computer c: its project and branch,
 // what it left uncommitted and when an agent last ran there, what its work
