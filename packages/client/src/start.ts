@@ -1,9 +1,11 @@
 // What the start sheet shows on a computer before the person changes it:
 // the directory an agent would start in, the agents and templates the
-// computer offers, the agent it would start there; and what a start that
-// failed ended in, and where to see it.
+// computer offers, the agent it would start there, the agents that run
+// there already and whether it starts in a worktree of its own; and what a
+// start that failed ended in, and where to see it.
 
 import { Failure } from './api'
+import { treeOf } from './attention'
 import type { Computer } from './computer'
 import { startable, type Template } from './contract'
 import { explain, outcome, refusal } from './explain'
@@ -25,9 +27,10 @@ export interface Pin {
 
 /** What the sheet shows and keeps, for one start link. */
 export interface Sheet {
-  /** The link it was opened at: a computer's address and a directory. */
+  /** The link it was opened at: a computer's address, a directory, and whether it resumes there. */
   at: string
   linked?: string
+  resumes?: true
   /** Whether a computer it shows changed what it is while it was open. */
   changed: boolean
   /** The computer it works on, once it showed one. */
@@ -41,14 +44,20 @@ export interface Sheet {
   /** Whether the person picked the agent. */
   chose: boolean
   template: string
-  branch: string | null
-  /** Whether the person asked for the agent's own picker of conversations. */
+  /** Whether it starts in a worktree of its own, once it showed whether or the person said. */
+  worktree: boolean | null
+  /** Whether the person said whether it starts in a worktree. */
+  split: boolean
+  /** The branch of its worktree. */
+  branch: string
+  /** Whether the person asked for the agent's own picker of conversations, or the link did. */
   resume: boolean
 }
 
-export const opening = (at: string, linked: string | undefined): Sheet => ({
+export const opening = (at: string, linked: string | undefined, resumes?: true): Sheet => ({
   at,
   ...(linked ? { linked } : {}),
+  ...(resumes ? { resumes } : {}),
   changed: false,
   pinned: null,
   typed: linked ?? null,
@@ -56,8 +65,10 @@ export const opening = (at: string, linked: string | undefined): Sheet => ({
   who: null,
   chose: false,
   template: '',
-  branch: null,
-  resume: false,
+  worktree: null,
+  split: false,
+  branch: '',
+  resume: !!resumes,
 })
 
 /** How a template is named, as `@tmag-start-NAME` names it. */
@@ -103,12 +114,30 @@ export const missing = (c: Computer, dir: string) => {
   return e instanceof Failure && e.code === 'not_found'
 }
 
+// beside is the agents of a computer that run in the work tree a directory
+// is in, as far as tmag said which that is: its sessions', and those of the
+// panes whose agents show no session yet.
+export function beside(c: Computer, dir: string): string[] {
+  if (!dir.startsWith('/')) return []
+  const tree = (d: string) => treeOf({ dir: d, repo: c.repoAt(d) })
+  const here = tree(dir)
+  const v = c.view.value
+  return [
+    ...[...v.sessions.values()].flatMap((s) => (s.cwd && tree(s.cwd) === here ? [s.agent] : [])),
+    ...v.panes.flatMap((p) => (p.agent && !p.session && p.cwd && tree(p.cwd) === here ? [p.agent] : [])),
+  ]
+}
+
 // derive is what a sheet shows on a computer: the directory it keeps or
 // would start in, the agents the computer offers, the one it would start
 // and what the computer offers of what runs, an agent by its name or a
 // template, and whether the directory is not known yet, until the computer
 // said where its agents ran. It names no agent until the computer said
 // which it has, and offers nothing of a template whose program it lacks.
+// A worktree is offered where the directory is in a repository, or where
+// the computer does not say whether it is; one is what the sheet would
+// start in where other agents run in the directory's work tree, until the
+// person says otherwise.
 export function derive(c: Computer, s: Sheet) {
   const home = c.places.value.value?.home
   const value = s.typed ?? tilde(lastPlace(c) ?? '', home)
@@ -123,19 +152,42 @@ export function derive(c: Computer, s: Sheet) {
     : 'agent' in who
       ? agents?.find((a) => a.agent === who.agent)
       : template && offerOf(template, agents)
-  const pending = s.typed === null && (c.can('dirs') ? !c.places.value.value && !c.places.value.error : !c.loaded.value)
-  return { home, value, dir, agents, who, offer, pending }
+  const lists = c.can('dirs')
+  const pending = s.typed === null && (lists ? !c.places.value.value && !c.places.value.error : !c.loaded.value)
+  const absolute = dir.startsWith('/')
+  const repo = absolute ? c.repoAt(dir) : undefined
+  const read = lists && absolute ? c.dirOf(dir).value : undefined
+  // Whether the computer said whether the directory is in a repository.
+  const told = absolute && (!lists || !!repo || !!read?.value || !!read?.error)
+  const trees = !!repo || !lists
+  const others = beside(c, dir)
+  const worktree = s.worktree ?? (trees && others.length > 0)
+  return { home, value, dir, agents, who, offer, pending, repo, told, trees, others, worktree }
 }
 
 export type Derived = ReturnType<typeof derive>
 
-// settle is what of a sheet's derived directory and agent it keeps: those
-// it shows, never a directory it does not show yet, nor an agent before
-// the computer said which it has.
+// settle is what of a sheet's derived directory, agent and worktree it
+// keeps: those it shows, never a directory it does not show yet, nor an
+// agent before the computer said which it has, nor whether it starts in a
+// worktree before the computer said whether the directory is in a
+// repository.
 export function settle(s: Sheet, d: Derived): Partial<Sheet> {
   if (!d.value) return {}
-  return { ...(s.typed === null ? { typed: d.value } : {}), ...(s.who === null && d.who ? { who: d.who } : {}) }
+  return {
+    ...(s.typed === null ? { typed: d.value } : {}),
+    ...(s.who === null && d.who ? { who: d.who } : {}),
+    ...(s.worktree === null && d.told ? { worktree: d.worktree } : {}),
+  }
 }
+
+// placed is what a sheet shows anew once the person chose another
+// directory: the agent usual there and whether it starts in a worktree
+// there, unless the person said which.
+export const placed = (s: Sheet): Partial<Sheet> => ({
+  ...(s.chose ? {} : { who: null }),
+  ...(s.split ? {} : { worktree: null }),
+})
 
 // lastPlace is where an agent of the computer ran last: the place it names
 // first, where it names places, else where its latest session runs.
