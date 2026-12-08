@@ -701,6 +701,7 @@ test('tells of a session that begins to wait on the person while they look at an
   // What waits where the person looks is no news.
   await expect(page.locator('.toast')).toHaveCount(0)
   await allow(api)
+  await idle(api)
   // Nor where the list shows beside the session, which shows it there.
   await page.setViewportSize({ width: 1280, height: 800 })
   await open(page, docs)
