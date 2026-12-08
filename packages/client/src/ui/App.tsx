@@ -73,7 +73,7 @@ function sheetOf(r: Route): VNode | null {
   if (r.name === 'settings') return <ComputersSheet />
   if (r.name === 'add') return <PairSheet />
   // The start sheet tells one start link from another itself.
-  if (r.name === 'start') return <LaunchSheet key="start" at={r.at} dir={r.dir} />
+  if (r.name === 'start') return <LaunchSheet key="start" at={r.at} dir={r.dir} resume={r.resume} />
   return null
 }
 

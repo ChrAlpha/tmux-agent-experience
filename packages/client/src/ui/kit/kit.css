@@ -182,6 +182,10 @@
   .btn-block {
     width: 100%;
   }
+  /* Kbd's wrapper hides its key from assistive technology and nothing more. */
+  .kbd {
+    display: contents;
+  }
   .btn kbd {
     min-width: 0;
     height: 17px;

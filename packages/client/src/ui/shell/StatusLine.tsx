@@ -111,7 +111,6 @@ const keys: { head: string; rows: [string[], string][] }[] = [
   {
     head: 'Your view',
     rows: [
-      [['e'], 'Mark seen'],
       [['c'], 'Start an agent'],
       [['g'], 'Show in tmux'],
     ],

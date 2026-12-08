@@ -24,16 +24,20 @@
     transition: visibility 0s var(--d-3);
   }
 
+  /* The list's head, what holds for the whole page under it, as many as
+     there are, and what it lists, which alone scrolls. */
   .d-list {
     position: relative;
-    display: grid;
-    grid-template-rows: var(--h-head) minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
     min-width: 0;
     overflow: hidden;
     background: var(--floor);
     border-right: 1px solid var(--line);
   }
   .d-list-head {
+    flex: none;
+    height: var(--h-head);
     display: flex;
     align-items: center;
     gap: 2px;
@@ -47,6 +51,8 @@
     margin-right: 6px;
   }
   .d-list-body {
+    flex: 1 1 0;
+    min-height: 0;
     overflow: auto;
     padding: 6px 8px 20px;
     overscroll-behavior: contain;
