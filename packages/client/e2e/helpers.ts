@@ -7,15 +7,21 @@ import { type Agent, type At, agents, credential, origin, person, serves, sessio
 
 export const { api, web, docs, ops } = agents
 
+// What the page's Content-Security-Policy refused while a test ran, on the
+// test's page and on every page `desktop` opened for it.
+let refused: string[] = []
+const watch = (page: Page) =>
+  page.on('console', (m) => m.text().includes('Content Security Policy') && refused.push(m.text()))
+
 // test is Playwright's, with what every test ends on: no read the page polls
 // for left in a test's route, every agent idle again, and nothing the page's
-// Content-Security-Policy refused while the test ran: anything the page
-// should not load. Every test fails on one.
+// Content-Security-Policy refused while the test ran, on any page it opened:
+// anything the page should not load. Every test fails on one.
 export const test = base.extend<{ guard: undefined }>({
   guard: [
     async ({ page }, use) => {
-      const refused: string[] = []
-      page.on('console', (m) => m.text().includes('Content Security Policy') && refused.push(m.text()))
+      refused = []
+      watch(page)
       await use(undefined)
       await page.unrouteAll({ behavior: 'ignoreErrors' })
       for (const a of Object.values(agents)) await idle(a)
@@ -339,10 +345,11 @@ export const settled = (el: Locator) =>
 export const onLine = (a: { left: number; right: number }, b: { left: number; right: number }) =>
   Math.abs(a.left - b.left) < 0.5 && Math.abs(a.right - b.right) < 0.5
 
-/** A page in a desktop's window, 1280 by 800, with a mouse, paired as `paired` pairs one, and its credential. */
+/** A page in a desktop's window, 1280 by 800, with a mouse, paired as `paired` pairs one, and its credential; the guard watches it too. */
 export async function desktop(browser: Browser) {
   const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, hasTouch: false })
   const page = await context.newPage()
+  watch(page)
   const [mine] = await paired(page)
   return { context, page, mine }
 }
