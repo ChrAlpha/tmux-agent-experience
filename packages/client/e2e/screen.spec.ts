@@ -977,7 +977,7 @@ test('leaves text selected on the screen to copy, and types ^C where none is', a
       await page.keyboard.press('7')
       await page.keyboard.press('Enter')
       await expect.poll(() => said({ ...api, name: 'copied' })).toContain('7')
-      expect(sent.flat()).toEqual(['7', 'Enter'])
+      await expect.poll(() => sent.flat()).toEqual(['7', 'Enter'])
       // With nothing selected, ^C goes to the agent, which its terminal stops.
       await page.evaluate(() => getSelection()?.removeAllRanges())
       await page.keyboard.press('Control+c')
