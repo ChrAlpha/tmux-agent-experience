@@ -142,6 +142,34 @@ test('draws the sheet over the list as a sentence of tokens, and starts with the
   await context.close()
 })
 
+test('keeps the keyboard on the sheet while it covers the page, and gives it back to what opened it', async ({
+  browser,
+}) => {
+  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
+  const { context, page } = await desktop(browser)
+  try {
+    await page.goto('/')
+    const opener = page.getByRole('button', { name: 'Start an agent' }).first()
+    await opener.focus()
+    await page.keyboard.press('Enter')
+    await expect(sheet(page)).toBeVisible()
+    await expect(firstPrompt(page)).toBeFocused()
+    // However far the keyboard goes either way, it never reaches the page beneath.
+    const under = () => page.evaluate(() => !!document.querySelector('.d-shell')?.contains(document.activeElement))
+    for (const key of ['Tab', 'Shift+Tab']) {
+      for (let i = 0; i < 12; i++) {
+        await page.keyboard.press(key)
+        expect(await under()).toBe(false)
+      }
+    }
+    await page.keyboard.press('Escape')
+    await expect(sheet(page)).toHaveCount(0)
+    await expect(opener).toBeFocused()
+  } finally {
+    await context.close()
+  }
+})
+
 test('starts an agent from the page, and opens it', async ({ page }) => {
   test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const sid = '0e000000-0000-7000-8000-00000000000e'

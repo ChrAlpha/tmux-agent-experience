@@ -1008,9 +1008,13 @@ test('tells what became of the credential made at another address of a computer,
   await it.locator('.pairing').getByRole('button', { name: 'Cancel' }).click()
   await expect(it.getByRole('button', { name: 'Add computer' })).toBeFocused()
   answer()
-  await expect(notices(page).and(page.getByRole('alert'))).toContainText(
-    'That is localhost, which the page already works with. If its devices under Computers still list the credential just made, ',
-  )
+  // It shows on the page under the sheet, as the page was, and is the
+  // person's to act on once the sheet closes.
+  const told =
+    'That is localhost, which the page already works with. If its devices under Computers still list the credential just made, '
+  await expect(page.getByRole('alert').filter({ hasText: told })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(notices(page).and(page.getByRole('alert'))).toContainText(told)
 })
 
 test('works once with a computer it kept twice', async ({ page }) => {
@@ -1040,6 +1044,7 @@ test('works once with a computer it kept twice', async ({ page }) => {
   await unfold(page)
   await expect(row(page, api)).toHaveCount(1)
   await expect((await sheet(page)).locator('.comp')).toHaveCount(1)
+  await page.keyboard.press('Escape')
   if (serves('credentials')) {
     // The credential of the address it forgot is revoked, by what the kept one said.
     await expect(notice).not.toContainText('tmag auth revoke')

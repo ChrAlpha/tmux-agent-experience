@@ -17,7 +17,8 @@ import { Phone } from './shell/Phone'
 // App shows what the address names: beside the list of sessions where the
 // window has room for both, one page at a time where it has not. A sheet,
 // as the start sheet, the computers' or pairing another, lies over what
-// showed before it. Wherever it is, n goes on to what waits next.
+// showed before it, which neither the keyboard nor assistive technology
+// reaches while it does. Wherever it is, n goes on to what waits next.
 export function App() {
   const r = route.value
   const page = useRef<Route>({ name: 'inbox' })
@@ -35,7 +36,11 @@ export function App() {
   const desk = wide.value
   return (
     <div id="app">
-      {desk ? <Desktop stage={stageOf(under, true)} /> : <Phone page={stageOf(under, false)} pageKey={keyOf(under)} />}
+      {desk ? (
+        <Desktop stage={stageOf(under, true)} covered={!!sheet} />
+      ) : (
+        <Phone page={stageOf(under, false)} pageKey={keyOf(under)} covered={!!sheet} />
+      )}
       {sheet}
       <Spoken />
     </div>
