@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Browser, expect, type Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 import {
   ago,
   another,
   api,
+  desktop,
   docs,
   idle,
   inbox,
@@ -22,10 +23,8 @@ import {
 } from './helpers'
 import {
   type Agent,
-  type At,
   fakes,
   fresh,
-  origin,
   paneOf,
   person,
   said,
@@ -70,24 +69,6 @@ async function allow(a: Agent) {
   const req = session(a)?.requests[0]?.id ?? ''
   person(`tmag answer ${a.session} ${req} allow`, a.at)
   await expect.poll(() => said(a).at(-1)).toBe('hook:allow')
-}
-
-// wide is a page in a desktop's window, 1280 by 800, with a mouse, paired
-// with each computer given, or the first, which fails as the guard does on
-// anything the page's Content-Security-Policy refused.
-async function wide(browser: Browser, ...at: At[]) {
-  const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, hasTouch: false })
-  const page = await context.newPage()
-  await paired(page, ...at)
-  const refused: string[] = []
-  page.on('console', (m) => m.text().includes('Content Security Policy') && refused.push(m.text()))
-  return {
-    page,
-    async close() {
-      await context.close()
-      expect(refused).toEqual([])
-    },
-  }
 }
 
 test('finds the list where the person left it', async ({ page }) => {
@@ -393,7 +374,7 @@ test('names a session by the window the person named, and its agent beside', asy
 test('goes down and up the sessions with j and k beside the list, opening each in place of the last', async ({
   browser,
 }) => {
-  const { page, close } = await wide(browser)
+  const { page, context } = await desktop(browser)
   await page.goto('/')
   await unfold(page)
   await expect(row(page, web)).toBeVisible()
@@ -416,7 +397,7 @@ test('goes down and up the sessions with j and k beside the list, opening each i
   // A key with a modifier is the browser's.
   await page.keyboard.press('Alt+j')
   await expect(page).toHaveURL(inbox)
-  await close()
+  await context.close()
 })
 
 test('goes down and up the rows with j and k on a phone with a keyboard, which Enter opens', async ({ page }) => {
@@ -477,6 +458,9 @@ test('sees a turn that ended while the page was hidden only once it shows', asyn
   await tap(page, web)
   person(`tmag send ${web.session} 'while away again'`)
   await expect(page.getByText('answered: while away again', { exact: true })).toBeVisible({ timeout: 15_000 })
+  // The page knows the turn ended before it shows again: one that ends as
+  // it leaves is not seen.
+  await expect(page.getByRole('banner').getByText(/^idle\b/)).toBeVisible({ timeout: 15_000 })
   await hide(false)
   await page.goBack()
   await unfold(page)
@@ -613,7 +597,7 @@ test('keeps projects in their places, by name on each computer, whatever their a
 })
 
 test('dims the sessions of a computer that stopped answering, as of when it last did', async ({ browser }) => {
-  const { page, close } = await wide(browser, '', 'two')
+  const { page, context } = await desktop(browser, '', 'two')
   await page.goto('/')
   await group(page, 'Computer')
   const two = region(page, 'two')
@@ -631,11 +615,11 @@ test('dims the sessions of a computer that stopped answering, as of when it last
     startServe('two')
   }
   await expect(row(page, ops).locator('.row-link')).not.toHaveClass(/is-off/, { timeout: 20_000 })
-  await close()
+  await context.close()
 })
 
 test('says on the stage, before anything is opened, what waits and how to go on to it', async ({ browser }) => {
-  const { page, close } = await wide(browser)
+  const { page, context } = await desktop(browser)
   await page.goto('/')
   const stage = page.locator('.stage-empty')
   await expect(stage.locator('.se-t')).toHaveText('Nothing waits on you.')
@@ -646,7 +630,7 @@ test('says on the stage, before anything is opened, what waits and how to go on 
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await expect(row(page, api).locator('.row-link')).toHaveAttribute('aria-current', 'page')
   await allow(api)
-  await close()
+  await context.close()
 })
 
 test('offers a new agent and the places agents ran in where none runs', async ({ page }) => {
@@ -678,14 +662,14 @@ test('offers a new agent and the places agents ran in where none runs', async ({
 
 test('says on the stage that nothing runs, with the way to start an agent', async ({ browser }) => {
   test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
-  const { page, close } = await wide(browser)
+  const { page, context } = await desktop(browser)
   await quiet(page)
   await page.goto('/')
   const stage = page.locator('.stage-empty')
   await expect(stage.locator('.se-t')).toHaveText('Nothing running')
   await stage.getByRole('button', { name: /^Start an agent/ }).click()
   await expect(page).toHaveURL(/#\/start$/)
-  await close()
+  await context.close()
 })
 
 test('starts an agent again from the row of a place where none runs now', async ({ page }) => {
@@ -724,7 +708,7 @@ test('tells of a session that begins to wait on the person while they look at an
 })
 
 test('shows the sessions beside the one opened on a wide screen', async ({ browser }) => {
-  const { page, close } = await wide(browser)
+  const { page, context } = await desktop(browser)
   await open(page, api)
   await expect(page.getByRole('heading', { name: 'Now' })).toBeVisible()
   await unfold(page)
@@ -734,5 +718,5 @@ test('shows the sessions beside the one opened on a wide screen', async ({ brows
   await expect(page).toHaveURL(new RegExp(`#/s/${docs.session}$`))
   await expect(row(page, docs).locator('.row-link')).toHaveAttribute('aria-current', 'page')
   await expect(row(page, api).locator('.row-link')).not.toHaveAttribute('aria-current')
-  await close()
+  await context.close()
 })

@@ -30,9 +30,9 @@ import { addTurn, attach, fakes, paneOf, person, said, serves, session, titles, 
 // share the agents.
 test.describe.configure({ mode: 'serial' })
 
-// What the page says, as assistive technology reads it, whichever layout
-// shows it.
-const spoken = (page: Page) => page.getByRole('status')
+// What the page says, as assistive technology reads it from its one live
+// region, whichever layout shows it, beside the notices of its head.
+const spoken = (page: Page) => page.locator('[role="status"][aria-live]')
 
 // The lens a session shows, by its name in the segmented control.
 const lens = (page: Page, name: 'Turns' | 'Screen' | 'Changes') => page.getByRole('tab', { name, exact: true })

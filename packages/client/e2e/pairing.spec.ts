@@ -1215,7 +1215,8 @@ test('says once, in the head, that a computer stopped answering, and shows its s
   await page.getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
   await back(page)
-  await expect(row(page, api)).not.toContainText(/as of \d\d:\d\d/)
+  // Its row may rest folded by now, its turn seen: nothing says as of when.
+  await expect(page.getByText(/as of \d\d:\d\d/)).toHaveCount(0)
 })
 
 test('says plainly that a computer has not answered once it has not for 30 s, on whichever page shows it', async ({
