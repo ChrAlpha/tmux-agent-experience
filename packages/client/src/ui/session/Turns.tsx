@@ -207,25 +207,28 @@ export function Turns({
       </div>
     ) : null
 
+  // The live tail is one section, the last, whether or not the turns read
+  // show the turn it ends yet, so what it holds stays as the transcript
+  // catches up: a Stop on its way, the keyboard's focus.
   let body: ComponentChildren
+  let runs: Turn | undefined
+  let loose = d.traces
+  let unread: Error | undefined
   if (!c.can('read') || !turns) {
     // A session of a computer that has not answered since the page opened,
     // as one an alert or a reload links to, is not known yet: its turns are
     // read once the computer answers and shows it.
     const unknown = !s && !c.loaded.value && !c.live.value && !!c.problem.value
     body = (
-      <>
-        <p class={cls('doc-note', !!read.error && 'is-error')}>
-          {!c.can('read')
-            ? "tmag on this computer does not read a session's turns."
-            : read.error
-              ? explain(read.error)
-              : unknown
-                ? `Its turns show once ${title(c)} answers.`
-                : 'Reading its turns…'}
-        </p>
-        <Tail traces={d.traces} pending={pending} live={live} />
-      </>
+      <p class={cls('doc-note', !!read.error && 'is-error')}>
+        {!c.can('read')
+          ? "tmag on this computer does not read a session's turns."
+          : read.error
+            ? explain(read.error)
+            : unknown
+              ? `Its turns show once ${title(c)} answers.`
+              : 'Reading its turns…'}
+      </p>
     )
   } else {
     // The last turn read is the one that runs, or asks, unless tmag names
@@ -234,40 +237,35 @@ export function Turns({
     const last = turns[turns.length - 1]
     const active = !!s && (s.state === 'working' || s.state === 'blocked')
     const endsLast = active && !!last && (!s.turn || s.turn === last.id)
+    if (endsLast) runs = last
     if (from.current === null && turns.length)
       from.current = turns[endsLast ? turns.length - 2 : turns.length - 1]?.id ?? ''
     const first = from.current ? turns.findIndex((t) => t.id === from.current) : -1
     const shownTurns = new Set(turns.map((t) => t.id))
-    const loose = d.traces.filter((t) => !t.turn || !shownTurns.has(t.turn))
+    loose = d.traces.filter((t) => !t.turn || !shownTurns.has(t.turn))
     // Why they were not read again, where the page's own line does not
     // say it, as it does of a computer that does not answer.
-    const unread = c.live.value && read.error
+    if (c.live.value) unread = read.error
     body = (
       <>
         {turns.length >= lastTurns && <p class="older">Its last {lastTurns} turns</p>}
         {turns.map((turn, i) => {
-          const runs = endsLast && turn === last
-          if (!runs && first >= 0 && i < first && !opened.has(turn.id))
+          if (turn === runs) return null
+          if (first >= 0 && i < first && !opened.has(turn.id))
             return (
               <Line key={turn.id || i} c={c} s={s} turn={turn} open={() => setOpened(new Set(opened).add(turn.id))} />
             )
           return (
             <section class="turn" key={turn.id || i}>
               <div class="band">
-                {turn.prompts.map((p, j) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a turn's prompts only grow at its end
-                  <Said key={j} c={c} s={s} p={p} mid={j > 0} />
-                ))}
-                {runs && pending}
+                <Prompts c={c} s={s} prompts={turn.prompts} />
               </div>
               <Traces traces={d.traces.filter((t) => t.turn === turn.id)} />
-              {runs ? live : <Ended c={c} id={id} s={s} turn={turn} last={turn === last} />}
+              <Ended c={c} id={id} s={s} turn={turn} last={turn === last} />
             </section>
           )
         })}
         {!turns.length && !active && !pending.length && <p class="doc-note">No turns yet.</p>}
-        {endsLast ? <Traces traces={loose} /> : <Tail traces={loose} pending={pending} live={live} />}
-        {unread && <p class="doc-note is-error">{explain(unread)}</p>}
       </>
     )
   }
@@ -276,6 +274,15 @@ export function Turns({
       <div class={cls(wide.value ? 'lens-pane' : 'p-body', 'turns')} ref={pane} onScroll={scrolled}>
         <div class="doc" ref={doc}>
           {body}
+          <Tail
+            c={c}
+            s={s}
+            prompts={runs?.prompts ?? []}
+            traces={runs ? [...d.traces.filter((t) => t.turn === runs.id), ...loose] : loose}
+            pending={pending}
+            live={live}
+          />
+          {unread && <p class="doc-note is-error">{explain(unread)}</p>}
         </div>
       </div>
       {away && <IconButton class="to-end glass" icon="down" label="Go to the end" onClick={() => follow(null, true)} />}
@@ -283,25 +290,48 @@ export function Turns({
   )
 }
 
-// Tail is what follows the turns read where they do not show the turn that
-// runs: what the person sent that starts or joins it, what they decided,
-// and what the session does now.
+// Tail is what follows the turns that ended: the prompts of the turn that
+// runs, where the turns read show it, and what the person sent that starts
+// or joins it; what they decided; and what the session does now.
 function Tail({
+  c,
+  s,
+  prompts,
   traces,
   pending,
   live,
 }: {
+  c: Computer
+  s: Session | undefined
+  prompts: readonly Prompt[]
   traces: readonly Trace[]
   pending: ComponentChildren[]
   live: ComponentChildren
 }) {
-  if (!traces.length && !pending.length && !live) return null
+  if (!prompts.length && !traces.length && !pending.length && !live) return null
   return (
     <section class="turn">
-      {pending.length > 0 && <div class="band">{pending}</div>}
+      {(prompts.length > 0 || pending.length > 0) && (
+        <div class="band">
+          <Prompts c={c} s={s} prompts={prompts} />
+          {pending}
+        </div>
+      )}
       <Traces traces={traces} />
       {live}
     </section>
+  )
+}
+
+// Prompts are what a turn was given, in the order it was given them.
+function Prompts({ c, s, prompts }: { c: Computer; s: Session | undefined; prompts: readonly Prompt[] }) {
+  return (
+    <>
+      {prompts.map((p, j) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a turn's prompts only grow at its end
+        <Said key={j} c={c} s={s} p={p} mid={j > 0} />
+      ))}
+    </>
   )
 }
 

@@ -664,6 +664,35 @@ test("says in a line what a working agent does, with none of its screen's rows, 
   await expect(page.locator('.progress')).toHaveCount(0)
 })
 
+test('keeps the line of the turn that runs as its turns catch up with it, the keyboard on its Stop included', async ({
+  page,
+}) => {
+  test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
+  // The turns read lag the turn the session runs until they are let go.
+  const { held, go } = hold()
+  await page.route(
+    (url) => url.pathname === '/v2/read' && url.searchParams.has('turns'),
+    async (route) => {
+      await held
+      await route.continue()
+    },
+  )
+  await prompt(page, 'sleep while its turns lag')
+  const sent = page.locator('.doc .p.is-sent')
+  await expect(sent).toHaveText(/sleep while its turns lag/)
+  const stop = page.getByRole('button', { name: 'Stop', exact: true })
+  await stop.focus()
+  go()
+  await expect(sent).toHaveCount(0)
+  await expect(page.locator('.doc .p').last()).toHaveText(/sleep while its turns lag/)
+  await expect(stop).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => said(api).at(-1)).toBe('interrupted')
+})
+
 test('says in its own words why tmag refused a prompt, and keeps the prompt', async ({ page }) => {
   await paired(page)
   await open(page, web)
