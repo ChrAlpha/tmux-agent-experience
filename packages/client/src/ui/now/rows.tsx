@@ -23,6 +23,7 @@ import { agentName, ago, clock, failure, helpers, run, status, step, ties, unwri
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
+import { Tag } from '../kit/Tag'
 
 // The rows of the list: a session, a pane whose agent shows no session yet,
 // and a place agents left. Each is one link, its glyph, a title over a line
@@ -91,19 +92,6 @@ export function Meta({
           {p}
         </Fragment>
       ))}
-    </span>
-  )
-}
-
-// Tag is an agent by the program the person runs, which names it by its
-// makers' name to assistive technology and in its title.
-export function Tag({ agent }: { agent: string }) {
-  const name = agentName(agent)
-  if (name === agent) return <span class="tag">{agent}</span>
-  return (
-    <span class="tag" title={name}>
-      <span aria-hidden="true">{agent}</span>
-      <span class="hidden">{name}</span>
     </span>
   )
 }

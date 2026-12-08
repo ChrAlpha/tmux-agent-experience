@@ -23,7 +23,7 @@ import {
 import { asOf } from '../../view'
 import { wide } from '../frame'
 import { along, useKeys } from '../keys'
-import { Button, IconButton, Kbd } from '../kit/Button'
+import { Button, IconButton } from '../kit/Button'
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
@@ -338,7 +338,7 @@ function Empty({ starts }: { starts: boolean }) {
             {desk && (
               <>
                 {' '}
-                with <Kbd>c</Kbd>
+                with <kbd>c</kbd>
               </>
             )}
           </>
@@ -641,7 +641,7 @@ export function StageEmpty() {
         <p class="se-s">
           {n ? (
             <>
-              Press <Kbd>n</Kbd> for the next that needs you.
+              Press <kbd>n</kbd> for the next that needs you.
             </>
           ) : (
             'Open a session from the list, or start another agent.'

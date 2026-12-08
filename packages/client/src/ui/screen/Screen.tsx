@@ -19,6 +19,7 @@ import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
 import { useRereads } from '../kit/pace'
 import { say } from '../kit/say'
+import { Tag } from '../kit/Tag'
 import { Page, Stage, useHeight } from '../shell/Frame'
 import { jumpOf, ShowInTmux } from '../tmux'
 import { InkLines } from './Ink'
@@ -386,14 +387,6 @@ function Meta({ parts }: { parts: ComponentChildren[] }) {
   )
 }
 
-// Tag is an agent as rows name it: its program, which its makers' name says.
-const Tag = ({ program }: { program: string }) => (
-  <span class="tag" title={agentName(program)}>
-    <span aria-hidden="true">{program}</span>
-    <span class="hidden">{agentName(program)}</span>
-  </span>
-)
-
 // PaneView is what a pane shows that no session of tmag's does yet, as an
 // agent tmag started shows a trust dialog, a login or its picker of
 // conversations, with keys to answer it, as a session's screen has them.
@@ -468,11 +461,7 @@ export function PaneView({ c, pane }: { c: Computer; pane: string }) {
   const state = gone ? (p?.session ? 'window closed' : 'no session') : session ? 'started' : 'no session yet'
   const meta = (
     <Meta
-      parts={[
-        (label || project) && program && <Tag program={program} />,
-        state,
-        computers.value.length > 1 && title(c),
-      ]}
+      parts={[(label || project) && program && <Tag agent={program} />, state, computers.value.length > 1 && title(c)]}
     />
   )
   const open = session && hash({ name: 'session', at: c.name, id: session })
