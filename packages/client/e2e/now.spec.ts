@@ -626,6 +626,8 @@ test('says on the stage, before anything is opened, what waits and how to go on 
   person(`tmag send ${api.session} block`)
   await expect(stage.locator('.se-t')).toHaveText('Nothing open', { timeout: 15_000 })
   await expect(stage.locator('.se-s')).toHaveText('Press n for the next that needs you.')
+  // The status line counts it, in words that agree with its count.
+  await expect(page.locator('.sl-counts > span').first()).toHaveText('1 needs you')
   await page.keyboard.press('n')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await expect(row(page, api).locator('.row-link')).toHaveAttribute('aria-current', 'page')

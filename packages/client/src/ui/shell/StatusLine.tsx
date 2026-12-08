@@ -61,8 +61,8 @@ function Health({ c }: { c: Computer }) {
   )
 }
 
-const counted: { kind: Kind; key: 'blocked' | 'failed' | 'working' | 'unseen'; word: string }[] = [
-  { kind: 'blocked', key: 'blocked', word: 'need you' },
+const counted: { kind: Kind; key: 'blocked' | 'failed' | 'working' | 'unseen'; word: string; one?: string }[] = [
+  { kind: 'blocked', key: 'blocked', word: 'need you', one: 'needs you' },
   { kind: 'failed', key: 'failed', word: 'failed' },
   { kind: 'working', key: 'working', word: 'working' },
   { kind: 'unseen', key: 'unseen', word: 'done' },
@@ -79,7 +79,7 @@ function Counts() {
         shown.map((c) => (
           <span key={c.key}>
             <Glyph kind={c.kind} label={false} />
-            {n[c.key]} {c.word}
+            {n[c.key]} {(n[c.key] === 1 && c.one) || c.word}
           </span>
         ))
       ) : (
