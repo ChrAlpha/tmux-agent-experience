@@ -76,8 +76,9 @@ export function Stage({
 }
 
 // Page is one page of the phone: a glass bar over what scrolls, with the
-// way back, what the page is and what may be done there, and the lenses it
-// shows under it; what scrolls, in a `.p-body` of its own, which keeps
+// way back, what the page is, with what qualifies it under its title or,
+// on a page as large as the list, beside it, what may be done there, and the
+// lenses it shows under it; what scrolls, in a `.p-body` of its own, which keeps
 // clear of the bars by `--head-h` and `--bottom-h`; what stays at its foot;
 // and what the page says, over it. A page on ink draws its bars dark, as
 // the screen of a pane under them.
@@ -117,6 +118,7 @@ export function Page({
         {large ? (
           <div class="p-nav p-nav-now">
             <h1 class="p-title">{title}</h1>
+            {sub}
             <span class="sp" />
             {actions}
           </div>
