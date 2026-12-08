@@ -1,0 +1,538 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { type Browser, test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
+import type { Credential } from '../src/contract'
+import { type Agent, type At, agents, credential, origin, person, serves, session, tmux } from './world'
+
+export const { api, web, docs, ops } = agents
+
+// test is Playwright's, with what every test ends on: no read the page polls
+// for left in a test's route, every agent idle again, and nothing the page's
+// Content-Security-Policy refused while the test ran: anything the page
+// should not load. Every test fails on one.
+export const test = base.extend<{ guard: undefined }>({
+  guard: [
+    async ({ page }, use) => {
+      const refused: string[] = []
+      page.on('console', (m) => m.text().includes('Content Security Policy') && refused.push(m.text()))
+      await use(undefined)
+      await page.unrouteAll({ behavior: 'ignoreErrors' })
+      for (const a of Object.values(agents)) await idle(a)
+      expect(refused).toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+// paired gives the page a credential of its own on each computer, as pairing
+// would have, before it first loads; what the page keeps after that it keeps.
+export async function paired(page: Page, ...at: At[]): Promise<Credential[]> {
+  const all = await Promise.all((at.length ? at : ['' as At]).map(credential))
+  const saved = all.map((credential, i) => ({ name: at[i] ?? '', credential }))
+  await page.addInitScript((s) => {
+    if (!localStorage.getItem('tmag.computers')) localStorage.setItem('tmag.computers', JSON.stringify(s))
+  }, saved)
+  return all
+}
+
+// infoAs answers a read of what a computer is with what it says, as doc
+// changes it: the instance it names stays.
+export async function infoAs(route: Route, doc: Record<string, unknown>) {
+  const res = await route.fetch()
+  await route.fulfill({ response: res, json: { ...(await res.json()), ...doc } })
+}
+
+export const open = (page: Page, a: Agent) => page.goto(`/#/${a.at ? `${a.at}/` : ''}s/${a.session}`)
+
+/** An agent's row in a list, whatever other rows say of it. */
+export const row = (page: Page, a: Agent) => page.locator('li.row', { has: page.locator(`a[href$="s/${a.session}"]`) })
+
+/** Opens an agent's session from its row. */
+export const tap = (page: Page, a: Agent) => row(page, a).locator('.row-link').click()
+
+/** Goes back, as the page's own back does. */
+export const back = (page: Page) => page.getByRole('button', { name: 'Back' }).click()
+
+/** The start sheet in the directory of an agent's session. */
+export const startIn = (page: Page, a: Agent, at = '') =>
+  page.goto(`/#/${at ? `${at}/` : ''}start/${encodeURIComponent(session(a)?.cwd ?? '')}`)
+
+/** The directory the start sheet chose, which the person may change. */
+export const picked = (page: Page) => page.getByRole('button', { name: /^Directory .*, change it$/ })
+
+/** Chooses one of a few on the start sheet by its cell, whose radio is read and not seen. */
+export const choose = (page: Page, name: string) =>
+  page.locator('label.choice', { has: page.getByRole('radio', { name, exact: true }) }).click()
+
+// placesAs answers a read of where agents may start with what the computer
+// says, as change rewrites it, as a later or an older tmag would say it,
+// once until, if given, is done.
+export async function placesAs(
+  page: Page,
+  change: (places: Record<string, unknown>) => Record<string, unknown>,
+  until?: Promise<void>,
+) {
+  await page.route(
+    (url) => url.pathname === '/v2/dirs' && !url.searchParams.has('dir'),
+    async (route) => {
+      await until
+      const res = await route.fetch()
+      const doc = await res.json()
+      await route.fulfill({ response: res, json: { ...doc, places: change(doc.places) } })
+    },
+  )
+}
+
+/** A promise a test holds an answer on, and the function that lets it go. */
+export function hold(): { held: Promise<void>; go: () => void } {
+  let go = () => {}
+  const held = new Promise<void>((r) => {
+    go = r
+  })
+  return { held, go }
+}
+
+/** The computers this device works with, on their own page. */
+export async function computers(page: Page) {
+  await page.getByRole('link', { name: 'Computers' }).click()
+  await expect(page.getByRole('heading', { name: 'Computers' })).toBeVisible()
+  return page.locator('.computer')
+}
+
+/** A device's row among those a computer admits, by the id tmag auth names it by. */
+export const device = (list: Locator, id: string) => list.locator(`.device[data-id="${id}"]`)
+
+/** What the computers say of this device: its row among the devices a computer admits, or its credential. */
+export const thisDevice = (list: Locator) =>
+  serves('credentials')
+    ? list.locator('.device', { has: list.page().locator('.tag', { hasText: 'this device' }) }).locator('.label')
+    : list.locator('.this-device')
+
+// copies keeps what the page copies in the page, in place of the clipboard,
+// which not every browser lets a test read.
+export const copies = (page: Page) =>
+  page.addInitScript(() => {
+    const copied: string[] = []
+    Object.assign(window, { copied })
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => void copied.push(text) },
+    })
+  })
+
+/** What the page copied, as copies keeps it. */
+export const copied = (page: Page) => page.evaluate(() => (window as unknown as { copied: string[] }).copied)
+
+// quiet makes every computer's watch say it runs no session and shows only
+// the panes given, and stay open, while every other request goes on.
+export const quiet = (page: Page, panes: unknown[] = []) =>
+  page.addInitScript((panes) => {
+    const real = window.fetch.bind(window)
+    window.fetch = (input, init) => {
+      if (!String(input).includes('/v2/watch')) return real(input, init)
+      const none = `id: 1\nevent: doc\ndata: ${JSON.stringify({ type: 'snapshot', seq: 1, sessions: [], panes })}\n\n`
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(new TextEncoder().encode(none))
+          init?.signal?.addEventListener('abort', () => c.error(init.signal?.reason))
+        },
+      })
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+    }
+  }, panes)
+
+// watchable lets a test end every computer's watch, and keep it from
+// starting again until it lets it, while every other request goes on.
+export async function watchable(page: Page) {
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window)
+    let down = false
+    let cut = new AbortController()
+    addEventListener('watch-down', () => {
+      down = true
+      cut.abort()
+    })
+    addEventListener('watch-up', () => {
+      down = false
+      cut = new AbortController()
+    })
+    window.fetch = (input, init) => {
+      if (!String(input).includes('/v2/watch')) return real(input, init)
+      if (down) return Promise.reject(new TypeError('the watch is down'))
+      // A signal of its own that either aborts, which their listeners keep
+      // alive: WebKit lets a signal AbortSignal.any made be collected, and
+      // the watch then never ends.
+      const both = new AbortController()
+      for (const s of [cut.signal, init?.signal]) s?.addEventListener('abort', () => both.abort(s.reason))
+      return real(input, { ...init, signal: both.signal })
+    }
+  })
+  return {
+    down: () => page.evaluate(() => dispatchEvent(new Event('watch-down'))),
+    up: () => page.evaluate(() => dispatchEvent(new Event('watch-up'))),
+  }
+}
+
+// chevron says where the chevron of a control that shows more sits: how
+// far after its words, and how far short of the right edge of the room the
+// control gives what it holds.
+export const chevron = (control: Locator) =>
+  control.evaluate((e) => {
+    const icon = e.querySelector('svg.icon')?.getBoundingClientRect()
+    const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    let words = 0
+    for (let t = texts.nextNode(); t; t = texts.nextNode()) {
+      if (!t.textContent?.trim()) continue
+      const range = document.createRange()
+      range.selectNodeContents(t)
+      words = Math.max(words, range.getBoundingClientRect().right)
+    }
+    const box = e.getBoundingClientRect()
+    const room = box.right - Number.parseFloat(getComputedStyle(e).paddingRight)
+    return { after: (icon?.left ?? 0) - words, short: room - (icon?.right ?? 0) }
+  })
+
+/** Whether a finger anywhere on a finger's target, 44 px tall around a
+ * control's middle, presses it, past what is drawn. */
+export const fingered = (control: Locator) =>
+  control.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    return [y - 21, y + 21].every((at) => e.contains(document.elementFromPoint(x, at)))
+  })
+
+/** Whether a control's chevron is turned, as it is while what it folds shows. */
+export const turned = (control: Locator) =>
+  control.locator('svg.icon').evaluate((e) => getComputedStyle(e).transform !== 'none')
+
+export async function idle(a: Agent) {
+  await expect.poll(() => session(a)?.state, { timeout: 15_000 }).toBe('idle')
+}
+
+export async function prompt(page: Page, text: string) {
+  await page.getByRole('textbox', { name: 'Message' }).fill(text)
+  await page.getByRole('button', { name: 'Send' }).click()
+}
+
+// paragraphs is a reply of n paragraphs, each a few lines on a phone.
+export const paragraphs = (n: number, name: string) =>
+  Array.from(
+    { length: n },
+    (_, i) =>
+      `${name}, paragraph ${i}: the parser reads each token once, keeps its offset, and says where a bracket was left open.`,
+  ).join('\n\n')
+
+// readUp scrolls what scrolls up to its top a little at a time, as a
+// finger does, by less than a card folding into a line would take from the
+// dock, and gives where it got to and the heights the dock had on the way.
+export const readUp = (page: Page) =>
+  page.locator('main.scroll').evaluate(async (e) => {
+    e.dispatchEvent(new WheelEvent('wheel'))
+    const dock = e.parentElement?.querySelector(':scope > .dock')
+    const heights = new Set<number>()
+    for (let i = 0; i < 600 && e.scrollTop > 0; i++) {
+      e.scrollTop -= 80
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+      heights.add(Math.round(dock?.getBoundingClientRect().height ?? 0))
+    }
+    return { top: e.scrollTop, heights: [...heights] }
+  })
+
+/** Whether what scrolls shows its end. */
+export const atEnd = (page: Page) =>
+  page.locator('main.scroll').evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 2)
+
+// runsAs answers a read of what a computer's sessions run with what change
+// makes of each, given when tmag read them, read later by later ms.
+export async function runsAs(
+  page: Page,
+  change: (s: Record<string, unknown>, at: number) => Record<string, unknown>,
+  later = 0,
+) {
+  await page.route(
+    (url) => url.pathname === '/v2/list' && url.searchParams.get('calls') === '1',
+    async (route) => {
+      const res = await route.fetch()
+      const doc = await res.json()
+      const at = Date.parse(doc.at)
+      await route.fulfill({
+        response: res,
+        json: {
+          ...doc,
+          at: new Date(at + later).toISOString(),
+          sessions: doc.sessions.map((s: Record<string, unknown>) => change(s, at)),
+        },
+      })
+    },
+  )
+}
+
+export const ago = (at: number, ms: number) => new Date(at - ms).toISOString()
+
+/** The inbox's address, with or without its hash. */
+export const inbox = /\/(#\/)?$/
+
+// The rows' addresses in the order the list shows them.
+export const rowsListed = (page: Page) =>
+  page.locator('li.row a.row-link').evaluateAll((links) => links.map((a) => a.getAttribute('href') ?? ''))
+
+/** A row's wash, the pseudo-element that draws it: its box, how far that runs past the row's at either end, and how it draws. */
+export const washOf = (el: Locator, pseudo: '::before' | '::after') =>
+  el.evaluate((e, pseudo) => {
+    const r = e.getBoundingClientRect()
+    const s = getComputedStyle(e, pseudo)
+    const start = -Number.parseFloat(s.left)
+    const end = -Number.parseFloat(s.right)
+    return {
+      left: r.left - start,
+      right: r.right + end,
+      start,
+      end,
+      fill: s.backgroundColor,
+      radius: s.borderTopLeftRadius,
+      ring: s.outlineStyle,
+    }
+  }, pseudo)
+
+/**
+ * Brings the keyboard's focus to a control as Tab does, so that it shows
+ * the keyboard's ring, and says where the ring is drawn: round the control
+ * itself, or on the wash a pseudo-element of the row draws.
+ */
+export const ringOf = async (page: Page, control: Locator, row: Locator, pseudo: '::before' | '::after') => {
+  await control.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await expect(control).toBeFocused()
+  return {
+    own: await control.evaluate((e) => getComputedStyle(e).outlineStyle),
+    wash: (await washOf(row, pseudo)).ring,
+  }
+}
+
+/** The edges of an element's box. */
+export const edgesOf = (el: Locator) =>
+  el.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    return { left: r.left, right: r.right }
+  })
+
+/** The keylines of the column an element stands in: the edges of what scrolls, inside its gutters and clear of its scrollbar. */
+export const keylinesOf = (el: Locator) =>
+  el.evaluate((e) => {
+    const scroll = e.closest('.scroll') as HTMLElement
+    const left = scroll.getBoundingClientRect().left + scroll.clientLeft
+    const s = getComputedStyle(scroll)
+    return {
+      left: left + Number.parseFloat(s.paddingLeft),
+      right: left + scroll.clientWidth - Number.parseFloat(s.paddingRight),
+    }
+  })
+
+/** Waits for the screen an element is on to finish coming in, so that what is measured of it stands still. */
+export const settled = (el: Locator) =>
+  el.evaluate((e) => Promise.all((e.closest('.screen')?.getAnimations() ?? []).map((a) => a.finished)))
+
+/** Whether two edges stand on one line, within the half pixel layout rounds to. */
+export const onLine = (a: { left: number; right: number }, b: { left: number; right: number }) =>
+  Math.abs(a.left - b.left) < 0.5 && Math.abs(a.right - b.right) < 0.5
+
+/** A page in a desktop's window, 1280 by 800, with a mouse, paired as `paired` pairs one, and its credential. */
+export async function desktop(browser: Browser) {
+  const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, hasTouch: false })
+  const page = await context.newPage()
+  const [mine] = await paired(page)
+  return { context, page, mine }
+}
+
+/** A colour of the page's tokens, as the browser computes it. */
+export const tint = (page: Page, token: string) =>
+  page.evaluate((token) => {
+    const probe = document.createElement('i')
+    probe.style.backgroundColor = `var(${token})`
+    document.body.append(probe)
+    const c = getComputedStyle(probe).backgroundColor
+    probe.remove()
+    return c
+  }, token)
+
+// stalled answers a start with the 504 of an agent whose pane shows no
+// session in time, as tmag gives it, once go is called.
+export function stalled(page: Page, pane: { server: string; id: string }) {
+  const { held, go } = hold()
+  void page.route(
+    (url) => url.pathname === '/v2/act',
+    async (route) => {
+      if (route.request().postDataJSON().verb !== 'start') return route.continue()
+      await held
+      await route.fulfill({
+        status: 504,
+        json: {
+          schema: 'tmag/v2',
+          error: {
+            code: 'timeout',
+            message: `the agent started in ${pane.id}, which shows no session tmag can prove yet`,
+          },
+          pane,
+        },
+      })
+    },
+  )
+  return go
+}
+
+// startFailed answers a start with an agent that started and a prompt that
+// then failed with error.
+export function startFailed(page: Page, status: number, error: { code: string; message: string }) {
+  return page.route(
+    (url) => url.pathname === '/v2/act',
+    (route) =>
+      route.fulfill({ status, json: { schema: 'tmag/v2', error, started: { id: api.session, agent: 'claude' } } }),
+  )
+}
+
+// silent starts Claude Code with no hooks in a directory of its own, as an
+// agent that shows a dialog before its first hook: tmag finds its pane, and
+// no session in it. stop closes its window, once.
+export async function silent(name: string) {
+  const d = process.env.TMAG_E2E_DIR ?? ''
+  mkdirSync(join(d, 'work', name), { recursive: true })
+  const dir = realpathSync(join(d, 'work', name))
+  tmux('new-window', '-d', '-n', name, '-c', dir, join(d, 'bin', 'claude'))
+  const listed = () => JSON.parse(person('tmag list --json')).panes.find((p: { cwd?: string }) => p.cwd === dir)
+  await expect.poll(() => listed()?.id ?? '').not.toBe('')
+  const { server, id } = listed()
+  let open = true
+  return {
+    dir,
+    pane: { server, id } as { server: string; id: string },
+    // It goes with its directory, which no other test lists.
+    stop() {
+      if (open) tmux('kill-window', '-t', `main:${name}`)
+      open = false
+      rmSync(dir, { recursive: true, force: true })
+    },
+  }
+}
+
+// repository makes an agent's directory a repository whose one commit, on
+// branch, parse.go changes in the work tree, for as long as run runs; then
+// it leaves the directory as it found it.
+export async function repository(
+  a: Agent,
+  run: (dir: string, git: (...args: string[]) => void) => Promise<void>,
+  branch = 'main',
+) {
+  const dir = session(a)?.cwd ?? ''
+  const found = new Set(readdirSync(dir))
+  const git = (...args: string[]) => {
+    execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args])
+  }
+  try {
+    git('init', '-q', '-b', branch)
+    writeFileSync(join(dir, '.gitignore'), 'out\n*.jsonl\n')
+    writeFileSync(join(dir, 'parse.go'), 'package parse\n')
+    git('add', '.')
+    git('commit', '-q', '-m', 'init')
+    writeFileSync(join(dir, 'parse.go'), 'package parse\n\nfunc Parse() {}\n')
+    await run(dir, git)
+  } finally {
+    for (const name of readdirSync(dir)) if (!found.has(name)) rmSync(join(dir, name), { recursive: true, force: true })
+  }
+}
+
+// another starts one more fake Claude Code, with its hooks and keys, or as
+// fake changes its environment, for a test that ends it, in a directory of
+// its own, which goes with it, or in one the test names and keeps.
+export async function another(name: string, session: string, fake: Record<string, string> = {}, at?: string) {
+  const d = process.env.TMAG_E2E_DIR ?? ''
+  // A directory of its own, which goes with it, or one the test keeps,
+  // which its output stays out of.
+  const dir = at ?? join(d, 'work', name)
+  const out = at ? join(d, 'work', `${name}.out`) : join(dir, 'out')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(out, '')
+  const vars = {
+    TMAG_BIN: join(d, 'bin', 'tmag'),
+    FAKE_SESSION: session,
+    FAKE_HOOKS: '1',
+    FAKE_KEYS: '1',
+    FAKE_OUT: out,
+    ...fake,
+  }
+  tmux(
+    'new-window',
+    '-d',
+    '-n',
+    name,
+    '-c',
+    dir,
+    ...Object.entries(vars).flatMap(([k, v]) => ['-e', `${k}=${v}`]),
+    join(d, 'bin', 'claude'),
+  )
+  const state = () =>
+    JSON.parse(person('tmag list --json')).sessions.find((s: { id: string }) => s.id === session)?.state
+  await expect.poll(state, { timeout: 15_000 }).toBe('idle')
+  return {
+    state,
+    stop() {
+      try {
+        tmux('kill-window', '-t', `main:${name}`)
+      } catch {}
+      rmSync(at ? out : dir, { recursive: true, force: true })
+    },
+  }
+}
+
+// seamOf is the hairline over a screen's keys, as it shows.
+export const seamOf = (page: Page) =>
+  page.locator('.screen > .dock').evaluate((e) => {
+    const s = getComputedStyle(e, '::before')
+    return { opacity: s.opacity, color: s.backgroundColor }
+  })
+
+// silence is what the page says of a computer that does not answer, in
+// any words it has for it.
+export const silence = /does not answer|has not answered/
+
+// refuseWhole answers a read of a turn whole as a tmag of 0.8.0 or before
+// does, which reads none so, and returns the reads it refused.
+export async function refuseWhole(page: Page): Promise<string[]> {
+  const refused: string[] = []
+  await page.route(
+    (url) => url.pathname === '/v2/read' && url.searchParams.has('turn'),
+    (route) => {
+      refused.push(route.request().url())
+      return route.fulfill({
+        status: 400,
+        json: {
+          schema: 'tmag/v2',
+          error: { code: 'usage', message: 'read needs last=1, lines=1..2000 or turns=1..20' },
+        },
+      })
+    },
+  )
+  return refused
+}
+
+// long is a reply of more than 16 KiB, a line at a time, whose last line
+// says it is the end.
+export const long = (name: string) =>
+  `${Array.from({ length: 1200 }, (_, i) => `${name}, line ${i}`).join('\n')}\n\nThe end of ${name}.`
+
+// shownAt is how far down the window a line of text in an element shows.
+export const shownAt = (in_: Locator, text: string) =>
+  in_.evaluate((e, text) => {
+    const lines = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
+    for (let n = lines.nextNode(); n; n = lines.nextNode()) {
+      const at = n.textContent?.indexOf(text) ?? -1
+      if (at < 0) continue
+      const range = document.createRange()
+      range.setStart(n, at)
+      range.setEnd(n, at + text.length)
+      return range.getClientRects()[0]?.top ?? Number.NaN
+    }
+    return Number.NaN
+  }, text)
