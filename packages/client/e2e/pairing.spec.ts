@@ -102,6 +102,9 @@ const noLonger = 'The computer no longer accepts this device: its credential was
 const twin =
   'That is localhost, which the page already works with. If its devices under Computers still list the credential just made, '
 
+/** Where the computers' sheet adds one: the way to, and the form it unfolds into. */
+const toAdd = '.cs .sh-sec + .cpart > .adds'
+
 // unrevoked holds the page's revocation of a credential it made at another
 // address of the computer that serves it, and gives what lets it fail.
 async function unrevoked(page: Page): Promise<() => void> {
@@ -752,7 +755,13 @@ test('works with several computers as one inbox, each by a credential of its own
   await expect(row(page, ops)).toHaveCount(0)
 
   const it = await sheet(page)
+  // The way to add a computer unfolds into the form, as the way to pair
+  // another device does, and folds away as it does.
+  const opening = seen(page, `${toAdd} > .adds-box`)
+  const going = seen(page, `${toAdd} > .fold.out`)
   await it.getByRole('button', { name: 'Add computer' }).click()
+  expect((await opening).names).toContain('fold-open')
+  expect((await going).names).toContain('fold-close')
   // Beside the computer that serves the page, it can only be another,
   // named by the path the page reaches it at.
   await expect(it.getByRole('checkbox')).toHaveCount(0)
@@ -762,9 +771,11 @@ test('works with several computers as one inbox, each by a credential of its own
   await name.fill('Two')
   await expect(name).toHaveAccessibleDescription('The path this page reaches it at: /two/')
   await it.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
+  const closing = seen(page, `${toAdd} > .adds-box.out`)
   await it.getByRole('button', { name: 'Pair', exact: true }).click()
-  // Paired, the form closes on the computer it added; closed, the sheet
-  // goes back to the list.
+  // Paired, the form folds back into the way to add one and leaves the
+  // focus on the computer it added; closed, the sheet goes back to the list.
+  expect((await closing).names).toContain('fold-close')
   await expect(it.locator('.comp')).toHaveCount(2)
   await expect(machine(it, 'two').locator('.crow-t')).toBeFocused()
   await expect(it.getByRole('textbox', { name: 'Code' })).toHaveCount(0)
@@ -809,7 +820,7 @@ test('works with several computers as one inbox, each by a credential of its own
   await expect(row(page, api)).toBeVisible()
 })
 
-test("lines a computer's row and its devices' up on the sheet's keylines, with what acts on each at its end", async ({
+test("lines a computer's row and its devices' up on the sheet's keylines, with what acts on each at its end and what adds to each alike under it", async ({
   browser,
 }) => {
   test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
@@ -841,12 +852,28 @@ test("lines a computer's row and its devices' up on the sheet's keylines, with w
   expect(Math.abs((await edgesOf(revoke)).right - (group.right - 12))).toBeLessThan(0.5)
   const forget = machine(it).getByRole('button', { name: 'Forget localhost' })
   expect(Math.abs((await edgesOf(forget)).right - (keylines.right - 12))).toBeLessThan(0.5)
-  // The ways to add a computer and to pair another device start on the keyline.
-  for (const b of [
-    it.getByRole('button', { name: 'Add computer' }),
-    devices.getByRole('button', { name: 'Pair another device' }),
-  ])
-    expect(Math.abs((await edgesOf(b)).left - keylines.left)).toBeLessThan(0.5)
+  // The ways to add a computer and to pair another device, and the way to
+  // the devices' ids under them, start on the keyline: what a hover fills
+  // stays within it.
+  const add = it.getByRole('button', { name: 'Add computer' })
+  const pair = devices.getByRole('button', { name: 'Pair another device' })
+  const ids = devices.getByRole('button', { name: 'Ids for tmag auth' })
+  for (const b of [add, pair, ids]) expect(Math.abs((await edgesOf(b)).left - keylines.left)).toBeLessThan(0.5)
+  // They are one size of control, in one type, and the ways to add stand
+  // as far under the group each adds to.
+  const box = (l: Locator) =>
+    l.evaluate((e) => {
+      const r = e.getBoundingClientRect()
+      const s = getComputedStyle(e)
+      return { top: r.top, height: r.height, font: `${s.fontSize} ${s.fontWeight}` }
+    })
+  const [a, p, d] = await Promise.all([box(add), box(pair), box(ids)])
+  const [computers, admits] = await Promise.all([box(it.locator('.cgroup').first()), box(devices.locator('.cgroup'))])
+  expect(new Set([a.height, p.height, d.height]).size).toBe(1)
+  expect(new Set([a.font, p.font, d.font]).size).toBe(1)
+  expect(Math.abs(a.top - (computers.top + computers.height) - (p.top - (admits.top + admits.height)))).toBeLessThan(
+    0.5,
+  )
   await context.close()
 })
 
@@ -1053,15 +1080,54 @@ test('tells what became of the credential made at another address of a computer,
   const it = await sheet(page)
   await it.getByRole('button', { name: 'Add computer' }).click()
   await pairsAgain(page, it)
-  // The person leaves the form while the revocation is on its way.
+  // The person leaves the form while the revocation is on its way, which
+  // ends while the form still folds away: the person left it all the same.
+  const play = await paused(page, `${toAdd} > .adds-box.out`)
   await it.locator('.pairing').getByRole('button', { name: 'Cancel' }).click()
   await expect(it.getByRole('button', { name: 'Add computer' })).toBeFocused()
+  const going = it.locator('.adds-box.out .pairing')
+  await expect(going).toHaveCount(1)
   answer()
   // It shows on the page under the sheet, as the page was, and is the
   // person's to act on once the sheet closes.
   await expect(page.locator('.notice', { hasText: twin })).toBeVisible()
+  await expect(going.locator('[role="alert"]')).toHaveCount(0)
+  await play()
+  await expect(going).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(notices(page).and(page.getByRole('alert'))).toContainText(twin)
+})
+
+test('opens a form of its own each time the person adds a computer, though the last still folds away pairing', async ({
+  page,
+}) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  await paired(page)
+  const answer = await unrevoked(page)
+  await page.goto('/')
+  const it = await sheet(page)
+  await it.getByRole('button', { name: 'Add computer' }).click()
+  await pairsAgain(page, it)
+  // The person leaves the form while the revocation is on its way, and
+  // opens it again from the keyboard as it folds away.
+  const play = await paused(page, `${toAdd} > .adds-box.out`)
+  await it.locator('.pairing').getByRole('button', { name: 'Cancel' }).click()
+  await expect(it.locator('.adds-box.out .pairing')).toHaveCount(1)
+  await expect(it.getByRole('button', { name: 'Add computer' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  // It is a new form, as the first was: empty, waiting on nothing, its
+  // first field taking the keyboard.
+  const name = it.getByRole('textbox', { name: 'Name' })
+  await expect(name).toBeFocused()
+  await expect(name).toHaveValue('')
+  await expect(it.getByRole('textbox', { name: 'Code' })).toHaveValue('')
+  await expect(it.locator('.pairing')).toHaveAttribute('aria-busy', 'false')
+  // What became of the pairing the person left is told on the page, not in
+  // the form they opened since.
+  answer()
+  await expect(page.locator('.notice', { hasText: twin })).toBeVisible()
+  await expect(it.locator('.pairing [role="alert"]')).toHaveCount(0)
+  await play()
 })
 
 test('tells what became of the credential made at another address of a computer, though the sheet that adds it was going', async ({

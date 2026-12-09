@@ -27,13 +27,17 @@ export { Pair, PairSheet } from './Pair'
 
 // ComputersSheet is what this device works with, over the page: each
 // computer, whether it answers and with which tmag, and the way to forget
-// it; adding another, in place; the devices each admits, this one among
-// them, which the person pairs and revokes there where it serves its
-// credentials; and the lines that send each one's alerts.
+// it; adding another, in place, as a device is paired: the way to add one
+// unfolds into the form and folds back out of it, each time into a form of
+// its own, though the last still folds away; the devices each admits,
+// this one among them, which the person pairs and revokes there where it
+// serves its credentials; and the lines that send each one's alerts.
 export function ComputersSheet() {
   const all = computers.value
   const several = all.length > 1
   const [adding, setAdding] = useState(false)
+  // How many times the person opened the form, which names each one.
+  const [opened, setOpened] = useState(0)
   const list = useRef<HTMLUListElement>(null)
   const add = useRef<HTMLButtonElement>(null)
   const was = useRef(adding)
@@ -45,25 +49,39 @@ export function ComputersSheet() {
   return (
     <Sheet title="Computers" onClose={back} class="cs">
       <h3 class="sh-sec">Computers</h3>
-      <ul class="cgroup" ref={list} aria-label="Computers">
-        {all.map((c) => (
-          <Machine key={c.name} c={c} />
-        ))}
-      </ul>
-      {adding ? (
-        <PairForm
-          begun="inline"
-          cancel={() => setAdding(false)}
-          done={(c) => {
-            setAdding(false)
-            focusOn(list.current?.querySelector(`[data-name="${CSS.escape(c.name)}"] .crow-t`))
-          }}
-        />
-      ) : (
-        <Button class="add-comp" icon="plus" ref={add} onClick={() => setAdding(true)}>
-          Add computer
-        </Button>
-      )}
+      <div class="cpart">
+        <ul class="cgroup" ref={list} aria-label="Computers">
+          {all.map((c) => (
+            <Machine key={c.name} c={c} />
+          ))}
+        </ul>
+        <div class="adds">
+          <Fold open={!adding}>
+            <Button
+              size="sm"
+              icon="plus"
+              ref={add}
+              onClick={() => {
+                setOpened((n) => n + 1)
+                setAdding(true)
+              }}
+            >
+              Add computer
+            </Button>
+          </Fold>
+          <Fold open={adding} class="adds-box">
+            <PairForm
+              key={opened}
+              begun="inline"
+              cancel={() => setAdding(false)}
+              done={(c) => {
+                setAdding(false)
+                focusOn(list.current?.querySelector(`[data-name="${CSS.escape(c.name)}"] .crow-t`))
+              }}
+            />
+          </Fold>
+        </div>
+      </div>
       {all.map((c) => (
         <Access key={c.name} c={c} several={several} />
       ))}
@@ -375,7 +393,7 @@ function Devices({ c }: { c: Computer }) {
   const goes = asking ? paired(all, asking.id) : []
   const known = !!asking && fresh(read, asking.after)
   return (
-    <div class="devices-part" ref={part}>
+    <div class="cpart" ref={part}>
       <Fold open={!!read.error}>
         {read.error && (
           <p class="callout is-failed" role="status">
@@ -414,10 +432,8 @@ function Devices({ c }: { c: Computer }) {
           />
         ))}
       </ul>
-      <div class="devices-f">
-        <Invite c={c} />
-        <Ids rows={rows} mine={mine} />
-      </div>
+      <Invite c={c} />
+      <Ids rows={rows} mine={mine} />
     </div>
   )
 }
@@ -483,13 +499,13 @@ function DeviceRow({
 function Ids({ rows, mine }: { rows: readonly Device[]; mine: string }) {
   const [open, setOpen] = useState(false)
   return (
-    <div class={cls('ids', open && 'is-open')}>
-      <button class="disclose" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div class="ids">
+      <Button kind="plain" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span>
           Ids for <span class="mono">tmag auth</span>
         </span>
         <Icon name="chev-d" size="sm" />
-      </button>
+      </Button>
       <Fold open={open} class="ids-fold">
         <dl class="ids-list">
           {rows.map((d) => (
@@ -567,13 +583,13 @@ function Invite({ c }: { c: Computer }) {
 
   const until = made && new Date(made.expires).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   return (
-    <div class="invite">
+    <div class="invite adds">
       <Fold open={step === 'closed'}>
         <Button ref={opener} size="sm" icon="plus" data-lead disabled={!c.live.value} onClick={() => setOpen(true)}>
           Pair another device
         </Button>
       </Fold>
-      <Fold open={step !== 'closed'} class="invite-box">
+      <Fold open={step !== 'closed'} class="adds-box">
         <div class="pairing" ref={box}>
           {used ? (
             <>
