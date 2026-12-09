@@ -370,6 +370,10 @@ func main() {
 		allowed []*prompt
 		decided = make(chan decision)
 	)
+	// A session started again numbers on from the turns its transcript
+	// holds, so its turns and messages keep ids of their own, as an agent's
+	// do.
+	n = lastTurn(transcript, "t")
 	// begin starts a turn of the prompt; end ends the calls allowed to run
 	// until then, and their batch, and finishes the turn with its reply.
 	begin := func(in keyInput) {
@@ -802,6 +806,19 @@ func writeUpdate(agent, path, turn, id, text string) {
 		appendLine(path, map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": turn,
 			"item": map[string]any{"type": "AgentMessage", "id": id, "content": []map[string]string{{"type": "Text", "text": text}}, "phase": "commentary"}}})
 	}
+}
+
+// lastTurn is the number of the last turn, named prefix and its number,
+// that the transcript at path holds: 0 when it holds none.
+func lastTurn(path, prefix string) int {
+	b, _ := os.ReadFile(path)
+	last := 0
+	for _, m := range regexp.MustCompile(`"(?:promptId|turn_id|id)":"`+regexp.QuoteMeta(prefix)+`(\d+)"`).FindAllSubmatch(b, -1) {
+		if k, _ := strconv.Atoi(string(m[1])); k > last {
+			last = k
+		}
+	}
+	return last
 }
 
 // appendLine appends entry to the transcript at path as a JSON line, with
@@ -1398,7 +1415,7 @@ func (d *fakeDaemon) answer(c *svctest.Conn, m svctest.Message) {
 			_ = c.Reply(m.ID, map[string]any{"turn": map[string]string{"id": turn}}) // joins the active turn
 			return
 		}
-		d.n++
+		d.n = max(d.n, lastTurn(d.rollout(p.ThreadID), "turn-")) + 1
 		thread, turn := p.ThreadID, fmt.Sprintf("turn-%d", d.n)
 		writeTurn("codex", thread, d.rollout(thread), turn, prompt, "")
 		d.run(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": thread, "turn_id": turn})

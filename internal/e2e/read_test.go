@@ -219,3 +219,50 @@ func TestReadTurnsPagesBack(t *testing.T) {
 		})
 	}
 }
+
+// A session started again on its transcript, as a person who starts it
+// again or resumes it does, runs turns of ids of their own: read --turns
+// gives the turns before and after apart, each with its reply once, though
+// both had the same prompt.
+func TestReadTurnsOfASessionStartedAgain(t *testing.T) {
+	for _, agent := range []string{"claude", "codex", "pi"} {
+		t.Run(agent, func(t *testing.T) {
+			h := start(t)
+			env := map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1", "FAKE_TURN_MS": "50"}
+			first := h.spawn(h.dir, env, filepath.Join(bin, agent))
+			h.waitPane(first, "idle", "process")
+			if r := h.tmag("", "send", sidA[:8], "--wait", "hello"); r.code != 0 {
+				t.Fatalf("send: %d %s", r.code, r.out)
+			}
+			h.tmux("send-keys", "-t", first, "/quit", "Enter")
+			h.eventually("the session's end", func() bool {
+				_, ok := h.sessionOf(sidA)
+				return !ok
+			})
+			again := h.spawn(h.dir, env, filepath.Join(bin, agent))
+			h.waitPane(again, "idle", "process")
+			if r := h.tmag("", "send", sidA[:8], "--wait", "hello"); r.code != 0 {
+				t.Fatalf("send again: %d %s", r.code, r.out)
+			}
+			r := h.tmag("", "read", sidA[:8], "--turns", "5", "--json")
+			var doc struct {
+				Turns []transcript.Turn `json:"turns"`
+			}
+			if r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil || len(doc.Turns) != 2 || doc.Turns[0].ID == doc.Turns[1].ID {
+				t.Fatalf("read --turns 5: %d %s", r.code, r.out)
+			}
+			s, _ := h.sessionOf(sidA)
+			for i, turn := range doc.Turns {
+				if turn.Reply != "answered: hello" || !reflect.DeepEqual(turn.Prompts, []transcript.Prompt{{Text: "hello"}}) {
+					t.Fatalf("turn %d: %+v", i, turn)
+				}
+			}
+			if doc.Turns[1].ID != s.Turn {
+				t.Fatalf("the last turn is %s, the session's %s", doc.Turns[1].ID, s.Turn)
+			}
+			if r := h.tmag("", "read", sidA[:8], "--last"); r.code != 0 || r.out != "answered: hello\n" {
+				t.Fatalf("read --last: %d %q", r.code, r.out)
+			}
+		})
+	}
+}
