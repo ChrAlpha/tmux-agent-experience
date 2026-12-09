@@ -127,14 +127,17 @@ serves.
 | --- | --- |
 | `{"send":TEXT,"session":ID}` | gives TEXT to the model as a user message now: it starts a turn when idle, and joins the running one at its next step otherwise |
 | `{"interrupt":true,"session":ID}` | stops the running turn, then reports `Stop` or `Interrupt`; refuses `idle` when no turn runs, or `unsupported` |
-| `{"turns":N,"session":ID}` | answers `{"ok":true,"turns":[…]}`: its last N turns, oldest first, each `{"id":TURN,"prompts":[{"text":TEXT}],"reply":TEXT}`, the prompt that started it first; the last may still run; refuses `unsupported` when it keeps none |
+| `{"turns":N,"session":ID}` | answers `{"ok":true,"turns":[…]}`: its last N turns, oldest first, each `{"id":TURN,"prompts":[{"text":TEXT}],"reply":TEXT}`, the prompt that started it first, its reply `""` while it runs; optionally with `since` and `until` (RFC 3339), when it started and when it ended or last wrote, and `updates`, `[{"text":TEXT,"at":TIME}]`, what your agent wrote in it on its way other than its reply, oldest first; the last may still run; refuses `unsupported` when it keeps none |
 
 A prompt another agent sends starts with a line tmag writes, `[tmag] From
 AGENT SESSION, another agent.` and what to do with it: give it to your model
 as it is. `read --last` reads the reply of the turn your hooks named last
-through the turns request, `read --turns` up to 20 turns, each text cut at
-16 KiB, and `read --turn` one of those 20 whole; tmag prints them and keeps
-nothing. Answer a turns request with no more than 64 MiB.
+through the turns request, `read --turns` up to 20 turns, each prompt and
+reply cut at 16 KiB and of each turn's updates the last 20, each cut at
+2 KiB, and `read --turn` one of those 20 whole; tmag prints them and keeps
+nothing. A read of the turns before one, `read --turns --before`, is
+refused `unsupported`: the turns request gives the last ones only. Answer
+a turns request with no more than 64 MiB.
 
 Your agent's tools run their commands below its process, so a `tmag` command
 your model runs is your agent's: tmag writes its first line and names your
