@@ -177,6 +177,21 @@ test('grows a menu out of the control that opened it, beside it in the top layer
     return items.length > 1 && document.activeElement === items.at(-1)
   })
   expect(kept).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  // Escape as it opens, the focus still on its control, closes it and not
+  // the sheet.
+  const shut = await token.evaluate(async (e) => {
+    ;(e as HTMLElement).click()
+    await Promise.resolve()
+    const opened = !!document.querySelector('.pop:popover-open')
+    e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    return opened && !document.querySelector('.pop:popover-open')
+  })
+  expect(shut).toBe(true)
+  await expect(token).toHaveAttribute('aria-expanded', 'false')
+  await expect(sheet(page)).toBeVisible()
+  await expect(page.locator('.ov.out')).toHaveCount(0)
 })
 
 test("keeps each of a sentence's menus inside the window, wherever its word sits", async ({ page }) => {

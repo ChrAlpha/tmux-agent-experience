@@ -1,5 +1,5 @@
 import { type ComponentChildren, createContext, type Ref } from 'preact'
-import { useCallback, useContext, useId, useRef, useState } from 'preact/hooks'
+import { useCallback, useContext, useEffect, useId, useRef, useState } from 'preact/hooks'
 import { cls } from './cls'
 import { Icon } from './Icon'
 
@@ -61,15 +61,22 @@ export function Pop({
     if (e.newState !== 'open' || !el || el.contains(document.activeElement)) return
     el.querySelector<HTMLElement>(focusable)?.focus({ preventScroll: true })
   }
-  // Escape closes the popover, and nothing under it: a sheet it opened on
-  // stays. Arrows move between a menu's choices.
-  const keys = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
+  // Escape closes the popover while it shows, the focus in it or still on
+  // its control, and nothing under it: a sheet it opened on stays.
+  const root = useRef<HTMLSpanElement>(null)
+  useEffect(() => {
+    const el = root.current
+    const dismiss = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !pop.current?.matches(':popover-open')) return
       e.preventDefault()
       e.stopPropagation()
       close()
-      return
     }
+    el?.addEventListener('keydown', dismiss)
+    return () => el?.removeEventListener('keydown', dismiss)
+  }, [close])
+  // Arrows move between a menu's choices.
+  const keys = (e: KeyboardEvent) => {
     if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
     const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]') ?? [])]
     if (!items.length) return
@@ -92,7 +99,7 @@ export function Pop({
     <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
   )
   return (
-    <span class="pop-anchor" style={{ '--anchor': `--${id}` }}>
+    <span ref={root} class="pop-anchor" style={{ '--anchor': `--${id}` }}>
       {anchor({
         open,
         toggle: () => pop.current?.togglePopover(),
