@@ -33,18 +33,25 @@ test('slides a page in whole, as tall as the screen, as the person goes on to it
   const coming = seen(page, '.p-layer.in-push')
   const leaving = seen(page, '.p-layer.out-push')
   await tap(page, api)
-  for (const layer of [await coming, await leaving]) {
+  // As they move, both pages are drawn whole: no blank screen the page
+  // that comes then snaps over.
+  for (const [layer, move] of [
+    [await coming, 'push-in'],
+    [await leaving, 'push-out'],
+  ] as const) {
+    expect(layer.names).toContain(move)
     expect(layer.height).toBe(tall)
     expect(layer.pages).toEqual([tall])
   }
-  // Mid-move, the page that comes is on its way across the screen, and
-  // drawn: no blank screen it then snaps over.
-  expect((await coming).x).toBeGreaterThan(0)
   await expect(page).toHaveURL(new RegExp(`s/${api.session}$`))
   const under = seen(page, '.p-layer.in-pop')
   const back = seen(page, '.p-layer.out-pop')
   await page.getByRole('button', { name: 'Back', exact: true }).click()
-  for (const layer of [await under, await back]) {
+  for (const [layer, move] of [
+    [await under, 'pop-under'],
+    [await back, 'pop-out'],
+  ] as const) {
+    expect(layer.names).toContain(move)
     expect(layer.height).toBe(tall)
     expect(layer.pages).toEqual([tall])
   }
