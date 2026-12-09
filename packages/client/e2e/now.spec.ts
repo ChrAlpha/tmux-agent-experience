@@ -398,50 +398,64 @@ test('sets a session an agent started under it as the list starts, and says on a
   const sid = '0d200000-0000-7000-8000-00000000002d'
   const started = startable({ FAKE_SESSION: sid, FAKE_HOOKS: '1' })
   const reviewer = (p: Page) => p.locator('li.row', { has: p.locator(`a[href$="s/${sid}"]`) })
+  // whole says whether all of an element shows, inside the line it stands on.
+  const whole = (at: Locator) =>
+    expect
+      .poll(() =>
+        at.evaluate((e) => {
+          const line = (e.closest('.row-tie') as HTMLElement).getBoundingClientRect()
+          const it = e.getBoundingClientRect()
+          return e.scrollWidth <= e.clientWidth && it.left >= line.left && it.right <= line.right + 0.5
+        }),
+      )
+      .toBe(true)
   try {
     await paired(page)
     await page.goto('/')
     const cwd = session(api)?.cwd
-    tmux(
-      'send-keys',
-      '-t',
-      `main:${api.name}`,
-      `tmag start claude --dir ${cwd} --name reviewer --reply sleep on it`,
-      'Enter',
-    )
+    const at = `main:${api.name}`
+    tmux('send-keys', '-t', at, `tmag start claude --dir ${cwd} --name reviewer --reply sleep on it`, 'Enter')
     await expect(reviewer(page)).toHaveAttribute('data-glyph', 'working', { timeout: 20_000 })
     await idle(api)
-    person(`tmag send ${api.session} 'sleep a while'`)
+    tmux('send-keys', '-t', at, `tmag send ${web.session} --reply sleep on the parser`, 'Enter')
+    await expect(row(page, web)).toHaveAttribute('data-glyph', 'working', { timeout: 15_000 })
+    await idle(api)
+    person(
+      `tmag send ${api.session} 'sleep while its reviewers look over every label of the page for one off its middle'`,
+    )
     await expect(row(page, api)).toHaveAttribute('data-glyph', 'working', { timeout: 15_000 })
-    // By state, as the list starts, it comes right after the session that
-    // started it while both work, set in, which says it started it only to
-    // what reads the page aloud.
+    // By state, as the list starts, a session comes right after the session
+    // that started it while both work, set in, which says it started it only
+    // to what reads the page aloud; one it asked and did not start keeps its
+    // own place.
     const desk = await desktop(browser)
     await desk.page.goto('/')
     for (const p of [page, desk.page]) {
       const links = region(p, 'Working').locator('li.row .row-link')
-      await expect(links).toHaveCount(2, { timeout: 15_000 })
+      await expect(links).toHaveCount(3, { timeout: 15_000 })
       await expect(links.nth(0)).toHaveAttribute('href', new RegExp(`s/${api.session}$`))
       await expect(links.nth(1)).toHaveAttribute('href', new RegExp(`s/${sid}$`))
+      await expect(links.nth(2)).toHaveAttribute('href', new RegExp(`s/${web.session}$`))
       await expect(reviewer(p)).toHaveClass(/inset/)
+      await expect(row(p, web)).not.toHaveClass(/inset/)
       await expect(reviewer(p).locator('.row-main > .hidden')).toHaveText(/^started by /)
       await expect(reviewer(p).locator('.row-meta')).not.toHaveText(/^\s*·/)
-      // That it owes the session that started it a reply stands on a line
-      // of its own, whole, naming it as its own row does.
+      // How each is tied stands on a line of its own, naming the other as
+      // its own row does: how, whole, then the name, cut as its row's title
+      // is, then how many more are tied the same way, whole.
       await tied(reviewer(p), 'owes a reply to', row(p, api))
-      await expect
-        .poll(() =>
-          reviewer(p)
-            .locator('.row-tie-t')
-            .evaluate((e) => e.scrollWidth <= e.clientWidth),
-        )
-        .toBe(true)
-      await tied(row(p, api), 'asked', reviewer(p))
+      await tied(row(p, web), 'owes a reply to', row(p, api))
+      await whole(reviewer(p).locator('.row-tie-w'))
+      await expect(row(p, api).locator('.row-tie')).toContainText(/^asked .+ \+1$/)
+      for (const w of await row(p, api).locator('.row-tie-w').all()) await whole(w)
     }
     await desk.context.close()
   } finally {
     started.stop()
+    tmux('send-keys', '-t', `main:${web.name}`, '/end', 'Enter')
     tmux('send-keys', '-t', `main:${api.name}`, '/end', 'Enter')
+    await idle(web)
+    tmux('send-keys', '-t', `main:${web.name}`, `tmag reply ${api.session} done`, 'Enter')
   }
 })
 

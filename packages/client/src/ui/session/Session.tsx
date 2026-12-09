@@ -265,6 +265,7 @@ function More({ c, s, toScreen }: { c: Computer; s: Session; toScreen: () => voi
     <Pop
       align="right"
       label="More"
+      class="sh-more"
       anchor={(a) => (
         <IconButton
           ref={a.ref}
@@ -296,7 +297,9 @@ function More({ c, s, toScreen }: { c: Computer; s: Session; toScreen: () => voi
       {all.map((t) => (
         <Item key={`${t.text}/${t.s.agent}/${t.s.id}`} onSelect={() => go({ name: 'session', at: c.name, id: t.s.id })}>
           <Icon name="link" />
-          {t.text} <Called c={c} s={t.s} here={s} />
+          <span class="sh-tie">
+            {t.text} <Called c={c} s={t.s} here={s} />
+          </span>
         </Item>
       ))}
       {(starts || ends) && <Sep />}

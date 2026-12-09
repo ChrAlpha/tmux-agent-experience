@@ -481,7 +481,9 @@ function Who({ c, s, p }: { c: Computer; s: Session | undefined; p: Prompt }) {
   const other = by.session ? find(c.view.value, by.session) : undefined
   return other ? (
     <>
-      <Called c={c} s={other} here={s} />
+      <span class="p-who">
+        <Called c={c} s={other} here={s} />
+      </span>
       <span class="dot">·</span>
       <Tag agent={by.agent} />
     </>

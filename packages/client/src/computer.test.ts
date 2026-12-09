@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Computer, type Hooks } from './computer'
 import type { ChangesDoc, InfoDoc } from './contract'
 import { anchor, lines } from './patch'
+import { apply, empty } from './view'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -574,6 +575,83 @@ describe('pulse', () => {
 
 // What a place agents left holds is read once each time tmag names a later
 // time an agent ran there.
+describe('last turn', () => {
+  afterEach(() => vi.useRealTimers())
+
+  // A Claude Code session that ended turn t2, as tmag reports it, of a computer that reads its
+  // last turn as given: one that lags what tmag reports, or the turn whole.
+  function lastOf(given: { id: string; reply: string }) {
+    vi.useFakeTimers({ now: 1_000_000 })
+    let turn = given
+    const read = vi.fn<typeof globalThis.fetch>(async () =>
+      answer({ schema: 'tmag/v2', turns: [{ prompts: [{ text: 'go' }], ...turn }] }),
+    )
+    vi.stubGlobal('fetch', read)
+    const c = new Computer({ name: '', credential }, hooks)
+    c.view.value = apply(empty, {
+      type: 'snapshot',
+      seq: 1,
+      sessions: [{ id: 's1', agent: 'claude', state: 'idle', turn: 't2' }],
+      panes: [],
+    })
+    // ended reports the session's next turn ended, and has its reads give it whole.
+    const ended = () => {
+      turn = { id: 't3', reply: 'done' }
+      c.view.value = apply(c.view.value, {
+        type: 'event',
+        event: {
+          seq: 2,
+          time: '2026-12-09T00:00:00Z',
+          agent: 'claude',
+          session: 's1',
+          event: 'Stop',
+          state: 'idle',
+          turn: 't3',
+        },
+      })
+    }
+    return { c, read, ended }
+  }
+
+  it('reads a last turn that lags what tmag reports again three times, however many ask for it, when', async () => {
+    const { c, read } = lastOf({ id: 't1', reply: 'earlier' })
+    c.loadLast('s1', 'idle//t2/')
+    await vi.advanceTimersByTimeAsync(1500)
+    // The session shows somewhere else meanwhile, as another names it.
+    c.loadLast('s1', 'idle//t2/')
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(read).toHaveBeenCalledTimes(4)
+    // Asked once more after, it reads nothing more for the same state and turn.
+    c.loadLast('s1', 'idle//t2/')
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(read).toHaveBeenCalledTimes(4)
+    // A later state reads again.
+    c.loadLast('s1', 'working//t3/')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(read).toHaveBeenCalledTimes(5)
+  })
+
+  it('reads a last turn once where it is the turn tmag reports, with its reply', async () => {
+    const { c, read } = lastOf({ id: 't2', reply: 'done' })
+    c.loadLast('s1', 'idle//t2/')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(c.latest('s1')?.reply).toBe('done')
+  })
+
+  it('stops reading a lagging turn again once the session is in another state', async () => {
+    const { c, read, ended } = lastOf({ id: 't2', reply: '' })
+    c.loadLast('s1', 'idle//t2/')
+    await vi.advanceTimersByTimeAsync(1500)
+    ended()
+    c.loadLast('s1', 'idle//t3/')
+    await vi.advanceTimersByTimeAsync(5000)
+    // Its first read and one again for the first state, then the later state's, which lags no more.
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(c.latest('s1')?.reply).toBe('done')
+  })
+})
+
 describe('left', () => {
   it('reads what a place changed once for each time a session last ran there', async () => {
     const asked: string[] = []

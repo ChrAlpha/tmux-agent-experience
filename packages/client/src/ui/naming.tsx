@@ -3,7 +3,7 @@ import type { Computer } from '../computer'
 import type { Session, Turn } from '../contract'
 import { snippet, unprompted } from '../places'
 import { type Entry, labelOf, whereIs } from '../store'
-import { agentName, run, unwritten } from '../view'
+import { agentName, run } from '../view'
 
 // How a session is named wherever it shows, a list's row, its own head and
 // what another session's says of it alike: by the window's label the person
@@ -35,35 +35,17 @@ export function toldOf(e: Entry, last: Turn | null | undefined, screen = false):
 export const nameOf = (e: Entry, last: Turn | null | undefined, screen = false): string =>
   toldOf(e, last, screen) || whereIs(e)?.name || e.s.id.slice(0, 8)
 
-// current is the last turn read when it is the turn tmag reports the session
-// in, or tmag names none.
-const current = (s: Session, last: Turn | null): Turn | null => (last && (!s.turn || last.id === s.turn) ? last : null)
-
 // useLast reads a session's last turn, which names it, for its row and for
 // what another session's says of it, as its state or turn changes, or,
 // while it works, what its sessions run says tmag heard from it later, as
-// it does while it writes on its way to its reply; and again every second,
-// three times, while the transcript does not show yet the turn tmag
-// reports, or the reply to it once it ended, as Claude Code may write after
-// its Stop hook.
+// it does while it writes on its way to its reply.
 export function useLast({ c, s }: Entry): Turn | null | undefined {
   const heard = s.state === 'working' ? run(c.pulse.value.value, s)?.last_hook_at : undefined
   const at = `${s.state}/${s.kind}/${s.turn}/${heard ?? ''}`
-  const last = c.latest(s.id)
-  const late = !!s.turn && last !== undefined && (!current(s, last) || (!!last && unwritten(s, [last])))
   useEffect(() => {
     if (c.can('read')) c.loadLast(s.id, at)
   }, [c, s.id, at])
-  useEffect(() => {
-    if (!late || !c.can('read')) return
-    let n = 0
-    const again = setInterval(() => {
-      if (++n > 3) clearInterval(again)
-      else c.loadLast(s.id, `${at}/${n}`)
-    }, 1000)
-    return () => clearInterval(again)
-  }, [c, s.id, at, late])
-  return last
+  return c.latest(s.id)
 }
 
 // placed names another session by where it runs, from a session here: in

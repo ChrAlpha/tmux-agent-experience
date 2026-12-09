@@ -157,13 +157,11 @@ export function SessionRow({
           {tie && (
             <span class="row-tie">
               <Icon name="link" size="xs" />
-              <span class="row-tie-t">
-                {tie.text}{' '}
-                <span class="row-tie-n">
-                  <Called c={c} s={tie.s} here={s} />
-                </span>
-                {alike ? ` +${alike}` : ''}
+              <span class="row-tie-w">{tie.text} </span>
+              <span class="row-tie-n">
+                <Called c={c} s={tie.s} here={s} />
               </span>
+              {alike > 0 && <span class="row-tie-w"> +{alike}</span>}
             </span>
           )}
           {word && <span class="row-word">{snippet(word.text, 200)}</span>}

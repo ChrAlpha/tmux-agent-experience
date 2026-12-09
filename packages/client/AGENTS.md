@@ -46,12 +46,12 @@ and how to set it up.
   agent's title, as it shows and under a turn that runs, every two seconds
   while the page's window has the focus, every six while it shows without
   it, and at once as it gets the focus back or shows again; and turns, or
-  a list's last turn, every second, three times, while they lag what tmag
-  reported. Every request but the watch has a deadline, a little over the
-  time tmag serve takes at most to answer it (`src/api.ts`): a read past it
-  failed, and a control action whose answer is lost, or does not come by
-  then, is an unknown outcome: the page says so and never tries again by
-  itself.
+  a session's last turn, every second, three times, while they lag what
+  tmag reported, however many places show it. Every request but the watch
+  has a deadline, a little over the time tmag serve takes at most to answer
+  it (`src/api.ts`): a read past it failed, and a control action whose
+  answer is lost, or does not come by then, is an unknown outcome: the page
+  says so and never tries again by itself.
 - **It counts only what tmag proves waits on the person.** The title, the
   icon, the status line's counts, the list's Needs you and its review, the
   heads-up and the way on to the next session count a
