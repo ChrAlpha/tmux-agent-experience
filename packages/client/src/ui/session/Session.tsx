@@ -7,7 +7,7 @@ import type { Session } from '../../contract'
 import { tilde, type Where } from '../../places'
 import { words } from '../../requests'
 import type { View } from '../../route'
-import { called, computers, glyph, go, now, reviewing, title, waits, whereIs } from '../../store'
+import { computers, glyph, go, now, reviewing, title, waits, whereIs } from '../../store'
 import { agentName, ago, asOf, find, paneOf, run, shared, status, ties } from '../../view'
 import { ChangesLens } from '../changes/Changes'
 import { wide } from '../frame'
@@ -20,7 +20,7 @@ import { Item, Pop, Sep } from '../kit/Pop'
 import { useRereads } from '../kit/pace'
 import { Seg } from '../kit/Seg'
 import { Tag } from '../kit/Tag'
-import { nameOf } from '../naming'
+import { Called, nameOf } from '../naming'
 import { ScreenLens } from '../screen/Screen'
 import { Page, Stage } from '../shell/Frame'
 import { Leaving } from '../shell/state'
@@ -296,7 +296,7 @@ function More({ c, s, toScreen }: { c: Computer; s: Session; toScreen: () => voi
       {all.map((t) => (
         <Item key={`${t.text}/${t.s.agent}/${t.s.id}`} onSelect={() => go({ name: 'session', at: c.name, id: t.s.id })}>
           <Icon name="link" />
-          {t.text} {called(c, t.s, s)}
+          {t.text} <Called c={c} s={t.s} here={s} />
         </Item>
       ))}
       {(starts || ends) && <Sep />}

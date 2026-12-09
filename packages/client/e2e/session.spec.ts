@@ -1176,13 +1176,14 @@ test('goes from a session to the sessions it is tied to, from its menu, and back
   tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} --reply review the parser`, 'Enter')
   const more = page.getByRole('button', { name: 'More', exact: true })
   await more.click()
-  const owes = page.getByRole('menuitem', { name: 'owes a reply to api' })
+  // Each names the other session as its own head does.
+  const owes = page.getByRole('menuitem', { name: /^owes a reply to tmag send / })
   await expect(owes).toBeVisible({ timeout: 15_000 })
   await owes.click()
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await alone(page, /^tmag send /)
   await more.click()
-  await expect(page.getByRole('menuitem', { name: 'asked web' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'asked review the parser' })).toBeVisible()
   await page.keyboard.press('Escape')
   // Back goes to the session it came from.
   await back(page)
@@ -1193,6 +1194,19 @@ test('goes from a session to the sessions it is tied to, from its menu, and back
   await more.click()
   await expect(owes).toHaveCount(0, { timeout: 15_000 })
   await page.keyboard.press('Escape')
+})
+
+test('says which agent sent a Codex session a prompt, as the line tmag wrote over it does', async ({ page }) => {
+  await paired(page)
+  tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} review the parser`, 'Enter')
+  await idle(api)
+  await idle(web)
+  await open(page, web)
+  // Codex's transcript names no sender: the line tmag wrote says, and goes.
+  const peer = page.locator('.p.is-from').last()
+  await expect(peer.locator('.p-tag')).toContainText('claude', { timeout: 15_000 })
+  await expect(peer.locator('.p-tag')).not.toContainText('You')
+  await expect(peer.locator('.p-text')).toHaveText('review the parser')
 })
 
 test('decides each of what a session asks at once, one after another from the bar', async ({ page }) => {

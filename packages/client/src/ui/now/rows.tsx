@@ -1,12 +1,10 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect } from 'preact/hooks'
 import { treeOf } from '../../attention'
-import type { Session, Turn } from '../../contract'
 import { snippet, tilde, type Where } from '../../places'
 import { hash, type Route } from '../../route'
 import {
   type Bare,
-  called,
   computers,
   type Entry,
   glyph,
@@ -19,13 +17,13 @@ import {
   whereIs,
 } from '../../store'
 import { lastWord } from '../../turns'
-import { agentName, ago, clock, failure, helpers, run, status, step, ties, unwritten } from '../../view'
+import { agentName, ago, clock, failure, helpers, status, step, ties } from '../../view'
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Meta } from '../kit/Meta'
 import { Tag } from '../kit/Tag'
-import { toldOf } from '../naming'
+import { Called, toldOf, useLast } from '../naming'
 
 // The rows of the list: a session, a pane whose agent shows no session yet,
 // and a place agents left. Each is one link, its glyph, a title over a line
@@ -34,36 +32,6 @@ import { toldOf } from '../naming'
 
 /** Whether the route shows what a row opens. */
 const opens = (r: Route, to: Route) => hash(r) === hash(to)
-
-// current is the last turn read when it is the turn tmag reports the session
-// in, or tmag names none.
-const current = (s: Session, last: Turn | null): Turn | null => (last && (!s.turn || last.id === s.turn) ? last : null)
-
-// useLast reads a session's last turn for the list as its state or turn
-// changes, or, while it works, what its sessions run says tmag heard from
-// it later, as it does while it writes on its way to its reply; and again
-// every second, three times, while the transcript does not show yet the
-// turn tmag reports, or the reply to it once it ended, as Claude Code may
-// write after its Stop hook.
-function useLast({ c, s }: Entry): Turn | null | undefined {
-  const heard = s.state === 'working' ? run(c.pulse.value.value, s)?.last_hook_at : undefined
-  const at = `${s.state}/${s.kind}/${s.turn}/${heard ?? ''}`
-  const last = c.latest(s.id)
-  const late = !!s.turn && last !== undefined && (!current(s, last) || (!!last && unwritten(s, [last])))
-  useEffect(() => {
-    if (c.can('read')) c.loadLast(s.id, at)
-  }, [c, s.id, at])
-  useEffect(() => {
-    if (!late || !c.can('read')) return
-    let n = 0
-    const again = setInterval(() => {
-      if (++n > 3) clearInterval(again)
-      else c.loadLast(s.id, `${at}/${n}`)
-    }, 1000)
-    return () => clearInterval(again)
-  }, [c, s.id, at, late])
-  return last
-}
 
 // spot says where in its project a session runs: the project and its
 // branch, or only the branch where the title names the project already.
@@ -127,10 +95,11 @@ function doing(e: Entry): ComponentChildren[] {
 /**
  * A session's row: named by the window's label the person or a start gave
  * it, else by what it says it works on, else by what its last turn was
- * asked, else by where it runs (its agent, in its project's section); while
- * it works, what its agent wrote last on its way, in a line. A row set
- * under the session that started it says so only to what reads the page
- * aloud.
+ * asked, else by where it runs (its agent, in its project's section); how
+ * it is tied to another session, on a line of its own that no other words
+ * cut; while it works, what its agent wrote last on its way, in a line. A
+ * row set under the session that started it says so only to what reads the
+ * page aloud.
  */
 export function SessionRow({
   e,
@@ -172,16 +141,31 @@ export function SessionRow({
         </span>
         <span class="row-main">
           <span class="row-title">{name}</span>
+          {by && (
+            <span class="hidden">
+              started by <Called c={c} s={by.s} here={s} />
+            </span>
+          )}
           <Meta
             parts={[
-              by && <span class="hidden">started by {called(c, by.s, s)}</span>,
               !(inProject && !told) && <Tag agent={s.agent} />,
               spot(w, inProject || !told),
               ...doing(e),
-              tie && `${tie.text} ${called(c, tie.s, s)}${alike ? ` +${alike}` : ''}`,
               several && !inProject && title(c),
             ]}
           />
+          {tie && (
+            <span class="row-tie">
+              <Icon name="link" size="xs" />
+              <span class="row-tie-t">
+                {tie.text}{' '}
+                <span class="row-tie-n">
+                  <Called c={c} s={tie.s} here={s} />
+                </span>
+                {alike ? ` +${alike}` : ''}
+              </span>
+            </span>
+          )}
           {word && <span class="row-word">{snippet(word.text, 200)}</span>}
         </span>
         <When live={live} at={s.since} heard={c.heard.value} />

@@ -30,7 +30,7 @@ import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
 import { Item, Pop } from '../kit/Pop'
 import { Page, Stage } from '../shell/Frame'
-import { byState, byTeam, type Grouping, groupings } from './groups'
+import { byState, byTeam, type Grouping, groupings, thread } from './groups'
 import { leftBy, PaneRow, PlaceRow, ranAgo, SessionRow } from './rows'
 
 export { PlaceView } from './Place'
@@ -389,7 +389,8 @@ const key = (e: { c: Computer; s: { agent: string; id: string } }) => `${e.c.nam
 const paneKey = (b: { c: Computer; p: { server: string; id: string } }) => `${b.c.name}/${b.p.server}/${b.p.id}`
 
 // ByState lists what works, quiet and starting agents among it, then what
-// rests, folded until the person shows it.
+// rests, folded until the person shows it; in each, a session right after
+// the session that started it, set in.
 function ByState() {
   const { rows, panes } = rest()
   const { working, idle } = byState(rows, glyph)
@@ -397,8 +398,8 @@ function ByState() {
     <>
       {working.length + panes.length > 0 && (
         <Sec label="Working" count={working.length + panes.length}>
-          {working.map((e) => (
-            <SessionRow key={key(e)} e={e} />
+          {working.map(({ e, inset }) => (
+            <SessionRow key={key(e)} e={e} inset={inset} />
           ))}
           {panes.map((b) => (
             <PaneRow key={paneKey(b)} b={b} />
@@ -407,8 +408,8 @@ function ByState() {
       )}
       {idle.length > 0 && (
         <Sec label="Idle" count={idle.length} shows={idleShown}>
-          {idle.map((e) => (
-            <SessionRow key={key(e)} e={e} />
+          {idle.map(({ e, inset }) => (
+            <SessionRow key={key(e)} e={e} inset={inset} />
           ))}
         </Sec>
       )}
@@ -493,13 +494,14 @@ function ByTeam() {
 
 // ByComputer lists each computer the page works with, whether it answers,
 // as of when it last did where it does not, and its sessions that do not
-// wait on the person and its panes.
+// wait on the person, each right after the session that started it, set
+// in, and its panes.
 function ByComputer() {
   const { rows, panes } = rest()
   return (
     <>
       {computers.value.map((c) => {
-        const mine = rows.filter((e) => e.c === c)
+        const mine = thread(rows.filter((e) => e.c === c))
         const its = panes.filter((b) => b.c === c)
         const off = silent(c)
         const version = c.info.value?.version
@@ -521,8 +523,8 @@ function ByComputer() {
             extra={health && <span class={cls('sec-health', off && 'is-off')}>{health}</span>}
             count={mine.length + its.length}
           >
-            {mine.map((e) => (
-              <SessionRow key={key(e)} e={e} />
+            {mine.map(({ e, inset }) => (
+              <SessionRow key={key(e)} e={e} inset={inset} />
             ))}
             {its.map((b) => (
               <PaneRow key={paneKey(b)} b={b} />

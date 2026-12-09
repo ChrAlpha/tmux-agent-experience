@@ -112,6 +112,29 @@
   .row-time:empty {
     min-width: 0;
   }
+  /* Another session it is tied to, on a line of its own that no other words
+     cut, named as its own row names it. */
+  .row-tie {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  .row-tie-t {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row-tie-n {
+    color: var(--text-2);
+  }
+  [data-density="coarse"] .row-tie {
+    font-size: 13.5px;
+    line-height: 18px;
+  }
   /* What a working agent wrote last, in its words, under what says it works. */
   .row-word {
     font-size: 12.5px;

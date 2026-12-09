@@ -346,23 +346,6 @@ export const labelOf = (e: Entry) => label(e.c.view.value, e.s, saidBy(whereIs(e
 // says more than its place does.
 export const paneLabel = (b: Bare) => windowLabel(b.p, saidBy(paneWhere(b), b.p.cwd))
 
-// called names another session of computer c in what is said of it from
-// here: by its window's label; else, in the same project, by its branch
-// where that differs, or its agent where that does, or else its id; else
-// by its project, or its id; "an agent" when the page shows it not.
-export function called(c: Computer, other: Session | undefined, here?: Session): string {
-  if (!other) return 'an agent'
-  const w = whereIs({ c, s: other })
-  const name = labelOf({ c, s: other })
-  if (name) return name
-  const h = here && whereIs({ c, s: here })
-  if (w && h && w.root === h.root) {
-    if (w.branch && w.branch !== h.branch) return w.branch
-    return other.agent !== here?.agent ? agentName(other.agent) : other.id.slice(0, 8)
-  }
-  return w?.name ?? other.id.slice(0, 8)
-}
-
 /**
  * A project of a computer: the sessions that run in it and do not wait on
  * the person, each after the one that started it; those that wait, which
