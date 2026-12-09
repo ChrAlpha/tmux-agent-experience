@@ -610,6 +610,9 @@
     animation: pop-out var(--d-1) var(--ease-exit) forwards;
     pointer-events: none;
   }
+  .pop-up.out {
+    animation-name: pop-out-up;
+  }
   @keyframes pop-in {
     from {
       opacity: 0;
@@ -625,7 +628,13 @@
   @keyframes pop-out {
     to {
       opacity: 0;
-      transform: scale(0.97);
+      transform: scale(0.96) translateY(-4px);
+    }
+  }
+  @keyframes pop-out-up {
+    to {
+      opacity: 0;
+      transform: scale(0.96) translateY(4px);
     }
   }
   /* A control stays pressed while what it opened shows. */

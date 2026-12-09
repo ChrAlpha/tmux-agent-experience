@@ -36,8 +36,8 @@ test('slides a page in whole, as tall as the screen, as the person goes on to it
   // As they move, both pages are drawn whole: no blank screen the page
   // that comes then snaps over.
   for (const [layer, move] of [
-    [await coming, 'push-in'],
-    [await leaving, 'push-out'],
+    [await coming, 'page-push-in'],
+    [await leaving, 'page-push-out'],
   ] as const) {
     expect(layer.names).toContain(move)
     expect(layer.height).toBe(tall)
@@ -48,8 +48,8 @@ test('slides a page in whole, as tall as the screen, as the person goes on to it
   const back = seen(page, '.p-layer.out-pop')
   await page.getByRole('button', { name: 'Back', exact: true }).click()
   for (const [layer, move] of [
-    [await under, 'pop-under'],
-    [await back, 'pop-out'],
+    [await under, 'page-pop-under'],
+    [await back, 'page-pop-out'],
   ] as const) {
     expect(layer.names).toContain(move)
     expect(layer.height).toBe(tall)
@@ -136,11 +136,17 @@ test('grows a menu out of the control that opened it, which shows it is open, an
   expect(menu.names.some((n) => n.startsWith('pop-in'))).toBe(true)
   await expect(token).toHaveAttribute('aria-expanded', 'true')
   expect(await looks()).not.toBe(closed)
+  await page.getByRole('menu').evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)))
+  const rest = await page.getByRole('menu').boundingBox()
   const closing = seen(page, '.pop.out')
   await page.keyboard.press('Escape')
   const shut = await closing
   expect(shut.names).toContain('pop-out')
   expect(shut.inert).toBe(true)
+  // It goes back the way it came, into its control's corner: up toward
+  // the control, and never aside.
+  expect(shut.x).toBeCloseTo(rest?.x ?? Number.NaN, 0)
+  expect(shut.y).toBeLessThan(rest?.y ?? Number.NaN)
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(sheet(page)).toBeVisible()
 })

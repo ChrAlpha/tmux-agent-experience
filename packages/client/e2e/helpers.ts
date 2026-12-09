@@ -473,14 +473,15 @@ export interface Seen {
   names: string[]
   pages: number[]
   x: number
+  y: number
 }
 
 // seen waits in the page for the first frame selector matches, and gives
 // what it was some 60 ms later, or on the last frame it showed if it went
-// sooner: its height, the heights of the pages in it, how far it had moved
-// across, the animations it and what it holds played on any of those
-// frames, however few the browser drew, and whether it took any press. It
-// is what moves, which shows only as it does.
+// sooner: its height, the heights of the pages in it, where it had moved
+// to, across and down, the animations it and what it holds played on any
+// of those frames, however few the browser drew, and whether it took any
+// press. It is what moves, which shows only as it does.
 export const seen = (page: Page, selector: string) =>
   page.evaluate(
     (selector) =>
@@ -501,6 +502,7 @@ export const seen = (page: Page, selector: string) =>
               names: [...names],
               pages: [...e.querySelectorAll('.p-page')].map((p) => p.getBoundingClientRect().height),
               x: r.left,
+              y: r.top,
             }
             if (now - from >= 60) return done(last)
           }

@@ -230,7 +230,7 @@ test('raises what it started in place of the sheet, which goes the way it came, 
   await startButton(page).click()
   // The session rises in place of the page the sheet covered, as the sheet
   // goes down the way it came.
-  expect((await rising).names).toContain('up-in')
+  expect((await rising).names).toContain('page-up-in')
   expect((await going).names).toEqual(expect.arrayContaining(['fade-out', 'sheet-out-p']))
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await expect(page.locator('.ov')).toHaveCount(0)
