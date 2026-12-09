@@ -424,21 +424,24 @@
   .strip .db-detail {
     color: var(--ink-dim);
   }
-  .strip .db-label:hover {
-    background: var(--ink-line);
+  @media (hover: hover) {
+    .strip .db-label:hover {
+      background: var(--ink-line);
+    }
   }
   .strip-n {
     padding: 0 4px;
     color: var(--ink-dim);
     font-size: 13px;
   }
-  .strip .strip-go,
-  .strip .strip-go:hover:not(:disabled) {
+  .strip .strip-go {
     height: 40px;
     color: var(--ink-accent);
   }
-  .strip .strip-go:hover:not(:disabled) {
-    background: var(--ink-line);
+  @media (hover: hover) {
+    .strip .strip-go:hover:not(:disabled) {
+      background: var(--ink-line);
+    }
   }
   .p-page.on-ink > .toast {
     bottom: calc(var(--inkbar-h, 0px) + 14px);
@@ -453,9 +456,6 @@
   .busy :is(.keyline, .keybar, .pkeys) .key:disabled {
     opacity: 1;
     cursor: progress;
-  }
-  .key:disabled:hover {
-    background: var(--ink-key);
   }
   .ink-device.busy > .keyline {
     position: relative;

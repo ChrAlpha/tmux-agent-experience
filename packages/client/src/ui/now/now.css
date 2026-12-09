@@ -58,9 +58,11 @@
     border-radius: var(--r-cap);
     color: var(--text-3);
   }
-  .sec-plus:hover {
-    background: var(--row-hover);
-    color: var(--text-1);
+  @media (hover: hover) {
+    .sec-plus:hover {
+      background: var(--row-hover);
+      color: var(--text-1);
+    }
   }
   [data-density="coarse"] .sec-h {
     height: 36px;
@@ -88,7 +90,6 @@
     padding: 0 10px;
     border-radius: var(--r-3);
   }
-  /* Only under a pointer: a phone would keep the band a tap leaves. */
   @media (hover: hover) {
     .sec-t:hover {
       background: var(--row-hover);
@@ -157,9 +158,13 @@
     opacity: 0;
     transition: opacity var(--d-1);
   }
-  .row-place:hover .row-plus,
   .row-plus:focus-visible {
     opacity: 1;
+  }
+  @media (hover: hover) {
+    .row-place:hover .row-plus {
+      opacity: 1;
+    }
   }
   [data-density="coarse"] .row-place .row-link {
     padding-right: 52px;

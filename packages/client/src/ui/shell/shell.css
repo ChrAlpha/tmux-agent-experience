@@ -173,8 +173,10 @@
     padding: 0 6px;
     border-radius: var(--r-1);
   }
-  .sl-comps:hover {
-    background: var(--row-hover);
+  @media (hover: hover) {
+    .sl-comps:hover {
+      background: var(--row-hover);
+    }
   }
   .sl-c {
     display: inline-flex;
@@ -237,9 +239,11 @@
     color: var(--text-3);
     font: 11.5px var(--font-mono);
   }
-  .sl-keys:hover {
-    background: var(--row-hover);
-    color: var(--text-1);
+  @media (hover: hover) {
+    .sl-keys:hover {
+      background: var(--row-hover);
+      color: var(--text-1);
+    }
   }
   .sl-msg {
     display: inline-flex;
