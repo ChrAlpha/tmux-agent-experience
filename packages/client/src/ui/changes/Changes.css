@@ -227,22 +227,36 @@
   }
 
   /* A file beside the list: its head sticks over its patch as it scrolls
-     by, at the top of what scrolls, past its padding. */
+     by, at the top of what scrolls, past its padding. A strip of the
+     stage's ground as high as the head's corners are round sticks with it,
+     under it: past those corners shows the stage, never the patch. The
+     head comes up over the strip, which so stays within the file. */
   .dfile {
     margin-top: 16px;
     border-radius: var(--r-5);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line);
   }
+  .dfile::before,
   .dfile-h {
     position: sticky;
     top: -28px;
+  }
+  .dfile::before {
+    content: "";
+    z-index: 1;
+    display: block;
+    height: var(--r-5);
+    background: var(--surface);
+  }
+  .dfile-h {
     z-index: 2;
     display: flex;
     align-items: center;
     gap: 4px;
     width: 100%;
     height: 38px;
+    margin-top: calc(-1 * var(--r-5));
     padding: 0 12px;
     border-radius: var(--r-5) var(--r-5) 0 0;
     background: var(--raised);
