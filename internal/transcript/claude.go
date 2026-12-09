@@ -172,19 +172,19 @@ func (ms *claudeMessages) merge(earlier claudeMessages) {
 // put takes a message read before those ms holds: the blocks of one it
 // holds join it.
 func (ms *claudeMessages) put(m claudeMessage) {
-	i, ok := ms.ids[m.id]
-	if !ok || m.id == "" {
+	if i, ok := ms.ids[m.id]; ok {
+		if held := &ms.list[i]; len(m.text) > 0 {
+			held.text, held.at = append(held.text, m.text...), m.at
+		}
+		return
+	}
+	if m.id != "" {
 		if ms.ids == nil {
 			ms.ids = map[string]int{}
 		}
 		ms.ids[m.id] = len(ms.list)
-		ms.list = append(ms.list, m)
-		return
 	}
-	held := &ms.list[i]
-	if len(m.text) > 0 {
-		held.text, held.at = append(held.text, m.text...), m.at
-	}
+	ms.list = append(ms.list, m)
 }
 
 // words is the message's text, its blocks in the order they were written.
