@@ -26,6 +26,7 @@ import { wide } from '../frame'
 import { Button, IconButton } from '../kit/Button'
 import { useSecond } from '../kit/clock'
 import { cls } from '../kit/cls'
+import { CopyLabel, showCopied } from '../kit/copy'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Meta } from '../kit/Meta'
@@ -793,7 +794,8 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
   // A cut reply is read whole where it can be; the clipboard is written
   // within the press, as Safari requires, with what the read gives once it
   // does.
-  const copy = () => {
+  const copy = (e: MouseEvent) => {
+    const button = e.currentTarget as HTMLElement
     const read = short ? whole(c, id, turn, last).catch(() => undefined) : Promise.resolve(text)
     const copied = read.then((t) => t ?? text)
     const written =
@@ -803,7 +805,11 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
           ])
         : copied.then((t) => navigator.clipboard.writeText(t))
     written.then(
-      () => read.then((t) => say(t === undefined ? 'Copied its first 16 KiB: tmag cut the rest.' : 'Copied')),
+      () =>
+        read.then((t) => {
+          showCopied(button)
+          say(t === undefined ? 'Copied its first 16 KiB: tmag cut the rest.' : 'Copied')
+        }),
       () => say('The browser did not let the page copy it.', true),
     )
   }
@@ -821,8 +827,8 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
             </Button>
           )}
           {copied && (
-            <Button kind="plain" size="sm" icon="copy" aria-label="Copy the reply" onClick={copy}>
-              Copy
+            <Button kind="plain" size="sm" aria-label="Copy the reply" onClick={copy}>
+              <CopyLabel />
             </Button>
           )}
         </div>

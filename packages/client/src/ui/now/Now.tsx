@@ -271,7 +271,7 @@ function Sec({
   const head = (
     <>
       <span class="sec-l">{name ?? label}</span>
-      {shows && <Icon name={open ? 'chev-d' : 'chev-r'} size="sm" class="i-dim" />}
+      {shows && <Icon name="chev-r" size="sm" class="i-dim" />}
       {extra}
       <span class="sec-n num">{count}</span>
     </>

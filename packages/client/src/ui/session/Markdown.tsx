@@ -1,6 +1,7 @@
 import { useMemo } from 'preact/hooks'
 import { markdown } from '../../markdown'
 import { cls } from '../kit/cls'
+import { showCopied } from '../kit/copy'
 import { say } from '../kit/say'
 
 // Markdown is what an agent wrote, rendered: the only place the page sets
@@ -14,7 +15,10 @@ export function Markdown({ src, class: name }: { src: string; class?: string }) 
     if (!button) return
     const code = button.closest('figure')?.querySelector('code')?.textContent ?? ''
     navigator.clipboard.writeText(code).then(
-      () => say('Copied'),
+      () => {
+        showCopied(button)
+        say('Copied')
+      },
       () => say('The browser did not let the page copy it.', true),
     )
   }

@@ -202,11 +202,10 @@
       color: var(--text-1);
     }
   }
-  .disclose .i {
-    transition: rotate var(--d-2) var(--ease);
-  }
-  .disclose[aria-expanded="true"] .i {
-    rotate: 180deg;
+  .disclose:active {
+    background: var(--row-sel);
+    color: var(--text-1);
+    transition-duration: 0s;
   }
   [data-density="coarse"] .disclose {
     height: 36px;

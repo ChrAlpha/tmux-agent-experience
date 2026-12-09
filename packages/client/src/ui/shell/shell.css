@@ -172,11 +172,18 @@
     height: 20px;
     padding: 0 6px;
     border-radius: var(--r-1);
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   @media (hover: hover) {
     .sl-comps:hover {
       background: var(--row-hover);
     }
+  }
+  .sl-comps:active {
+    background: var(--row-sel);
+    transition-duration: 0s;
   }
   .sl-c {
     display: inline-flex;
@@ -238,12 +245,20 @@
     border-radius: var(--r-1);
     color: var(--text-3);
     font: 11.5px var(--font-mono);
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   @media (hover: hover) {
     .sl-keys:hover {
       background: var(--row-hover);
       color: var(--text-1);
     }
+  }
+  .sl-keys:active {
+    background: var(--row-sel);
+    color: var(--text-1);
+    transition-duration: 0s;
   }
   .sl-msg {
     display: inline-flex;
@@ -417,6 +432,9 @@
     color: var(--text-2);
     font-size: 14px;
     font-weight: 560;
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   .p-dots {
     display: inline-flex;
@@ -428,6 +446,9 @@
     background: var(--sunken);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-2);
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   .p-dots .i {
     margin-right: 2px;
@@ -438,6 +459,12 @@
   }
   .p-dots.is-short {
     color: var(--text-1);
+  }
+  .chip-btn:active,
+  .p-dots:active {
+    background: var(--row-sel);
+    color: var(--text-1);
+    transition-duration: 0s;
   }
   .p-bottom {
     position: absolute;
@@ -476,7 +503,12 @@
   .on-ink .seg {
     box-shadow: none;
   }
-  /* page transitions */
+  /* page transitions: each page in a layer of its own the size of the
+     screen, which is what moves */
+  .p-layer {
+    position: absolute;
+    inset: 0;
+  }
   .p-old {
     pointer-events: none;
     z-index: 0;

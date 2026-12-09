@@ -1,9 +1,10 @@
 import type { ComponentChildren, RefObject } from 'preact'
-import { useLayoutEffect, useRef } from 'preact/hooks'
+import { useContext, useLayoutEffect, useRef } from 'preact/hooks'
 import { back } from '../../store'
 import { Notices } from '../computers/Computers'
 import { IconButton } from '../kit/Button'
 import { cls } from '../kit/cls'
+import { Leaving } from '../kit/leave'
 import { Toast } from '../kit/say'
 import { listHidden } from './state'
 
@@ -81,7 +82,8 @@ export function Stage({
 // on a page as large as the list, beside it, what may be done there, and the
 // lenses it shows under it; what scrolls, in a `.p-body` of its own, which keeps
 // clear of the bars by `--head-h` and `--bottom-h`; what stays at its foot;
-// and what the page says, over it. A page on ink draws its bars dark, as
+// and what the page says, over it, which a page that leaves leaves to the
+// one that comes. A page on ink draws its bars dark, as
 // the screen of a pane under them.
 export function Page({
   title,
@@ -109,6 +111,7 @@ export function Page({
   const page = useRef<HTMLDivElement>(null)
   const head = useRef<HTMLElement>(null)
   const foot = useRef<HTMLDivElement>(null)
+  const leaving = useContext(Leaving)
   useHeight(head, page, '--head-h')
   useHeight(foot, page, '--bottom-h')
   return (
@@ -141,7 +144,7 @@ export function Page({
           {bottom}
         </div>
       )}
-      <Toast />
+      {!leaving && <Toast />}
     </div>
   )
 }

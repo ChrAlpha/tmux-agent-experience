@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { useContext, useLayoutEffect, useRef } from 'preact/hooks'
-import { Leaving } from './shell/state'
+import { Leaving } from './kit/leave'
 
 // The keys a keyboard of its own gives the page, as a window kept open on a
 // computer's desk has one: n goes on to the next session that waits on the

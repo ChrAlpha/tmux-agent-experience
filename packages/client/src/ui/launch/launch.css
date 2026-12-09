@@ -66,6 +66,10 @@
       box-shadow: inset 0 0 0 1px var(--accent-ring);
     }
   }
+  .sentence .tok:active {
+    box-shadow: inset 0 0 0 1px var(--accent-ring);
+    transition-duration: 0s;
+  }
   .sentence .tok .i {
     color: var(--accent);
     opacity: 0.8;
@@ -207,11 +211,18 @@
     color: var(--text-1);
     font-size: 13.5px;
     text-align: left;
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   @media (hover: hover) {
     .lc-row:hover {
       background: var(--row-hover);
     }
+  }
+  .lc-row:active {
+    background: var(--row-sel);
+    transition-duration: 0s;
   }
   [data-density="coarse"] .lc-row {
     min-height: 44px;

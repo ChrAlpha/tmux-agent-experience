@@ -542,7 +542,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             <span class="tok-t">
               <bdi>{shownDir || 'a directory'}</bdi>
             </span>
-            <Icon name={open ? 'chev-u' : 'chev-d'} size="sm" />
+            <Icon name="chev-d" size="sm" />
           </button>{' '}
           on{' '}
           {several ? (

@@ -157,7 +157,7 @@ function Desk({ src, files, base, truncated, writing, unlisted, empty }: Shown) 
       {files.length > 1 && (
         <nav class="toc" aria-label="Files">
           <button class="toc-h" type="button" aria-expanded={table} onClick={() => setTable(!table)}>
-            <Icon name={table ? 'chev-d' : 'chev-r'} size="sm" />
+            <Icon name="chev-r" size="sm" />
             Files
           </button>
           {table &&
@@ -208,7 +208,7 @@ function DeskFile({
   return (
     <section ref={section} class="dfile">
       <button class="dfile-h" type="button" data-file={f.path} aria-expanded={!folded} onClick={fold}>
-        <Icon name={folded ? 'chev-r' : 'chev-d'} size="sm" />
+        <Icon name="chev-r" size="sm" />
         <FileName f={f} base={base} />
         <span class="sp" />
         <Stat f={f} />
@@ -350,7 +350,7 @@ function Head({
       onClick={() => setUnfolded(shown ? null : (base?.ref ?? null))}
     >
       {made} commit{made === 1 ? '' : 's'}
-      <Icon name={shown ? 'chev-u' : 'chev-d'} size="sm" class="i-dim" />
+      <Icon name="chev-d" size="sm" class="i-dim" />
     </Button>
   )
   return (

@@ -194,12 +194,20 @@
     color: var(--text-2);
     font-size: 12px;
     font-weight: 600;
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   @media (hover: hover) {
     .toc-h:hover,
     .toc-row:hover {
       background: var(--row-hover);
     }
+  }
+  .toc-h:active,
+  .toc-row:active {
+    background: var(--row-sel);
+    transition-duration: 0s;
   }
   .toc-row {
     display: flex;
@@ -210,6 +218,9 @@
     border-radius: var(--r-2);
     font: 12.5px var(--font-mono);
     text-align: left;
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   .toc-row .ch-l {
     margin-left: 6px;

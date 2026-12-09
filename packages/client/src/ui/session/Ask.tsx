@@ -161,7 +161,7 @@ function Permission({ c, s, input }: { c: Computer; s: Session; input: Record<st
       )}
       <button type="button" class="ask-full" aria-expanded={full} onClick={() => setFull(!full)}>
         Full input
-        <Icon name={full ? 'chev-u' : 'chev-d'} size="sm" />
+        <Icon name="chev-d" size="sm" />
       </button>
       {full && <pre class="ask-json">{JSON.stringify(input, null, 2)}</pre>}
     </>
