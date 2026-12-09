@@ -14,7 +14,6 @@ import { cls } from '../kit/cls'
 import { Fold } from '../kit/Fold'
 import { focusOn, nowhere } from '../kit/focus'
 import { Icon } from '../kit/Icon'
-import { play } from '../kit/motion'
 import { type Anchor, Pop } from '../kit/Pop'
 import { howOf, letter, split, tag, totals } from './files'
 import { flash, fleeting, Patch, type Source, Stale, sentence, sessionOf, stop, useNear, Writing } from './Patch'
@@ -245,8 +244,7 @@ function DeskFile({
 
 // Phone is a list of changes on a phone: its head, its commits, and its
 // files, each of which opens on a page of its own, with the way back to the
-// list and on to the files beside it, which sticks over its patch. What
-// comes slides in from the side the person moves to, as a page does. The
+// list and on to the files beside it, which sticks over its patch. The
 // file of the comment being written opens at first.
 function Phone({ src, files, base, truncated, writing, unlisted, empty }: Shown) {
   const { c } = src
@@ -276,11 +274,6 @@ function Phone({ src, files, base, truncated, writing, unlisted, empty }: Shown)
     if (scroller) scroller.scrollTop = f ? 0 : left.current
     if (!f) focusOn(root.current?.querySelector(`.frow[data-file="${CSS.escape(was ?? '')}"]`))
     else if (was === null || nowhere()) focusOn(root.current?.querySelector('.fs-back'))
-    // A file opened from the list, and the next, come from the right; the
-    // list, and the file before, from the left.
-    const ahead = !!f && (was === null || files.findIndex((g) => g.path === was) < at)
-    root.current?.style.setProperty('--from-x', ahead ? '32px' : '-32px')
-    play(root.current, 'is-moving')
   })
   if (!f) {
     return (

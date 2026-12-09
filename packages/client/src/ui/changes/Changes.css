@@ -505,20 +505,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
-  /* What comes, the list or a file, slides in from the side the person
-     moved to; nothing it moves past the column's edge scrolls. */
-  .ch-phone.is-moving {
-    animation: from-side var(--d-3) var(--ease);
-  }
-  @keyframes from-side {
-    from {
-      translate: var(--from-x) 0;
-      opacity: 0;
-    }
-  }
-  .pch:has(> .ch-phone.is-moving) {
-    overflow-x: clip;
-  }
   .pch .ch-top {
     margin: 0;
   }
