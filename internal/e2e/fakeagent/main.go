@@ -60,7 +60,14 @@
 // agent writes on its way as the turn starts, its first update.
 // A line "/end" typed while a turn runs ends it at once, as its time running
 // out would, and a line "/say WORDS" writes another update; outside a turn
-// each is a slash command like the others. A line
+// each is a slash command like the others. As claude, the prompt
+// "background", alone or followed by words, or one whose last line is,
+// starts a turn that writes the words as its first update, starts a
+// subagent and ends at once with its reply, its Stop listing the subagent
+// among its background tasks, as do the Stops after it until a line "/done"
+// typed while no turn runs ends the subagent; otherwise "/done" is a slash
+// command like the others, and to the other agents "background" is a prompt
+// like any. A line
 // "/quit" typed while no turn runs ends the agent and its session, as the
 // agents' own /quit does. A prompt
 // "tmag ARGS", or one whose last line is, as a peer's prompt under tmag's
@@ -309,12 +316,18 @@ func main() {
 	if agent == "claude" {
 		turnKey = "prompt_id"
 	}
+	// background is the subagent a turn left running as it ended, until
+	// "/done" ends it: Claude Code's Stop lists it meanwhile.
+	background := ""
 	// stopped reports the end of a turn, how it ended when the agent says.
 	stopped := func(turn, how string) {
 		extra := map[string]any{turnKey: turn}
 		switch agent {
 		case "claude":
 			extra["last_assistant_message"] = "done"
+			if background != "" {
+				extra["background_tasks"] = []map[string]string{{"id": background, "type": "subagent"}}
+			}
 		case "pi":
 			extra["stop_reason"] = how
 		case "omp":
@@ -528,6 +541,15 @@ func main() {
 		hook(ev.toolEnd, call)
 		ends = time.After(time.Duration(turnMS) * time.Millisecond)
 	}
+	// backgroundTurn is a turn on prompt that starts a subagent and ends at
+	// once with its reply, the subagent running on in the background.
+	backgroundTurn := func(prompt keyInput) {
+		begin(prompt)
+		update(wordsAfter(prompt.line, "background"))
+		background = turn + "-agent"
+		hook("SubagentStart", map[string]any{turnKey: turn, "agent_id": background, "agent_type": "general-purpose"})
+		end()
+	}
 	handle := func(in keyInput) {
 		line := in.line
 		n++
@@ -551,6 +573,10 @@ func main() {
 			// A tool call outside a turn, for tests that need one hook alone.
 			n++
 			hook(ev.toolStart, map[string]any{turnKey: turn, "tool_name": "Bash", "tool_use_id": fmt.Sprintf("u%d", n)})
+		case line == "/done" && background != "":
+			// The subagent a turn left running ends.
+			hook("SubagentStop", map[string]any{turnKey: turn, "agent_id": background})
+			background = ""
 		case strings.HasPrefix(line, "/"):
 			// slash commands start no turn
 		case line == "block" && answering:
@@ -582,11 +608,13 @@ func main() {
 			hook(ev.ask, call)
 		case line == "block":
 			hook("PermissionRequest", map[string]any{turnKey: fmt.Sprintf("t%d", n), "tool_name": "Bash"})
-		case sleeps(line):
+		case asksFor(line, "sleep"):
 			// Lasts a minute unless "/end" or an interrupt ends it.
 			begin(in)
-			update(sleepWords(line))
+			update(wordsAfter(line, "sleep"))
 			ends = time.After(time.Minute)
+		case agent == "claude" && asksFor(line, "background"):
+			backgroundTurn(in)
 		case strings.HasPrefix(lastLine(line), "tmag "):
 			toolTurn(in, lastLine(line))
 		default:
@@ -677,13 +705,16 @@ loop:
 			case strings.HasPrefix(lastLine(m.text), "tmag "):
 				n++
 				toolTurn(keyInput{line: m.text}, lastLine(m.text))
+			case agent == "claude" && asksFor(m.text, "background"):
+				n++
+				backgroundTurn(keyInput{line: m.text})
 			default:
 				n++
 				begin(keyInput{line: m.text})
 				ends = time.After(time.Duration(turnMS) * time.Millisecond)
-				if sleeps(m.text) {
+				if asksFor(m.text, "sleep") {
 					// As typed: a minute unless "/end" or an interrupt ends it.
-					update(sleepWords(m.text))
+					update(wordsAfter(m.text, "sleep"))
 					ends = time.After(time.Minute)
 				}
 			}
@@ -867,17 +898,18 @@ func argvPrompt(args []string) string {
 // lastLine is a prompt's last line.
 func lastLine(prompt string) string { return prompt[strings.LastIndex(prompt, "\n")+1:] }
 
-// sleeps reports whether prompt asks for a held turn, alone or under tmag's
-// first line.
-func sleeps(prompt string) bool {
+// asksFor reports whether prompt asks for a turn of word's kind, as "sleep"
+// asks for a held turn: word alone or followed by words, on its last line,
+// alone or under tmag's first line.
+func asksFor(prompt, word string) bool {
 	last := lastLine(prompt)
-	return last == "sleep" || strings.HasPrefix(last, "sleep ")
+	return last == word || strings.HasPrefix(last, word+" ")
 }
 
-// sleepWords are the words a held turn's prompt gives after "sleep", which
-// the turn writes as its first update.
-func sleepWords(prompt string) string {
-	return strings.TrimSpace(strings.TrimPrefix(lastLine(prompt), "sleep"))
+// wordsAfter are the words a prompt that asks for a turn of word's kind
+// gives after it, which the turn writes as its first update.
+func wordsAfter(prompt, word string) string {
+	return strings.TrimSpace(strings.TrimPrefix(lastLine(prompt), word))
 }
 
 func tool(agent, session string, args []string) (int, string) {

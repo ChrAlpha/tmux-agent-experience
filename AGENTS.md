@@ -295,10 +295,14 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   up, for tests that act while a turn runs, the words written as it starts
   as an update, a message on its way that calls a tool (a declared agent
   holds it with its turn), `/say WORDS` typed while a turn runs writes
-  another, and `/quit` ends an idle agent and its session, as the agents'
-  own does. The same binary answers `--version` and `plugin …` as a fake
-  host CLI. Plugin tests lay out a TPM directory and serve a local release
-  over `file://`.
+  another, `background` (as `claude` only), alone or followed by words
+  (or on a peer prompt's last line), starts a turn that writes the words
+  as an update, starts a subagent and ends with its reply while the
+  subagent runs on, each Stop listing it in `background_tasks` until
+  `/done`, typed while no turn runs, ends it, and `/quit` ends an idle
+  agent and its session, as the agents' own does. The same binary
+  answers `--version` and `plugin …` as a fake host CLI. Plugin tests lay
+  out a TPM directory and serve a local release over `file://`.
 - `TestExtensionsReport` runs Pi's and oh-my-pi's extensions on Node.js 22.6
   or later, which strips TypeScript types (skipped without it), through each
   host's events against a fake host, and reads what they ran `tmag hook`
