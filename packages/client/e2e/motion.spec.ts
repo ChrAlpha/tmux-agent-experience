@@ -66,6 +66,7 @@ test('lets a sheet go the way it came, taking no press as it goes: down off a ph
   await paired(page)
   await startIn(page, api)
   await expect(sheet(page)).toBeVisible()
+  await settled(page)
   const going = seen(page, '.ov.out')
   await page.keyboard.press('Escape')
   const phone = await going
@@ -77,6 +78,7 @@ test('lets a sheet go the way it came, taking no press as it goes: down off a ph
   const { context, page: wide } = await desktop(browser)
   await startIn(wide, api)
   await expect(sheet(wide)).toBeVisible()
+  await settled(wide)
   const there = seen(wide, '.ov.out')
   await wide.getByRole('button', { name: 'Close', exact: true }).click()
   expect((await there).names).toEqual(expect.arrayContaining(['opacity', 'transform']))
