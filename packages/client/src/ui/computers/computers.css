@@ -18,8 +18,7 @@
     min-height: 56px;
     padding: 8px 12px 8px 14px;
   }
-  .crow + .crow,
-  .device + .device .crow {
+  .crow + .crow {
     border-top: 1px solid var(--line);
   }
   .crow-main {
@@ -116,14 +115,15 @@
     gap: 16px;
     margin-top: 8px;
   }
-  /* A group of rows: what is said of it over it, with the space under it
-     inside its fold, and under it the way to add to it, the computers' and
-     the devices' alike, which unfolds into the box where it adds and folds
-     back out of it; under the devices, the way to see their ids. */
+  /* A group of rows: what is said of it over it, with the space under it,
+     and under it the way to add to it, the computers' and the devices'
+     alike, which gives way to the box where it adds as that unfolds, and
+     comes back as it folds away; under the devices, the way to see their
+     ids. */
   .cpart {
     display: grid;
   }
-  .cpart > .fold > .fold-in > * {
+  .cpart > .callout {
     margin-bottom: 10px;
   }
   .adds {
@@ -293,10 +293,10 @@
      that folds holds inside it, so that the space grows and goes with what
      it holds. */
   :is(.invite-form, .pair-do) > * + *,
-  :is(.invite-form, .pair-do) > .fold > .fold-in > * {
+  .pair-do > .fold > .fold-in > * {
     margin-top: 10px;
   }
-  :is(.invite-form, .pair-do) > .fold {
+  .pair-do > .fold {
     margin-top: 0;
   }
   [data-density="coarse"] .pair-step {

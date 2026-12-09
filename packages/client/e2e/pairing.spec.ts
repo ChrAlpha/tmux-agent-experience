@@ -311,8 +311,9 @@ test('pairs another device from the page, and revokes it with the devices it pai
   await expect(asked(devices)).toHaveText('tablet stops working at once, and so do any devices it paired.')
   reread()
   await expect(asked(devices)).toHaveText('tablet stops working at once, and so do the devices it paired: laptop.')
-  // What tmag revoked goes as it says so: its rows fold away, and show as
-  // they would unrevoked never again, while the devices read again wait.
+  // What tmag revoked goes as it says so: its rows leave the list at once,
+  // as rows do, and show as they would unrevoked never again, while the
+  // devices read again wait.
   const reading = hold()
   await page.route(
     (url) => url.pathname === '/v2/credentials',
@@ -321,15 +322,27 @@ test('pairs another device from the page, and revokes it with the devices it pai
       await route.fallback()
     },
   )
-  const leaving = seen(page, `.device[data-id="${tablet.id}"] > .fold.out`)
+  // No frame shows the tablet's row on its way out.
+  const leaving = await page.evaluateHandle(
+    (selector) => ({
+      lingered: new Promise<boolean>((done) => {
+        const look = () => {
+          const e = document.querySelector(selector)
+          if (!e) return done(false)
+          if (e.closest('.out, [inert]') || e.getAnimations().length) return done(true)
+          requestAnimationFrame(look)
+        }
+        look()
+      }),
+    }),
+    `.device[data-id="${tablet.id}"]`,
+  )
   await ask(devices).getByRole('button', { name: 'Revoke' }).click()
-  const going = await leaving
-  expect(going.names).toContain('fold-close')
-  expect(going.inert).toBe(true)
+  expect(await leaving.evaluate((l) => l.lingered)).toBe(false)
   await expect(told(it)).toHaveText('Revoked tablet, and 1 device it paired.')
   // The focus the confirmation held goes on to the device before it, which stays.
   await expect(device(devices, earlier?.id ?? '-').getByRole('button', { name: 'Revoke tablet' })).toBeFocused()
-  for (const gone of [tablet.id, laptop.id]) await expect(device(devices, gone).locator('.crow')).toHaveCount(0)
+  for (const gone of [tablet.id, laptop.id]) await expect(device(devices, gone)).toHaveCount(0)
   reading.go()
   await expect(device(devices, tablet.id)).toHaveCount(0)
   await expect(device(devices, laptop.id)).toHaveCount(0)
@@ -755,13 +768,13 @@ test('works with several computers as one inbox, each by a credential of its own
   await expect(row(page, ops)).toHaveCount(0)
 
   const it = await sheet(page)
-  // The way to add a computer unfolds into the form, as the way to pair
-  // another device does, and folds away as it does.
+  // The way to add a computer gives way at once to the form, which unfolds,
+  // as the way to pair another device does.
   const opening = seen(page, `${toAdd} > .adds-box`)
-  const going = seen(page, `${toAdd} > .fold.out`)
   await it.getByRole('button', { name: 'Add computer' }).click()
-  expect((await opening).names).toContain('fold-open')
-  expect((await going).names).toContain('fold-close')
+  expect((await opening).names).toContain('grid-template-rows')
+  await expect(it.getByRole('button', { name: 'Add computer' })).toHaveCount(0)
+  await expect(page.locator(`${toAdd} > .fold:not(.adds-box)`)).toHaveCount(0)
   // Beside the computer that serves the page, it can only be another,
   // named by the path the page reaches it at.
   await expect(it.getByRole('checkbox')).toHaveCount(0)
@@ -773,9 +786,9 @@ test('works with several computers as one inbox, each by a credential of its own
   await it.getByRole('textbox', { name: 'Code' }).fill(pairingCode('two'))
   const closing = seen(page, `${toAdd} > .adds-box.out`)
   await it.getByRole('button', { name: 'Pair', exact: true }).click()
-  // Paired, the form folds back into the way to add one and leaves the
+  // Paired, the form folds away under the way to add one and leaves the
   // focus on the computer it added; closed, the sheet goes back to the list.
-  expect((await closing).names).toContain('fold-close')
+  expect((await closing).names).toContain('grid-template-rows')
   await expect(it.locator('.comp')).toHaveCount(2)
   await expect(machine(it, 'two').locator('.crow-t')).toBeFocused()
   await expect(it.getByRole('textbox', { name: 'Code' })).toHaveCount(0)
