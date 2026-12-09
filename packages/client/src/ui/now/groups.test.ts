@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Glyph } from '../../attention'
+import type { Followed, Glyph } from '../../attention'
 import type { Session } from '../../contract'
 import { byState, byTeam } from './groups'
 
@@ -17,15 +17,40 @@ const session = (id: string, extra: Partial<Session> = {}): Session => ({
 const by = (id: string) => ({ started_by: { agent: 'claude', session: id } })
 const ids = (rows: { s: Session }[]) => rows.map((e) => e.s.id)
 
+const rowsOf = (f: Followed<{ s: Session }>[]) => f.map(({ e, inset }) => `${inset ? '  ' : ''}${e.s.id}`)
+
 // By state, what does not wait on the person is what works, quiet and
-// starting ones too, and what rests, each in the order the list keeps.
+// starting ones too, and what rests, each in the order the list keeps, a
+// session right after the one that started it where both are in its part.
 describe('byState', () => {
   it('parts what works from what rests, keeping their order', () => {
     const glyphs: Record<string, Glyph> = { a: 'idle', b: 'working', c: 'quiet', d: 'idle', e: 'starting' }
     const rows = Object.keys(glyphs).map((id) => ({ s: session(id) }))
     const { working, idle } = byState(rows, (e) => glyphs[e.s.id] as Glyph)
-    expect(ids(working)).toEqual(['b', 'c', 'e'])
-    expect(ids(idle)).toEqual(['a', 'd'])
+    expect(rowsOf(working)).toEqual(['b', 'c', 'e'])
+    expect(rowsOf(idle)).toEqual(['a', 'd'])
+  })
+
+  it('sets a session under its starter in its part, and lists it in its order where the starter is in the other', () => {
+    const glyphs: Record<string, Glyph> = {
+      helper: 'working',
+      solo: 'working',
+      lead: 'working',
+      rested: 'idle',
+      waits: 'working',
+      boss: 'idle',
+    }
+    const rows = [
+      { s: session('helper', by('lead')) },
+      { s: session('solo') },
+      { s: session('lead') },
+      { s: session('rested', by('lead')) },
+      { s: session('waits', by('boss')) },
+      { s: session('boss') },
+    ]
+    const { working, idle } = byState(rows, (e) => glyphs[e.s.id] as Glyph)
+    expect(rowsOf(working)).toEqual(['solo', 'lead', '  helper', 'waits'])
+    expect(rowsOf(idle)).toEqual(['rested', 'boss'])
   })
 })
 

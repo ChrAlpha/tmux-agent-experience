@@ -44,6 +44,7 @@ import {
   firstSeen,
   follows,
   kept,
+  lags,
   look,
   type Pulse,
   type Seen,
@@ -1060,15 +1061,25 @@ export class Computer {
     return doc
   }
 
-  // loadLast reads a session's last turn for the lists, once for each state
-  // and turn of the session it is read for.
+  // loadLast reads a session's last turn, which names it in the lists and
+  // wherever another session names it, once for each state and turn of the
+  // session it is read for, however many ask for it; and again every
+  // second, three times, while what it read lags what tmag reports, as
+  // Claude Code may write a turn's reply after its Stop hook.
   loadLast(id: string, at: string) {
     if (this.#lastAt.get(id) === at && !this.lastOf(id).value.error) return
     this.#lastAt.set(id, at)
-    this.#read(
-      this.lastOf(id),
-      async (t) => (await api.get<TurnsDoc>(this.base, t, 'read', { target: id, turns: 1 })).turns.at(-1) ?? null,
-    )
+    const read = (n: number): Promise<void> =>
+      this.#read(
+        this.lastOf(id),
+        async (t) => (await api.get<TurnsDoc>(this.base, t, 'read', { target: id, turns: 1 })).turns.at(-1) ?? null,
+      ).then(() => {
+        if (n === 3 || this.#lastAt.get(id) !== at || !lags(find(this.view.value, id), this.latest(id))) return
+        setTimeout(() => {
+          if (this.#lastAt.get(id) === at) void read(n + 1)
+        }, 1000)
+      })
+    void read(0)
   }
 
   // loadLeft reads what the work tree of a place agents left changed against

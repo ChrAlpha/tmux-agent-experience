@@ -25,11 +25,12 @@ colours.
 - **Now**: every session tmag knows on each computer the page works with,
   kept current by each computer's `/v2/watch`, each a row: a mark of what it
   does (asks, failed, ended unseen, works, is quiet, starts, rests), its
-  name, the agent, its project and branch, what it asks or does, whom it is
-  tied to, and how long ago. A session is named by its window where you or
-  a start named it, else by what it says it works on while it works, as it
-  titles its pane, else by what its last turn was asked, else by where it
-  runs. A row decides nothing: it opens the session.
+  name, the agent, its project and branch, what it asks or does, and how
+  long ago, then, in a line of its own, whom it is tied to. A session is
+  named by its window where you or a start named it, else by what it says
+  it works on while it works, as it titles its pane, else by what its last
+  turn was asked, else by where it runs, and so wherever another session
+  names it. A row decides nothing: it opens the session.
   - First, **Needs you**: what asks you something, then turns that ended
     since you last looked at them, each the longest waiting first, as
     `tmag jump` goes to them. A turn another agent asked for with `tmag
@@ -43,17 +44,17 @@ colours.
     opens the first of them; deciding what it asks, or Next once you read
     what it answered, goes on to the next, which rises in its place, until
     the review ends where it began.
-  - Then the other sessions, as you group them: by **State**, those that
-    work (a session tmag has heard nothing from for five minutes while no
-    tool runs is quiet, a guess that it may wait on something tmag cannot
-    see, a Codex question say, never counted as waiting on you), then
-    agents that show no session yet, at a trust dialog say, each opening
-    its pane's screen, then those that rest, folded under their count; by
-    **Project**, the main worktree of their repository (every worktree and
-    directory of a repository is one project), each session right after
-    the one that started it, with a way to start another agent there; by
-    **Team**, each agent that started others with those it started; or by
-    **Computer**, each with how it answers. While a session works, its row
+  - Then the other sessions, as you group them, each right after the one
+    that started it where both stand in one section: by **State**, those
+    that work (a session tmag has heard nothing from for five minutes while
+    no tool runs is quiet, a guess that it may wait on something tmag
+    cannot see, a Codex question say, never counted as waiting on you),
+    then agents that show no session yet, at a trust dialog say, each
+    opening its pane's screen, then those that rest, folded under their
+    count; by **Project**, the main worktree of their repository (every
+    worktree and directory of a repository is one project), with a way to
+    start another agent there; by **Team**, each agent that started others
+    with those it started; or by **Computer**, each with how it answers. While a session works, its row
     says the tool it has run for a minute or more, and, in a line of its
     own, what its agent last wrote on its way to its reply.
   - Then **Left behind**: the places agents ran in lately that none runs in

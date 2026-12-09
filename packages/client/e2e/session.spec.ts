@@ -1191,13 +1191,34 @@ test('goes from a session to the sessions it is tied to, from its menu, and back
   tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} --reply review the parser`, 'Enter')
   const more = page.getByRole('button', { name: 'More', exact: true })
   await more.click()
-  const owes = page.getByRole('menuitem', { name: 'owes a reply to api' })
+  // Each names the other session as its own head does.
+  const owes = page.getByRole('menuitem', { name: /^owes a reply to tmag send / })
   await expect(owes).toBeVisible({ timeout: 15_000 })
+  // However long that name, the menu keeps to the screen, and says how
+  // they tie whole before the name it cuts.
+  await expect
+    .poll(() =>
+      page.getByRole('menu', { name: 'More' }).evaluate((m) => {
+        const box = m.getBoundingClientRect()
+        const items = [...m.querySelectorAll('[role=menuitem]')].map((i) => i.getBoundingClientRect())
+        const tie = m.querySelector('.sh-tie') as HTMLElement
+        const words = document.createRange()
+        words.selectNodeContents(tie.firstChild as Node)
+        return (
+          box.left >= 0 &&
+          box.right <= innerWidth &&
+          items.every((r) => r.left >= box.left && r.right <= box.right + 0.5) &&
+          tie.scrollWidth > tie.clientWidth &&
+          words.getBoundingClientRect().right <= tie.getBoundingClientRect().right
+        )
+      }),
+    )
+    .toBe(true)
   await owes.click()
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await alone(page, /^tmag send /)
   await more.click()
-  await expect(page.getByRole('menuitem', { name: 'asked web' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'asked review the parser' })).toBeVisible()
   await page.keyboard.press('Escape')
   // Back goes to the session it came from.
   await back(page)
@@ -1208,6 +1229,50 @@ test('goes from a session to the sessions it is tied to, from its menu, and back
   await more.click()
   await expect(owes).toHaveCount(0, { timeout: 15_000 })
   await page.keyboard.press('Escape')
+})
+
+test('says which agent sent a Codex session a prompt, as the line tmag wrote over it does', async ({ page }) => {
+  await paired(page)
+  tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} review the parser`, 'Enter')
+  await idle(api)
+  await idle(web)
+  await open(page, web)
+  // Codex's transcript names no sender: the line tmag wrote says, and goes.
+  const peer = page.locator('.p.is-from').last()
+  await expect(peer.locator('.p-tag')).toContainText('claude', { timeout: 15_000 })
+  await expect(peer.locator('.p-tag')).not.toContainText('You')
+  await expect(peer.locator('.p-text')).toHaveText('review the parser')
+  // Named as its row is, however long, it keeps to the eyebrow's one line,
+  // cut before its agent's tag.
+  await expect
+    .poll(() =>
+      peer.locator('.p-tag').evaluate((e) => {
+        const who = e.querySelector('.p-who') as HTMLElement
+        return (
+          who.scrollWidth > who.clientWidth &&
+          e.scrollWidth <= e.clientWidth &&
+          e.getBoundingClientRect().height <= Number.parseFloat(getComputedStyle(e).lineHeight) + 0.5
+        )
+      }),
+    )
+    .toBe(true)
+  // Folded into a line under a later turn, it leaves what it asked the
+  // rest of the line.
+  const asked = session(web)?.turn
+  tmux('send-keys', '-t', `main:${web.name}`, 'thanks', 'Enter')
+  await expect.poll(() => session(web)?.turn, { timeout: 15_000 }).not.toBe(asked)
+  await idle(web)
+  await page.goto('/')
+  await open(page, web)
+  const line = page.locator('.turn-c').filter({ hasText: 'review the parser' }).last()
+  await expect(line.locator('.tc-p')).toHaveText('review the parser')
+  expect(
+    await line.locator('.tc-1').evaluate((e) => {
+      const name = (e.querySelector('.tc-tag') as HTMLElement).getBoundingClientRect().width
+      const asked = (e.querySelector('.tc-p') as HTMLElement).getBoundingClientRect().width
+      return e.scrollWidth <= e.clientWidth && name <= e.clientWidth / 2 + 0.5 && asked > 0
+    }),
+  ).toBe(true)
 })
 
 test('decides each of what a session asks at once, one after another from the bar', async ({ page }) => {

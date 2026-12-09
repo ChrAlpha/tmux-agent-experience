@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import {
   ago,
   another,
@@ -43,6 +43,19 @@ test.describe.configure({ mode: 'serial' })
 
 /** The section of the list a session's row stands in, by its name. */
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+
+/**
+ * What a row says, on a line of its own, of how its session ties to
+ * another: these words, then that session named as its own row names it.
+ */
+async function tied(from: Locator, words: string, to: Locator) {
+  const tie = from.locator('.row-tie')
+  await expect(tie).toContainText(`${words} `, { timeout: 15_000 })
+  const name = tie.locator('.row-tie-n')
+  await expect
+    .poll(async () => (await name.textContent()) === (await to.locator('.row-title').textContent()))
+    .toBe(true)
+}
 
 /** Shows the sessions that rest, which the list folds under a count until the person shows them. */
 async function unfold(page: Page) {
@@ -153,10 +166,10 @@ test('says under its title whom an agent works for and whom it waits on', async 
   await paired(page)
   await page.goto('/')
   tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} --reply review the parser`, 'Enter')
-  await expect(row(page, web).locator('.row-meta')).toContainText('owes a reply to api', { timeout: 15_000 })
+  await tied(row(page, web), 'owes a reply to', row(page, api))
   await idle(web)
   tmux('send-keys', '-t', `main:${web.name}`, `tmag reply ${api.session} done`, 'Enter')
-  await expect(row(page, web).locator('.row-meta')).not.toContainText('owes', { timeout: 15_000 })
+  await expect(row(page, web).locator('.row-tie')).toHaveCount(0, { timeout: 15_000 })
 })
 
 test('leaves a turn that answered an agent to that agent, and counts the turn of the one that asked', async ({
@@ -170,12 +183,12 @@ test('leaves a turn that answered an agent to that agent, and counts the turn of
   // api asks web, and waits in its own tool for the answer web's turn ends with.
   tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} --wait -- sleep on a review`, 'Enter')
   await expect(row(page, web)).toHaveAttribute('data-glyph', 'working', { timeout: 15_000 })
-  await expect(row(page, web).locator('.row-meta')).toContainText('working for api')
-  await expect(row(page, api).locator('.row-meta')).toContainText('waits for web')
+  await tied(row(page, web), 'working for', row(page, api))
+  await tied(row(page, api), 'waits for', row(page, web))
   tmux('send-keys', '-t', `main:${web.name}`, '/end', 'Enter')
   // web's turn answered api: it waits on api, not on the person; api's own
   // turn, which the person typed, waits on them once it ends.
-  await expect(row(page, web).locator('.row-meta')).toContainText('answered api', { timeout: 15_000 })
+  await tied(row(page, web), 'answered', row(page, api))
   const waits = region(page, 'Needs you')
   await expect(waits.locator(row(page, api))).toHaveCount(1, { timeout: 15_000 })
   await expect(waits.locator(row(page, web))).toHaveCount(0)
@@ -183,7 +196,7 @@ test('leaves a turn that answered an agent to that agent, and counts the turn of
   await expect(page).toHaveTitle('(1) tmag')
   await page.reload()
   await unfold(page)
-  await expect(row(page, web).locator('.row-meta')).toContainText('answered api')
+  await tied(row(page, web), 'answered', row(page, api))
   await expect(waits.locator(row(page, web))).toHaveCount(0)
   await expect(page).toHaveTitle('(1) tmag')
 })
@@ -350,7 +363,7 @@ test('puts a session an agent started right after it, named by the window the st
     const reviewer = page.locator('li.row', { has: page.locator(`a[href$="s/${sid}"]`) })
     await expect(reviewer.locator('.row-title')).toHaveText('reviewer', { timeout: 20_000 })
     await expect(reviewer.locator('.row-meta .tag')).toHaveAttribute('title', 'Claude Code')
-    await expect(reviewer.locator('.row-meta')).toContainText('started by ')
+    await expect(reviewer).toContainText('started by ')
     // While the session that started it works on, it comes right after it,
     // in its project, set in under it.
     await idle(api)
@@ -374,6 +387,75 @@ test('puts a session an agent started right after it, named by the window the st
   } finally {
     started.stop()
     tmux('send-keys', '-t', `main:${api.name}`, '/end', 'Enter')
+  }
+})
+
+test('sets a session an agent started under it as the list starts, and says on a line of its own how they tie', async ({
+  page,
+  browser,
+}) => {
+  test.skip(!fresh() || !serves('start') || !fakes('sleep'), 'tmag records who started a session after 0.8.0')
+  const sid = '0d200000-0000-7000-8000-00000000002d'
+  const started = startable({ FAKE_SESSION: sid, FAKE_HOOKS: '1' })
+  const reviewer = (p: Page) => p.locator('li.row', { has: p.locator(`a[href$="s/${sid}"]`) })
+  // whole says whether all of an element shows, inside the line it stands on.
+  const whole = (at: Locator) =>
+    expect
+      .poll(() =>
+        at.evaluate((e) => {
+          const line = (e.closest('.row-tie') as HTMLElement).getBoundingClientRect()
+          const it = e.getBoundingClientRect()
+          return e.scrollWidth <= e.clientWidth && it.left >= line.left && it.right <= line.right + 0.5
+        }),
+      )
+      .toBe(true)
+  try {
+    await paired(page)
+    await page.goto('/')
+    const cwd = session(api)?.cwd
+    const at = `main:${api.name}`
+    tmux('send-keys', '-t', at, `tmag start claude --dir ${cwd} --name reviewer --reply sleep on it`, 'Enter')
+    await expect(reviewer(page)).toHaveAttribute('data-glyph', 'working', { timeout: 20_000 })
+    await idle(api)
+    tmux('send-keys', '-t', at, `tmag send ${web.session} --reply sleep on the parser`, 'Enter')
+    await expect(row(page, web)).toHaveAttribute('data-glyph', 'working', { timeout: 15_000 })
+    await idle(api)
+    person(
+      `tmag send ${api.session} 'sleep while its reviewers look over every label of the page for one off its middle'`,
+    )
+    await expect(row(page, api)).toHaveAttribute('data-glyph', 'working', { timeout: 15_000 })
+    // By state, as the list starts, a session comes right after the session
+    // that started it while both work, set in, which says it started it only
+    // to what reads the page aloud; one it asked and did not start keeps its
+    // own place.
+    const desk = await desktop(browser)
+    await desk.page.goto('/')
+    for (const p of [page, desk.page]) {
+      const links = region(p, 'Working').locator('li.row .row-link')
+      await expect(links).toHaveCount(3, { timeout: 15_000 })
+      await expect(links.nth(0)).toHaveAttribute('href', new RegExp(`s/${api.session}$`))
+      await expect(links.nth(1)).toHaveAttribute('href', new RegExp(`s/${sid}$`))
+      await expect(links.nth(2)).toHaveAttribute('href', new RegExp(`s/${web.session}$`))
+      await expect(reviewer(p)).toHaveClass(/inset/)
+      await expect(row(p, web)).not.toHaveClass(/inset/)
+      await expect(reviewer(p).locator('.row-main > .hidden')).toHaveText(/^started by /)
+      await expect(reviewer(p).locator('.row-meta')).not.toHaveText(/^\s*·/)
+      // How each is tied stands on a line of its own, naming the other as
+      // its own row does: how, whole, then the name, cut as its row's title
+      // is, then how many more are tied the same way, whole.
+      await tied(reviewer(p), 'owes a reply to', row(p, api))
+      await tied(row(p, web), 'owes a reply to', row(p, api))
+      await whole(reviewer(p).locator('.row-tie-w'))
+      await expect(row(p, api).locator('.row-tie')).toContainText(/^asked .+ \+1$/)
+      for (const w of await row(p, api).locator('.row-tie-w').all()) await whole(w)
+    }
+    await desk.context.close()
+  } finally {
+    started.stop()
+    tmux('send-keys', '-t', `main:${web.name}`, '/end', 'Enter')
+    tmux('send-keys', '-t', `main:${api.name}`, '/end', 'Enter')
+    await idle(web)
+    tmux('send-keys', '-t', `main:${web.name}`, `tmag reply ${api.session} done`, 'Enter')
   }
 })
 

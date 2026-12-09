@@ -5,7 +5,7 @@ import type { Prompt, Session, Turn, Update } from '../../contract'
 import { explain, outcome } from '../../explain'
 import { snippet, unprompted } from '../../places'
 import { hash } from '../../route'
-import { called, now, title } from '../../store'
+import { now, title } from '../../store'
 import { counted, course, cursor, lasted, running, shown as shownOf, took, updateCount } from '../../turns'
 import {
   ago,
@@ -31,11 +31,11 @@ import { Icon } from '../kit/Icon'
 import { Meta } from '../kit/Meta'
 import { say } from '../kit/say'
 import { Tag } from '../kit/Tag'
-import { worksOn } from '../naming'
+import { Called, worksOn } from '../naming'
 import { Ask } from './Ask'
 import type { Decisions, Trace } from './Decision'
 import { Markdown } from './Markdown'
-import { sender } from './sender'
+import { byAgent, sender } from './sender'
 
 // newest is what of the turns the person reads first: what the bar
 // decides, what else the session asks, a prompt on its way, what the turn
@@ -467,7 +467,7 @@ function Traces({ traces }: { traces: readonly Trace[] }) {
 // the agent that sent it, by what the page calls its session, or a
 // background task of the session's own.
 function Who({ c, s, p }: { c: Computer; s: Session | undefined; p: Prompt }) {
-  if (!p.from) return <>You</>
+  if (!p.from && !byAgent(p)) return <>You</>
   if (p.from === 'task')
     return (
       <>
@@ -475,13 +475,15 @@ function Who({ c, s, p }: { c: Computer; s: Session | undefined; p: Prompt }) {
         Task
       </>
     )
-  if (p.from !== 'peer') return <>{p.from}</>
+  if (p.from && p.from !== 'peer') return <>{p.from}</>
   const by = sender(p.text)
   if (!by) return <>An agent</>
   const other = by.session ? find(c.view.value, by.session) : undefined
   return other ? (
     <>
-      {called(c, other, s)}
+      <span class="p-who">
+        <Called c={c} s={other} here={s} />
+      </span>
       <span class="dot">·</span>
       <Tag agent={by.agent} />
     </>
@@ -510,9 +512,10 @@ function Said({
   sent?: Session['state'] | 'sending'
 }) {
   const [open, setOpen] = useState(false)
-  const text = p.from === 'peer' ? unprompted(p.text) : p.text
+  const peer = byAgent(p)
+  const text = peer ? unprompted(p.text) : p.text
   const long = text.length > 600 || text.split('\n').length > 12
-  const reply = p.from === 'peer' && sender(p.text)?.reply
+  const reply = peer && sender(p.text)?.reply
   const sub =
     sent === 'sending'
       ? 'sending…'
@@ -524,7 +527,7 @@ function Said({
             ? 'mid-turn'
             : ''
   return (
-    <div class={cls('p', p.from && 'is-from', sent && 'is-sent', long && !open && 'is-folded')}>
+    <div class={cls('p', (peer || p.from) && 'is-from', sent && 'is-sent', long && !open && 'is-folded')}>
       <p class="p-tag">
         <Who c={c} s={s} p={p} />
         {sub && <span class="p-sub">· {sub}</span>}
@@ -550,7 +553,7 @@ const lead = (reply: string) =>
 // answered, which opens it whole.
 function Line({ c, s, turn, open }: { c: Computer; s: Session | undefined; turn: Turn; open: () => void }) {
   const p = turn.prompts[0]
-  const asked = p ? (p.from === 'peer' ? unprompted(p.text) : p.text).split('\n').find((l) => l.trim()) : ''
+  const asked = p ? (byAgent(p) ? unprompted(p.text) : p.text).split('\n').find((l) => l.trim()) : ''
   const ms = took(turn)
   return (
     <button type="button" class="turn turn-c" aria-expanded="false" onClick={open}>

@@ -18,11 +18,11 @@ import {
   unanswerable,
   unanswered,
 } from '../../requests'
-import { called } from '../../store'
 import { workingFor } from '../../view'
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
+import { Called } from '../naming'
 import type { Decisions } from './Decision'
 import { Markdown } from './Markdown'
 
@@ -119,7 +119,7 @@ function Permission({ c, s, input }: { c: Computer; s: Session; input: Record<st
   const ex = excerpt(input)
   const what = shown(input)
   const words = ex || what ? [] : fields(input)
-  const waiting = workingFor(c.view.value, s).map((t) => called(c, t.s, s))
+  const waiting = workingFor(c.view.value, s)
   const home = c.places.value.value?.home
   return (
     <>
@@ -146,7 +146,15 @@ function Permission({ c, s, input }: { c: Computer; s: Session; input: Record<st
           {s.cwd && waiting.length > 0 && ' · '}
           {waiting.length > 0 && (
             <>
-              <b>{waiting.join(', ')}</b> {waiting.length === 1 ? 'waits' : 'wait'} on this
+              <b>
+                {waiting.map((t, i) => (
+                  <Fragment key={`${t.s.agent}/${t.s.id}`}>
+                    {i > 0 && ', '}
+                    <Called c={c} s={t.s} here={s} />
+                  </Fragment>
+                ))}
+              </b>{' '}
+              {waiting.length === 1 ? 'waits' : 'wait'} on this
             </>
           )}
         </p>

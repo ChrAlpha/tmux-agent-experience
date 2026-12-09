@@ -28,10 +28,10 @@ and how to set it up.
   `/v2/info` names it, and says which operations it serves, which are all the
   page offers there. What the page reads on demand (turns, a request, a
   screen) it reads again when an event reports that session; a session's
-  last turn, for the lists, when its state or turn changes; a working
-  session's turns, and its last turn, again once what its computer's
-  sessions run says tmag heard from it later, as it does while its agent
-  writes on its way to its reply; where agents may start, at each
+  last turn, for the lists and wherever another session names it, when its
+  state or turn changes; a working session's turns, and its last turn,
+  again once what its computer's sessions run says tmag heard from it
+  later, as it does while its agent writes on its way to its reply; where agents may start, at each
   snapshot, as a session ends, and once a session runs in a directory it
   did not name; what the work tree of a place agents left
   changed, against HEAD for the list and since its base for its own page,
@@ -46,12 +46,12 @@ and how to set it up.
   agent's title, as it shows and under a turn that runs, every two seconds
   while the page's window has the focus, every six while it shows without
   it, and at once as it gets the focus back or shows again; and turns, or
-  a list's last turn, every second, three times, while they lag what tmag
-  reported. Every request but the watch has a deadline, a little over the
-  time tmag serve takes at most to answer it (`src/api.ts`): a read past it
-  failed, and a control action whose answer is lost, or does not come by
-  then, is an unknown outcome: the page says so and never tries again by
-  itself.
+  a session's last turn, every second, three times, while they lag what
+  tmag reported, however many places show it. Every request but the watch
+  has a deadline, a little over the time tmag serve takes at most to answer
+  it (`src/api.ts`): a read past it failed, and a control action whose
+  answer is lost, or does not come by then, is an unknown outcome: the page
+  says so and never tries again by itself.
 - **It counts only what tmag proves waits on the person.** The title, the
   icon, the status line's counts, the list's Needs you and its review, the
   heads-up and the way on to the next session count a
@@ -90,7 +90,7 @@ and how to set it up.
 | `src/api.ts` | Requests with their deadlines, pairing, and the event stream, at a computer's path |
 | `src/view.ts` | The view rebuilt from watch documents, how a session reads, what the person saw, how sessions tie, the names their windows were given, and the step a working one is at |
 | `src/turns.ts` | A session's turns as the page shows them, with those before its last read, read a page at a time or kept as they leave it, and what a turn says of its way to its reply: its updates and how long it took |
-| `src/attention.ts` | What waits on the person and in what order, the icon that says so, the mark each session shows and how many of each there are, how a project's sessions follow those that started them, and the places agents left |
+| `src/attention.ts` | What waits on the person and in what order, the icon that says so, the mark each session shows and how many of each there are, how a list's sessions follow those that started them, and the places agents left |
 | `src/computer.ts` | A computer: its credential, its watch's lifecycle, what its sessions run while one works, what a session of it shows, what a place agents left holds, and the base the changes of either are compared with, the devices it admits, what the person saw of it |
 | `src/route.ts` | The routes the address's hash names |
 | `src/store.ts` | Signals the screens read across computers: the computers, pairing, the route, the way back and whether the person reviews what waits, and the inbox: what waits on the person, each project's sessions, and the places agents left |

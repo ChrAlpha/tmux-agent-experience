@@ -149,6 +149,14 @@ export function unwritten(s: Session | undefined, turns: readonly Turn[]): boole
   return !!s?.turn && s.state === 'idle' && last?.id === s.turn && !last.reply
 }
 
+// lags says whether a session's last turn, as read, lags what tmag reports
+// of it: tmag names a turn the read does not show yet, or the reply to it
+// once it ended. Nothing lags before a read.
+export function lags(s: Session | undefined, last: Turn | null | undefined): boolean {
+  if (!s?.turn || last === undefined) return false
+  return !last || last.id !== s.turn || unwritten(s, [last])
+}
+
 // cut says whether tmag cut a turn's reply at its bound, 16 KiB: where it
 // does not say, as an older tmag, a reply it cut ends in an ellipsis within
 // the three bytes it backed up to a character's start.
