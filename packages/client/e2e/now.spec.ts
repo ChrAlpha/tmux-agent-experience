@@ -756,6 +756,13 @@ test('shows the sessions beside the one opened on a wide screen', async ({ brows
   await unfold(page)
   await expect(row(page, docs)).toBeVisible()
   await expect(row(page, api).locator('.row-link')).toHaveAttribute('aria-current', 'page')
+  // Its row stays the one open whichever of its lenses shows.
+  for (const lens of serves('changes') ? ['Screen', 'Changes'] : ['Screen']) {
+    await page.getByRole('tab', { name: lens, exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/${lens.toLowerCase()}$`))
+    await expect(row(page, api).locator('.row-link')).toHaveAttribute('aria-current', 'page')
+    await expect(row(page, api).locator('.row-link')).toHaveClass(/is-sel/)
+  }
   await row(page, docs).locator('.row-link').click()
   await expect(page).toHaveURL(new RegExp(`#/s/${docs.session}$`))
   await expect(row(page, docs).locator('.row-link')).toHaveAttribute('aria-current', 'page')

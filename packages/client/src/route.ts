@@ -87,3 +87,17 @@ export function hash(r: Route): string {
       return `#/${on(r.at)}d/${encodeURIComponent(r.dir)}`
   }
 }
+
+/** Which page a route shows: a session's views and its requests are its one page. */
+export function pageOf(r: Route): string {
+  switch (r.name) {
+    case 'session':
+      return `s:${r.at}/${r.id}`
+    case 'pane':
+      return `p:${r.at}/${r.pane}`
+    case 'place':
+      return `d:${r.at}/${r.dir}`
+    default:
+      return r.name
+  }
+}
