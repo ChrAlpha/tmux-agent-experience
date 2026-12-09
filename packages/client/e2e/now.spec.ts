@@ -48,7 +48,7 @@ async function unfold(page: Page) {
   const fold = region(page, 'Idle').getByRole('button', { expanded: false })
   await expect(region(page, 'Idle')).toBeVisible()
   if (await fold.count()) await fold.click()
-  await expect(region(page, 'Idle').getByRole('button', { name: 'Fold Idle' })).toBeVisible()
+  await expect(region(page, 'Idle').getByRole('button', { expanded: true })).toBeVisible()
 }
 
 /** Groups the list as the person picks from its menu. */
@@ -525,22 +525,31 @@ test('folds the sessions that rest under their count, until the person shows the
   await paired(page)
   await page.goto('/')
   const rest = region(page, 'Idle')
-  const fold = rest.getByRole('button', { expanded: false })
+  const fold = rest.getByRole('heading').getByRole('button', { expanded: false })
   await expect(fold).toHaveText(/^Idle\s*3$/)
   await expect(rest.locator('li.row')).toHaveCount(0)
+  // Its head is the one way to fold and show them, and keeps its place and
+  // its form either way: only its chevron turns.
+  const head = rest.getByRole('heading')
+  const name = rest.locator('.sec-l')
+  const folded = [await head.boundingBox(), await name.boundingBox()]
   await fold.click()
   await expect(rest.locator('li.row')).toHaveCount(3)
-  await expect(rest.locator('.sec-n')).toHaveText('3')
+  await expect(rest.getByRole('heading').getByRole('button', { expanded: true })).toHaveText(/^Idle\s*3$/)
+  expect([await head.boundingBox(), await name.boundingBox()]).toEqual(folded)
   for (const a of [api, web, docs]) await expect(rest.locator(row(page, a))).toHaveAttribute('data-glyph', 'idle')
-  // A session that works leaves them, and comes back once it rests.
+  // A session that works leaves them, and comes back once it rests; the
+  // section it goes to names itself where Idle does.
   person(`tmag send ${docs.session} 'sleep for a while'`)
-  await expect(region(page, 'Working').locator(row(page, docs))).toHaveCount(1, { timeout: 15_000 })
+  const working = region(page, 'Working')
+  await expect(working.locator(row(page, docs))).toHaveCount(1, { timeout: 15_000 })
   await expect(rest.locator('li.row')).toHaveCount(2)
+  expect((await working.locator('.sec-l').boundingBox())?.x).toBe((await name.boundingBox())?.x)
   tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
   await idle(docs)
-  await rest.getByRole('button', { name: 'Fold Idle' }).click()
+  await rest.getByRole('button', { expanded: true }).click()
   await expect(rest.locator('li.row')).toHaveCount(0)
-  await expect(rest.getByRole('button', { expanded: false })).toBeVisible()
+  await expect(fold).toBeVisible()
 })
 
 test('shows sessions by project, and starts another agent in one', async ({ page }) => {

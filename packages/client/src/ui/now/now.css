@@ -49,7 +49,6 @@
   .sec-health.is-off {
     color: var(--text-2);
   }
-  .sec-fold,
   .sec-plus {
     display: inline-grid;
     place-items: center;
@@ -59,7 +58,6 @@
     border-radius: var(--r-cap);
     color: var(--text-3);
   }
-  .sec-fold:hover,
   .sec-plus:hover {
     background: var(--row-hover);
     color: var(--text-1);
@@ -69,12 +67,35 @@
     padding: 0 12px;
     font-size: 13.5px;
   }
-  [data-density="coarse"] :is(.sec-fold, .sec-plus) {
+  [data-density="coarse"] .sec-plus {
     width: 36px;
     height: 36px;
   }
   [data-density="coarse"] :is(.sec-on, .sec-health) {
     font-size: 12.5px;
+  }
+  /* A head that folds its section is one button, as wide and tall as the
+     head, which keeps its place whether the rows show or not. */
+  .sec-h.is-fold {
+    padding: 0;
+  }
+  .sec-t {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 100%;
+    padding: 0 10px;
+    border-radius: var(--r-3);
+  }
+  /* Only under a pointer: a phone would keep the band a tap leaves. */
+  @media (hover: hover) {
+    .sec-t:hover {
+      background: var(--row-hover);
+    }
+  }
+  [data-density="coarse"] .sec-t {
+    padding: 0 12px;
   }
 
   /* ---------------------------------------------------------------- rows */
@@ -91,29 +112,25 @@
     min-width: 0;
   }
 
-  .row-fold,
-  .row-more {
-    min-height: 36px;
-    align-items: center;
-  }
   .row-more {
     min-height: 40px;
+    align-items: center;
   }
-  :is(.row-fold, .row-more) .row-title {
+  .row-more .row-title {
     font-size: 13px;
     font-weight: 500;
     color: var(--text-2);
   }
-  :is(.row-fold, .row-more) .row-g {
+  .row-more .row-g {
     height: auto;
   }
-  :is(.row-fold, .row-more) .row-time {
+  .row-more .row-time {
     line-height: inherit;
   }
-  [data-density="coarse"] :is(.row-fold, .row-more) {
+  [data-density="coarse"] .row-more {
     min-height: 48px;
   }
-  [data-density="coarse"] :is(.row-fold, .row-more) .row-title {
+  [data-density="coarse"] .row-more .row-title {
     font-size: 15px;
   }
 
