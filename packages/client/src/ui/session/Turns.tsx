@@ -1021,13 +1021,14 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
       () => say('The browser did not let the page copy it.', true),
     )
   }
-  // Copy follows the last reply, and a long one, where it is worth a line.
+  // Copy follows the last reply, and a long one, where it is worth a line:
+  // a short reply's folds away as another turn comes after it.
   const long = text.length > 280 || text.split('\n').length > 3
   const copied = copies && (last || long)
   return (
     <>
       <Markdown class="reply" src={text} />
-      {(more || copied) && (
+      <Fold open={more || copied}>
         <div class="reply-foot">
           {more && (
             <Button kind="plain" size="sm" icon="down" busy={reading} aria-label="Show all of the reply" onClick={show}>
@@ -1040,7 +1041,7 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
             </Button>
           )}
         </div>
-      )}
+      </Fold>
     </>
   )
 }

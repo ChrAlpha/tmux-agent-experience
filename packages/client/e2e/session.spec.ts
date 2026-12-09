@@ -2017,9 +2017,13 @@ test('brings in what arrives as the person reads, its reply included, and shows 
       }),
     `answered: ${text}`,
   )
+  // The reply before it, short, keeps the way to copy it only while it is
+  // the last: that folds away as the turn after it comes.
+  const folding = seen(page, '.ended > .fold.out:has(.reply-foot)')
   await prompt(page, text)
   expect((await sending).names).toContain('arrive')
   expect(await answering).toContain('arrive')
+  expect((await folding).names).toContain('fold-close')
   const reply = turnOf(page, text).locator('.reply')
   await expect(reply).toHaveText(`answered: ${text}`)
   // The same turn read as the page opens, or as its lens shows again, is
