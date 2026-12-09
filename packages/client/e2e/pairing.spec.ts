@@ -81,7 +81,7 @@ async function unfold(page: Page) {
   await expect(idle).toBeVisible()
   const fold = idle.getByRole('button', { expanded: false })
   if (await fold.count()) await fold.click()
-  await expect(idle.getByRole('button', { name: 'Fold Idle' })).toBeVisible()
+  await expect(idle.getByRole('button', { expanded: true })).toBeVisible()
 }
 
 /** Says the page shows an agent's session, at its address, with its message box. */

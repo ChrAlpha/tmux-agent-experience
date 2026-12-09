@@ -1,5 +1,5 @@
 import './now.css'
-import { signal } from '@preact/signals'
+import { type Signal, signal } from '@preact/signals'
 import type { ComponentChildren } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { Computer } from '../../computer'
@@ -248,29 +248,46 @@ function Reach() {
 }
 
 // Sec is a part of the list: its name, what its head holds besides, how
-// many rows it holds, and its rows.
+// many rows it holds, and its rows; where the person folds it, whether they
+// show, which its whole head toggles, its chevron the one thing that
+// changes there.
 function Sec({
   label,
   name,
   extra,
   count,
+  shows,
   children,
 }: {
   label: string
   name?: ComponentChildren
   extra?: ComponentChildren
   count: number
+  shows?: Signal<boolean>
   children: ComponentChildren
 }) {
   const H = wide.value ? 'h3' : 'h2'
+  const open = shows?.value ?? true
+  const head = (
+    <>
+      <span class="sec-l">{name ?? label}</span>
+      {shows && <Icon name={open ? 'chev-d' : 'chev-r'} size="sm" class="i-dim" />}
+      {extra}
+      <span class="sec-n num">{count}</span>
+    </>
+  )
   return (
     <section class="sec" aria-label={label}>
-      <H class="sec-h">
-        <span class="sec-l">{name ?? label}</span>
-        {extra}
-        <span class="sec-n num">{count}</span>
+      <H class={cls('sec-h', shows && 'is-fold')}>
+        {shows ? (
+          <button type="button" class="sec-t" aria-expanded={open} onClick={() => (shows.value = !open)}>
+            {head}
+          </button>
+        ) : (
+          head
+        )}
       </H>
-      <ul class="rows">{children}</ul>
+      {open && <ul class="rows">{children}</ul>}
     </section>
   )
 }
@@ -388,43 +405,13 @@ function ByState() {
           ))}
         </Sec>
       )}
-      {idle.length > 0 &&
-        (idleShown.value ? (
-          <Sec
-            label="Idle"
-            count={idle.length}
-            extra={
-              <button
-                type="button"
-                class="sec-fold"
-                aria-label="Fold Idle"
-                aria-expanded="true"
-                onClick={() => (idleShown.value = false)}
-              >
-                <Icon name="chev-d" size="sm" />
-              </button>
-            }
-          >
-            {idle.map((e) => (
-              <SessionRow key={key(e)} e={e} />
-            ))}
-          </Sec>
-        ) : (
-          <section class="sec" aria-label="Idle">
-            <button
-              type="button"
-              class="row-link row-fold"
-              aria-expanded="false"
-              onClick={() => (idleShown.value = true)}
-            >
-              <span class="row-g">
-                <Icon name="chev-r" size="sm" class="i-dim" />
-              </span>
-              <span class="row-title">Idle</span>
-              <span class="row-time num">{idle.length}</span>
-            </button>
-          </section>
-        ))}
+      {idle.length > 0 && (
+        <Sec label="Idle" count={idle.length} shows={idleShown}>
+          {idle.map((e) => (
+            <SessionRow key={key(e)} e={e} />
+          ))}
+        </Sec>
+      )}
     </>
   )
 }
