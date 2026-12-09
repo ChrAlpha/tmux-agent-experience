@@ -113,6 +113,31 @@ const watched = (page: Page) =>
     return { moved: w.moved, long: w.long }
   })
 
+// drift follows an agent's row in the page for a while, frame by frame as
+// each was drawn, wherever the list puts it, and gives how far its top
+// strayed from where it was first.
+const drift = (page: Page, a: Agent, ms: number) =>
+  page.evaluate(
+    ([id, ms]) =>
+      new Promise<number>((done) => {
+        const end = performance.now() + ms
+        let top: number | undefined
+        let most = 0
+        const look = () => {
+          const link = document.querySelector(`li.row a.row-link[href$="s/${id}"]:not([inert] *)`)
+          if (link) {
+            const y = link.getBoundingClientRect().top
+            top ??= y
+            most = Math.max(most, Math.abs(y - top))
+          }
+          if (performance.now() < end) requestAnimationFrame(() => setTimeout(look))
+          else done(most)
+        }
+        look()
+      }),
+    [a.session, ms] as const,
+  )
+
 /** Answers what an agent asks, once tmag lists it, as the person does from tmux, and waits for the agent to have it. */
 async function allow(a: Agent) {
   let req = ''
@@ -751,6 +776,38 @@ test('moves no row where the person asks for less motion, and still shows each w
   await expect(region(page, 'Needs you').locator(row(page, docs))).toHaveCount(1, { timeout: 15_000 })
   await idle(docs)
   expect(await watched(page)).toEqual({ moved: [], long: 0 })
+})
+
+test('keeps the row of a session opened beside the list where it was, under its folded section, as it stops waiting', async ({
+  browser,
+}) => {
+  const { page, context } = await desktop(browser)
+  await page.goto('/')
+  const rest = region(page, 'Idle')
+  const fold = rest.getByRole('heading').getByRole('button', { expanded: false })
+  await expect(fold).toHaveText(/^Idle\s*3$/)
+  person(`tmag send ${web.session} 'ended unseen'`)
+  const it = row(page, web)
+  await expect(region(page, 'Needs you').locator(it)).toHaveCount(1, { timeout: 15_000 })
+  await expect(fold).toHaveText(/^Idle\s*2$/)
+  const strays = drift(page, web, 1500)
+  await page.evaluate(() => 0)
+  await it.locator('.row-link').click()
+  await expect(page).toHaveURL(new RegExp(`#/s/${web.session}$`))
+  // Seen, it rests, and what rests counts it, folded as it was; the row
+  // stays where the person opened it, under the head, the one open there,
+  // which j and k go on from.
+  await expect(region(page, 'Needs you')).toHaveCount(0)
+  await expect(fold).toHaveText(/^Idle\s*3$/)
+  await expect(rest.locator('li.row')).toHaveCount(1)
+  await expect(rest.locator(it).locator('.row-link')).toHaveAttribute('aria-current', 'page')
+  await expect(rest.locator(it)).toBeVisible()
+  expect(await strays).toBeLessThan(2)
+  // Another opened, it folds away with what rests.
+  await page.goto(`/#/s/${docs.session}`)
+  await expect(rest.locator('li.row')).toHaveCount(1)
+  await expect(rest.locator(row(page, docs)).locator('.row-link')).toHaveAttribute('aria-current', 'page')
+  await context.close()
 })
 
 test('shows sessions by project, and starts another agent in one', async ({ page }) => {

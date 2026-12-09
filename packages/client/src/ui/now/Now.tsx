@@ -1,6 +1,6 @@
 import './now.css'
 import { type Signal, signal } from '@preact/signals'
-import type { ComponentChildren, FunctionComponent } from 'preact'
+import type { ComponentChildren, FunctionComponent, VNode } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { Computer } from '../../computer'
 import { aparts, tilde } from '../../places'
@@ -33,7 +33,7 @@ import { Island } from '../kit/Island'
 import { Item, Pop } from '../kit/Pop'
 import { Page, Stage } from '../shell/Frame'
 import { byState, byTeam, type Grouping, groupings, thread } from './groups'
-import { leftBy, PaneRow, PlaceRow, ranAgo, SessionRow } from './rows'
+import { leftBy, opened, PaneRow, PlaceRow, ranAgo, SessionRow } from './rows'
 
 export { PlaceView } from './Place'
 
@@ -253,8 +253,9 @@ function Reach() {
 // Sec is a section of the list: its name, what its head holds besides, how
 // many rows it holds, its rows, and what follows them; where the person
 // folds it, whether they show, which its whole head toggles, its chevron the
-// one thing that changes there. Its head and its count move with the list
-// (useFlip), by its tag, its name unless two sections may share one.
+// one thing that changes there, and the rows that still show folded, under
+// the head. Its head and its count move with the list (useFlip), by its tag,
+// its name unless two sections may share one.
 function Sec({
   label,
   tag = label,
@@ -262,6 +263,7 @@ function Sec({
   extra,
   count,
   shows,
+  kept,
   more,
   children,
 }: {
@@ -271,6 +273,7 @@ function Sec({
   extra?: ComponentChildren
   count: number
   shows?: Signal<boolean>
+  kept?: VNode[]
   more?: ComponentChildren
   children: ComponentChildren
 }) {
@@ -298,9 +301,12 @@ function Sec({
         )}
       </H>
       {shows ? (
-        <Fold open={open}>
-          <ul class="rows">{children}</ul>
-        </Fold>
+        <>
+          {!open && !!kept?.length && <ul class="rows">{kept}</ul>}
+          <Fold open={open}>
+            <ul class="rows">{children}</ul>
+          </Fold>
+        </>
       ) : (
         <ul class="rows">{children}</ul>
       )}
@@ -464,10 +470,18 @@ function Working() {
   )
 }
 
+// Resting is what rests. Folded, it still shows the session the person
+// opened, under its head: a turn that ended unseen comes here as they open
+// it, and stays where they look.
 function Resting() {
   const { idle } = states()
   return (
-    <Sec label="Idle" count={idle.length} shows={idleShown}>
+    <Sec
+      label="Idle"
+      count={idle.length}
+      shows={idleShown}
+      kept={idle.filter(({ e }) => opened(e)).map(({ e }) => <SessionRow key={key(e)} e={e} />)}
+    >
       {idle.map(({ e, inset }) => (
         <SessionRow key={key(e)} e={e} inset={inset} />
       ))}

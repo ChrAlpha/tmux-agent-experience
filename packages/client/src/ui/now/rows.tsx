@@ -33,6 +33,12 @@ import { Called, toldOf, useLast } from '../naming'
 /** Whether the route shows the page a row opens, in any of its views. */
 const opens = (r: Route, to: Route) => pageOf(r) === pageOf(to)
 
+/** The page a session's row opens. */
+const pageFor = ({ c, s }: Entry): Route => ({ name: 'session', at: c.name, id: s.id })
+
+/** Whether the route shows the session a row opens, in any of its views. */
+export const opened = (e: Entry) => opens(route.value, pageFor(e))
+
 // spot says where in its project a session runs: the project and its
 // branch, or only the branch where the title names the project already.
 function spot(w: Where | undefined, named: boolean) {
@@ -114,8 +120,8 @@ export function SessionRow({
   const last = useLast(e)
   const w = whereIs(e)
   const live = c.live.value
-  const to: Route = { name: 'session', at: c.name, id: s.id }
-  const open = opens(route.value, to)
+  const to = pageFor(e)
+  const open = opened(e)
   const view = c.view.value
   const told = toldOf(e, last)
   const name = told || (inProject ? agentName(s.agent) : (w?.name ?? s.id.slice(0, 8)))
