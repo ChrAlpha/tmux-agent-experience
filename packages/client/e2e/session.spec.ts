@@ -2129,23 +2129,33 @@ test('opens the full input of what a session asks as a fold, and closes it as on
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
 
-test('eases the box back to a line once what it held is sent', async ({ page }) => {
-  await record(page)
+test('puts the box back to a line at once as what it held is sent', async ({ page }) => {
   await paired(page)
   await open(page, api)
   const box = page.getByRole('textbox', { name: 'Message' })
-  await box.fill('ease back\nfrom the second line\nand the third\nto one')
+  await box.fill('at once\nfrom the second line\nand the third\nto one')
+  await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled()
   const tall = await box.evaluate((e) => e.getBoundingClientRect().height)
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  // How tall it is at each frame from the press on.
+  const went = await box.evaluate(
+    (e) =>
+      new Promise<number[]>((done) => {
+        const out: number[] = []
+        const look = () => {
+          out.push(e.getBoundingClientRect().height)
+          if (out.length >= 20) return done(out)
+          requestAnimationFrame(look)
+        }
+        document.querySelector<HTMLElement>('button[aria-label="Send"]')?.click()
+        requestAnimationFrame(look)
+      }),
+  )
   await expect(page.locator('.reply').last()).toHaveText('answered: to one')
   const short = await box.evaluate((e) => e.getBoundingClientRect().height)
   expect(short).toBeLessThan(tall)
-  // It went from the height it had to a line's through those between.
-  const mid = await midway(page, 'textarea[aria-label="Message"]')
-  expect(mid?.from).toBeCloseTo(tall, 0)
-  expect(mid?.to).toBeCloseTo(short, 0)
-  expect(mid?.h).toBeGreaterThan(short + 0.5)
-  expect(mid?.h).toBeLessThan(tall - 0.5)
+  // No frame shows it between the height it had and a line's.
+  expect(went.filter((h) => Math.abs(h - tall) > 0.5 && Math.abs(h - short) > 0.5)).toEqual([])
+  expect(went.at(-1)).toBeCloseTo(short, 0)
 })
 
 test('goes to the end of the turns as the person asks, easing there, and at once where they asked for less motion', async ({
