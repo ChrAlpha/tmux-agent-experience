@@ -9,9 +9,11 @@ import { anchor, type Comment, commentable, type Line, lines, trusted, where } f
 import { coarse, wide } from '../frame'
 import { Button } from '../kit/Button'
 import { cls } from '../kit/cls'
+import { Fold } from '../kit/Fold'
 import { focusOn } from '../kit/focus'
 import { useGrow } from '../kit/grow'
 import { Icon } from '../kit/Icon'
+import { play } from '../kit/motion'
 import { hang, lang, nothing, spaced, split } from './files'
 
 /**
@@ -44,6 +46,9 @@ export function sentence(e: Error): string {
   )
   return stop(why.charAt(0).toUpperCase() + why.slice(1))
 }
+
+/** Marks where the person landed, a file they went to or a comment they added, with a tint that fades. */
+export const flash = (el: HTMLElement | null | undefined) => play(el, 'is-flash')
 
 // Note is a line that says what became of a read, with what may be done
 // about it.
@@ -113,12 +118,13 @@ export function useNear(el: RefObject<HTMLElement | null>): boolean {
 // comments said of its lines, each of which keeps the base it was said on.
 // A comment stays with the line it is about as the patch changes under it;
 // one whose line cannot be told apart in it any more shows at the patch's
-// end, with the line quoted. While a comment is being written, and while
-// the patch could not be read again, no other is begun. Git's header of the
-// file is left out: the file's head says it, and a patch of no line says
-// why. Beside the list its lines keep their width and scroll sideways; on a
-// phone they wrap, each continuation hanging two columns in from the line's
-// own indentation.
+// end, with the line quoted. The box a comment is written in grows out of
+// its line and folds back into it; while one is being written, and while
+// the patch could not be read again, no other is begun. Git's header of
+// the file is left out: the file's head says it, and a patch of no line
+// says why. Beside the list its lines keep their width and scroll
+// sideways; on a phone they wrap, each continuation hanging two columns in
+// from the line's own indentation.
 export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: Base | undefined; near: boolean }) {
   const { c } = src
   const id = sessionOf(src)
@@ -144,6 +150,15 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
   }, [elsewhere])
   const writing = id ? c.writingOf(id) : undefined
   const mine = writing?.value?.file === file ? writing.value : null
+  const rows = text === undefined ? [] : lines(text)
+  const editing = mine ? where(rows, mine) : -1
+  // The line the box shows under, or last did: its fold is drawn there
+  // closed a moment before it opens, so that the box grows out of its line,
+  // and stays there as it closes, so that the box folds back into it.
+  const [boxAt, setBoxAt] = useState(editing)
+  useLayoutEffect(() => {
+    if (editing >= 0) setBoxAt(editing)
+  }, [editing])
   const again = () => c.loadPatch(src.where, file, since)
   if (!read.value && !read.error && !mine) {
     return (
@@ -184,16 +199,15 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
       </div>
     )
   }
-  const rows = lines(text)
-  const placed = new Map<number, Comment[]>()
+  // Each comment under its line, with where it is in the review.
+  const placed = new Map<number, [number, Comment][]>()
   const moved: Comment[] = []
-  for (const x of id ? c.commentsOf(id).value : []) {
+  for (const [n, x] of (id ? c.commentsOf(id).value : []).entries()) {
     if (x.file !== file) continue
     const i = where(rows, x)
     if (i < 0) moved.push(x)
-    else placed.set(i, [...(placed.get(i) ?? []), x])
+    else placed.set(i, [...(placed.get(i) ?? []), [n, x]])
   }
-  const editing = mine ? where(rows, mine) : -1
   const begins = !!writing && !writing.value && !read.error
   // One gutter, as wide as the largest number it holds.
   const widest = rows.reduce((n, l) => Math.max(n, l.new ?? l.old ?? 0), 0)
@@ -215,15 +229,19 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
               // biome-ignore lint/suspicious/noArrayIndexKey: a patch's lines are its rows
               <Fragment key={i}>
                 <Row l={l} i={i} language={language} begin={begins && commentable(l) ? () => begin(i) : undefined} />
-                {placed.get(i)?.map((x, j) => (
+                {placed.get(i)?.map(([n, x], j) => (
                   // biome-ignore lint/suspicious/noArrayIndexKey: a line's comments only grow at its end
-                  <div key={j} class="cnote">
+                  <div key={j} class="cnote" data-comment={n}>
                     <Icon name="comment" size="sm" />
                     <span class="cn-t">{x.text}</span>
                     <span class="cn-s">in your review</span>
                   </div>
                 ))}
-                {id && editing === i && <Say c={c} id={id} row={i} />}
+                {id && (i === editing || i === boxAt) && (
+                  <Fold open={i === editing && i === boxAt}>
+                    <Say c={c} id={id} row={i} />
+                  </Fold>
+                )}
               </Fragment>
             )
           })}
@@ -332,17 +350,20 @@ function reveal(box: HTMLElement) {
 }
 
 // Say is the box the comment being written is written in: Add to review
-// keeps it with the others, Cancel drops it, and either gives the keyboard
-// back to the line it is about, where it shows, else to its file. It takes
-// the keyboard as it opens, and comes into sight whole, again as a
-// keyboard shrinks the screen while it is written; it grows with what it
-// holds.
+// keeps it with the others, where it lands marked, Cancel drops it, and
+// either gives the keyboard back to the line it is about, where it shows,
+// else to its file. It takes the keyboard as it opens, and comes into
+// sight whole as it grows out of its line, again as a keyboard shrinks the
+// screen while it is written; it grows with what it holds, and keeps it as
+// it folds away.
 function Say({ c, id, row }: { c: Computer; id: string; row?: number }) {
   const writing = c.writingOf(id)
   const comments = c.commentsOf(id)
   const form = useRef<HTMLFormElement>(null)
   const field = useRef<HTMLTextAreaElement>(null)
-  const w = writing.value
+  const kept = useRef(writing.value)
+  if (writing.value) kept.current = writing.value
+  const w = kept.current
   const text = w?.text ?? ''
   useLayoutEffect(() => {
     const box = form.current
@@ -352,20 +373,26 @@ function Say({ c, id, row }: { c: Computer; id: string; row?: number }) {
     el.focus({ preventScroll: true })
     const show = () => document.activeElement === el && reveal(box)
     show()
+    // Again as the screen changes, and as the fold it opens in grows, which
+    // makes the room under it that a box at a patch's end comes up into.
     const sizes = new ResizeObserver(show)
     sizes.observe(scroller)
+    const fold = box.closest('.fold')
+    if (fold) sizes.observe(fold)
     return () => sizes.disconnect()
   }, [])
   useGrow(field, text)
   if (!w) return null
   const done = (add: boolean) => {
-    if (add && w.text.trim()) comments.value = [...comments.value, w]
+    const added = add && w.text.trim() ? comments.value.length : -1
+    if (added >= 0) comments.value = [...comments.value, w]
     const diff = form.current?.closest('.diff')
     const list = form.current?.closest('.changes')
     writing.value = null
     requestAnimationFrame(() => {
       const line = row !== undefined && diff?.isConnected ? diff.querySelector(`[data-row="${row}"] > .ln-g`) : null
       focusOn(line ?? list?.querySelector(`[data-file="${CSS.escape(w.file)}"]`))
+      if (added >= 0) flash(list?.querySelector<HTMLElement>(`[data-comment="${added}"]`))
     })
   }
   return (

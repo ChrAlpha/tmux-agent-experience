@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Computer } from '../../computer'
 import type { Session } from '../../contract'
 import { outcome } from '../../explain'
@@ -10,6 +10,7 @@ import { Button } from '../kit/Button'
 import { useGrow } from '../kit/grow'
 import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
+import { eases, lasts, still } from '../kit/motion'
 import { say } from '../kit/say'
 import { onward } from './review'
 
@@ -50,6 +51,25 @@ export function Composer({
   const busy = mine || c.isSending(id)
   const box = useRef<HTMLTextAreaElement>(null)
   useGrow(box, text)
+  // What was sent leaves the box, which eases back to its line from the
+  // height it had, the island with it; what the person types next sizes it
+  // at once.
+  const sent = useRef<number | null>(null)
+  const settling = useRef<Animation | null>(null)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the text sets the box's height
+  useLayoutEffect(() => {
+    const el = box.current
+    const from = sent.current
+    sent.current = null
+    settling.current?.cancel()
+    if (!el || from === null || still()) return
+    const to = el.offsetHeight
+    if (Math.abs(to - from) >= 1)
+      settling.current = el.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+        duration: lasts(el, '--d-2'),
+        easing: eases(el, '--ease'),
+      })
+  }, [text])
   const prompts = !s || (can(s, 'send') && c.can('send'))
   useKeys({ '/': prompts && (() => box.current?.focus()) })
   // A prompt is told from the same text sent before by what the turns held
@@ -68,6 +88,7 @@ export function Composer({
     const instance = instanceOf(c)
     const typed = text.trim() ? text : ''
     const out = [typed, said.length ? c.review(id) : ''].filter(Boolean).join('\n\n')
+    if (text) sent.current = box.current?.offsetHeight ?? null
     draft.value = ''
     flying(out)
     try {

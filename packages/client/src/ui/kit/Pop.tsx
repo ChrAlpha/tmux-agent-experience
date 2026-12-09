@@ -2,6 +2,7 @@ import { type ComponentChildren, createContext, type Ref } from 'preact'
 import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cls } from './cls'
 import { Icon } from './Icon'
+import { useLeaving } from './leave'
 
 /** Closes the popover that holds what reads it. */
 const Close = createContext<() => void>(() => {})
@@ -17,10 +18,10 @@ export interface Anchor {
 
 // Pop is a popover under the control that opens it, solid, so it never
 // lays glass on glass: a menu of what may be done, or what the control
-// says more of. A press outside it, Escape, or a choice in its menu closes
-// it, and the last two give the focus back to its control. It takes the
-// keys and the focus before it paints, so no key pressed as it shows
-// reaches what holds it.
+// says more of. It grows out of its control and goes back into it. A press
+// outside it, Escape, or a choice in its menu closes it, and the last two
+// give the focus back to its control. It takes the keys and the focus
+// before it paints, so no key pressed as it shows reaches what holds it.
 export function Pop({
   anchor,
   children,
@@ -77,6 +78,13 @@ export function Pop({
       document.removeEventListener('keydown', key, true)
     }
   }, [open, menu, close])
+  const { shown, leaving } = useLeaving(open || null, pop)
+  const kind = {
+    ref: pop,
+    class: cls('pop', `pop-${align}`, up && 'pop-up', leaving && 'out', name),
+    inert: leaving || undefined,
+    'aria-label': label,
+  }
   return (
     <span class="pop-anchor" ref={box}>
       {anchor({
@@ -86,13 +94,13 @@ export function Pop({
         'aria-expanded': open,
         'aria-haspopup': menu ? 'menu' : 'dialog',
       })}
-      {open &&
+      {shown &&
         (menu ? (
-          <div ref={pop} class={cls('pop', `pop-${align}`, up && 'pop-up', name)} role="menu" aria-label={label}>
+          <div {...kind} role="menu">
             <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
           </div>
         ) : (
-          <div ref={pop} class={cls('pop', `pop-${align}`, up && 'pop-up', name)} role="dialog" aria-label={label}>
+          <div {...kind} role="dialog">
             <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
           </div>
         ))}

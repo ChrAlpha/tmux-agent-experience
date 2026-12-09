@@ -1,7 +1,7 @@
 import type { VNode } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { going } from '../../store'
-import { Leaving } from './state'
+import { Leaving } from '../kit/leave'
 
 /** How long a page takes to come in, and the one it covers to go. */
 const moveMs = 420

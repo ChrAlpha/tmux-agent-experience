@@ -33,6 +33,12 @@ import { Called, toldOf, useLast } from '../naming'
 /** Whether the route shows the page a row opens, in any of its views. */
 const opens = (r: Route, to: Route) => pageOf(r) === pageOf(to)
 
+/** The page a session's row opens. */
+const pageFor = ({ c, s }: Entry): Route => ({ name: 'session', at: c.name, id: s.id })
+
+/** Whether the route shows the session a row opens, in any of its views. */
+export const opened = (e: Entry) => opens(route.value, pageFor(e))
+
 // spot says where in its project a session runs: the project and its
 // branch, or only the branch where the title names the project already.
 function spot(w: Where | undefined, named: boolean) {
@@ -114,8 +120,8 @@ export function SessionRow({
   const last = useLast(e)
   const w = whereIs(e)
   const live = c.live.value
-  const to: Route = { name: 'session', at: c.name, id: s.id }
-  const open = opens(route.value, to)
+  const to = pageFor(e)
+  const open = opened(e)
   const view = c.view.value
   const told = toldOf(e, last)
   const name = told || (inProject ? agentName(s.agent) : (w?.name ?? s.id.slice(0, 8)))
@@ -128,7 +134,7 @@ export function SessionRow({
   const g = glyph(e)
   const word = lastWord(s, last)
   return (
-    <li class={cls('row', inset && 'inset')} data-glyph={g}>
+    <li class={cls('row', inset && 'inset')} data-glyph={g} data-flip={`s:${c.name}/${s.agent}/${s.id}`}>
       <a
         class={cls('row-link', open && 'is-sel', !live && 'is-off')}
         href={hash(to)}
@@ -136,7 +142,7 @@ export function SessionRow({
         data-depth={inset ? 1 : undefined}
       >
         {inset && <span class="thread" aria-hidden="true" />}
-        <span class="row-g">
+        <span class="row-g" data-face="glyph">
           <Glyph kind={g} />
         </span>
         <span class="row-main">
@@ -164,7 +170,11 @@ export function SessionRow({
               {alike > 0 && <span class="row-tie-w"> +{alike}</span>}
             </span>
           )}
-          {word && <span class="row-word">{snippet(word.text, 200)}</span>}
+          {word && (
+            <span class="row-word" data-face="word">
+              {snippet(word.text, 200)}
+            </span>
+          )}
         </span>
         <When live={live} at={s.since} heard={c.heard.value} />
       </a>
@@ -188,7 +198,7 @@ export function PaneRow({ b, inProject = false }: { b: Bare; inProject?: boolean
   const open = r.name === 'pane' && r.at === c.name && (r.pane === to.pane || r.pane === p.id)
   const several = computers.value.length > 1
   return (
-    <li class="row" data-glyph="starting">
+    <li class="row" data-glyph="starting" data-flip={`p:${c.name}/${p.server}/${p.id}`}>
       <a
         class={cls('row-link', open && 'is-sel', !live && 'is-off')}
         href={hash(to)}
@@ -268,7 +278,7 @@ export function PlaceRow({ l, apart }: { l: Left; apart?: string }) {
   const several = computers.value.length > 1
   const home = c.places.value.value?.home
   return (
-    <li class="row row-place" data-glyph="place">
+    <li class="row row-place" data-glyph="place" data-flip={`d:${c.name}/${place.dir}`}>
       <a
         class={cls('row-link', open && 'is-sel', !c.live.value && 'is-off')}
         href={hash(to)}
@@ -286,7 +296,11 @@ export function PlaceRow({ l, apart }: { l: Left; apart?: string }) {
           <Meta
             parts={[
               apart && <bdi class="row-path">{apart}</bdi>,
-              !!left?.n && <span class="dirty">{uncommitted(left)}</span>,
+              !!left?.n && (
+                <span class="dirty" data-face="dirty">
+                  {uncommitted(left)}
+                </span>
+              ),
               ranAgo(place.at),
               several && title(c),
             ]}

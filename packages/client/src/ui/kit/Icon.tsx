@@ -119,10 +119,15 @@ const paths = {
 export type IconName = keyof typeof paths
 
 // Icon draws one of the page's icons, hidden from assistive technology:
-// the control it sits in names what it does.
+// the control it sits in names what it does. A chevron says which it is,
+// to turn as what its control opens opens.
 export function Icon({ name, size, class: c }: { name: IconName; size?: 'sm' | 'xs'; class?: string }) {
   return (
-    <svg class={cls('i', size && `i-${size}`, c)} viewBox="0 0 16 16" aria-hidden="true">
+    <svg
+      class={cls('i', size && `i-${size}`, name.startsWith('chev-') && `i-${name}`, c)}
+      viewBox="0 0 16 16"
+      aria-hidden="true"
+    >
       {paths[name]}
     </svg>
   )

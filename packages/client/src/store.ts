@@ -190,12 +190,15 @@ let mark: Mark = markOf(history.state) ?? { depth: 0 }
 let address = here()
 let replacing = false
 let upNext = false
+// Whether the browser itself drew the way back or on, as an edge swipe
+// does: the page then changes in place rather than moving again.
+let drawn = false
 const stamp = () => history.replaceState({ ...(history.state ?? {}), ...mark }, '')
 
 /**
  * Which way the person went last: on to a new entry, back to one before, in
- * place of the one that showed, or up to what waits next while they review
- * what waits.
+ * place of the one that showed, or up, in its place, to what waits next
+ * while they review what waits or to what they started.
  */
 export const going = signal<'forward' | 'back' | 'none' | 'up'>('none')
 
@@ -206,13 +209,15 @@ export const going = signal<'forward' | 'back' | 'none' | 'up'>('none')
  */
 export const reviewing = signal(false)
 
-// arrived follows the person to the entry the browser shows now.
+// arrived follows the person to the entry the browser shows now. One the
+// page put in place of another is new whatever state it holds: Safari keeps
+// the state of the entry it replaced.
 function arrived() {
-  const known = markOf(history.state)
+  const known = replacing ? undefined : markOf(history.state)
   const was = mark.depth
   if (known) {
     mark = known
-    going.value = mark.depth < was ? 'back' : mark.depth > was ? 'forward' : 'none'
+    going.value = drawn ? 'none' : mark.depth < was ? 'back' : mark.depth > was ? 'forward' : 'none'
   } else {
     // An entry in place of another keeps what came before that one.
     if (!replacing) mark = { depth: mark.depth + 1, from: address }
@@ -221,6 +226,7 @@ function arrived() {
     stamp()
   }
   replacing = false
+  drawn = false
   address = here()
   const r = parse(location.hash)
   if (r.name !== 'session') reviewing.value = false
@@ -230,7 +236,7 @@ function arrived() {
 // go shows a route: in an entry of its own, or in place of the one that
 // shows, which back then skips; in place of one whose entry before shows
 // the same, by going back to that one. Up is in place of the one that
-// shows, on to what waits next.
+// shows, rising: on to what waits next, or to what the person started.
 export function go(r: Route, { replace = false, up = false } = {}) {
   const to = hash(r)
   if (to === here()) return
@@ -487,6 +493,9 @@ function wake() {
 // start follows the route, the watches and the clock while the page is open.
 export function start() {
   stamp()
+  addEventListener('popstate', (e) => {
+    drawn = (e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition === true
+  })
   addEventListener('hashchange', arrived)
   document.addEventListener('visibilitychange', wake)
   addEventListener('online', wake)

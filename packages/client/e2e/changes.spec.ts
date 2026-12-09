@@ -1,7 +1,7 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { expect, type Page } from '@playwright/test'
-import { api, desktop, idle, paired, repository, test } from './helpers'
+import { expect, type Locator, type Page } from '@playwright/test'
+import { api, desktop, idle, paired, repository, seen, test, tint } from './helpers'
 import { compares, person, said, serves } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
@@ -86,6 +86,11 @@ test('runs changes wider than prose beside the list, and a patch across the colu
     await paired(page)
     await changes(page)
     await row(page, 'parse.go').click()
+    // Where it rests, once it came in from the side.
+    await expect(page.locator('.fs-name')).toContainText('parse.go')
+    await page
+      .locator('.ch-phone')
+      .evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)).then(() => undefined))
     const [patch, body] = await Promise.all(
       [page.locator('.diff'), page.locator('.p-body')].map((l) => l.boundingBox()),
     )
@@ -150,7 +155,9 @@ test('says when what a directory changed could not be read again, and takes no c
   })
 })
 
-test('shows what a branch changed since main and its commits, and comments on lines it committed', async ({ page }) => {
+test('shows what a branch changed since main and its commits, which unfold and fold back, and comments on lines it committed', async ({
+  page,
+}) => {
   test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   await repository(api, async (dir, git) => {
     writeFileSync(join(dir, 'old.go'), 'package parse\n\nfunc Old() {}\n')
@@ -165,12 +172,21 @@ test('shows what a branch changed since main and its commits, and comments on li
     await changes(page)
     const token = page.locator('.ch-base')
     await expect(token).toHaveText('since main')
+    // The commits unfold out of their button, its chevron turned, and fold
+    // back into it.
     const made = page.getByRole('button', { name: '1 commit' })
+    const opening = seen(page, '.fold:has(.commits)')
     await made.click()
+    expect((await opening).names).toContain('fold-open')
     await expect(made).toHaveAttribute('aria-expanded', 'true')
+    await expect.poll(() => made.locator('svg.i-chev-d').evaluate((e) => getComputedStyle(e).rotate)).toBe('180deg')
     await expect(page.locator('.commits .c-msg')).toHaveText(['feat: lex, without Old'])
     await expect(page.locator('.commits .sha')).toHaveText([/^[0-9a-f]{7}$/])
     await expect(page.locator('.commits .c-at')).toHaveText([/^(now|\d+m)$/])
+    const closing = seen(page, '.fold.out:has(.commits)')
+    await made.click()
+    expect((await closing).names).toContain('fold-close')
+    await expect(page.locator('.commits')).toHaveCount(0)
     // What HEAD committed, and what it has not; how each changed, in words too.
     await expect(listed(page)).toHaveText(['lex.go', 'old.go', 'parse.go'])
     const lex = row(page, 'lex.go')
@@ -786,6 +802,163 @@ test("shows every file's patch beside the list under a head that sticks, with a 
     await page.locator('.ch-review').getByRole('button', { name: 'Discard…' }).click()
     await page.locator('.ch-review').getByRole('button', { name: 'Discard', exact: true }).click()
     await d.context.close()
+  })
+})
+
+test("keeps a file's head where it was as its patch folds from where it sticks, and marks where the person lands, a file or a comment", async ({
+  browser,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    const funcs = (name: string) => Array.from({ length: 80 }, (_, i) => `func ${name}${i}() {}`).join('\n')
+    writeFileSync(join(dir, 'a.go'), `package parse\n\n${funcs('A')}\n`)
+    writeFileSync(join(dir, 'b.go'), `package parse\n\n${funcs('B')}\n`)
+    const d = await desktop(browser)
+    const { page } = d
+    await changes(page)
+    const toc = page.getByRole('navigation', { name: 'Files' })
+    const pane = page.locator('.lens-pane')
+    const a = page.locator('.dfile-h[data-file="a.go"]')
+    const b = page.locator('.dfile-h[data-file="b.go"]')
+    const top = async () => {
+      const [head, scroller] = await Promise.all([a.boundingBox(), pane.boundingBox()])
+      return Math.round((head?.y ?? 0) - (scroller?.y ?? 0))
+    }
+    /** How far a disclosure's chevron turned. */
+    const turned = (control: Locator) => () => control.locator('svg.i').evaluate((e) => getComputedStyle(e).rotate)
+    await expect(toc.locator('.toc-row')).toHaveCount(3)
+    await expect.poll(turned(toc.locator('.toc-h'))).toBe('90deg')
+    // The table folds shut and open again.
+    const shutting = seen(page, '.toc > .fold.out')
+    await toc.locator('.toc-h').click()
+    expect((await shutting).names).toContain('fold-close')
+    await expect(toc.locator('.toc-row')).toHaveCount(0)
+    await expect.poll(turned(toc.locator('.toc-h'))).toBe('none')
+    const opening = seen(page, '.toc > .fold')
+    await toc.locator('.toc-h').click()
+    expect((await opening).names).toContain('fold-open')
+    // It takes the person to a file, whose head is marked as they land.
+    await toc.locator('.toc-row', { hasText: 'a.go' }).click()
+    await expect(a).toHaveClass(/\bis-flash\b/)
+    await expect.poll(top).toBe(0)
+    await expect(a).not.toHaveClass(/\bis-flash\b/)
+    // A file's head gives way at once under a press, as opaque as it was
+    // over what scrolls under it, and nothing folds where the press is let
+    // go elsewhere.
+    const at = await a.boundingBox()
+    if (!at) throw new Error('no head for a.go')
+    const looks = () =>
+      a.evaluate((e) => {
+        const s = getComputedStyle(e)
+        return { duration: s.transitionDuration.split(',')[0], background: s.backgroundColor }
+      })
+    const still = (await looks()).background
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.down()
+    const pressed = await looks()
+    expect(pressed.duration).toBe('0s')
+    expect(pressed.background).not.toBe(still)
+    expect(pressed.background).not.toBe(await tint(page, '--raised-hover'))
+    expect(pressed.background).not.toMatch(/\/ /)
+    await page.mouse.move(at.x + at.width / 2, at.y + 200)
+    await page.mouse.up()
+    await expect(a).toHaveAttribute('aria-expanded', 'true')
+    // Scrolled into its patch, its head sticks; folded from there, it stays
+    // where it was as the patch folds away, and the next file comes up
+    // under it.
+    await pane.evaluate((e) => {
+      e.scrollTop += 900
+    })
+    await expect.poll(top).toBe(0)
+    await expect(line(page, 'func A0() {}')).not.toBeInViewport()
+    const folding = seen(page, '.dfile > .fold.out')
+    await a.click()
+    expect((await folding).names).toContain('fold-close')
+    await expect(line(page, 'func A40() {}')).toHaveCount(0)
+    expect(await top()).toBe(0)
+    await expect.poll(turned(a)).toBe('none')
+    await expect.poll(turned(b)).toBe('90deg')
+    const [folded, next] = await Promise.all([a.boundingBox(), b.boundingBox()])
+    expect(Math.round((next?.y ?? 0) - (folded?.y ?? 0) - (folded?.height ?? 0))).toBe(16)
+    // Unfolded, its patch grows back under it.
+    const unfolding = seen(page, '.dfile:has(> [data-file="a.go"]) > .fold')
+    await a.click()
+    expect((await unfolding).names).toContain('fold-open')
+    await expect(line(page, 'func A0() {}')).toBeVisible()
+    // The box a comment is written in grows out of its line; added, the
+    // comment lands marked, as the box folds back into the line.
+    const growing = seen(page, '.diff .fold')
+    await begin(page, 'func A1() {}').click()
+    expect((await growing).names).toContain('fold-open')
+    const field = page.getByRole('textbox', { name: 'Comment' })
+    await expect(field).toBeFocused()
+    await field.fill('name it')
+    const closing = seen(page, '.diff .fold.out')
+    await field.press('Enter')
+    expect((await closing).names).toContain('fold-close')
+    const note = page.locator('.cnote')
+    await expect(note).toHaveClass(/\bis-flash\b/)
+    await expect(note).not.toHaveClass(/\bis-flash\b/)
+    await expect(field).toHaveCount(0)
+    await page.locator('.ch-review').getByRole('button', { name: 'Discard…' }).click()
+    await page.locator('.ch-review').getByRole('button', { name: 'Discard', exact: true }).click()
+    await d.context.close()
+  })
+})
+
+test("slides a phone's file in from the side the person moves to, as a page, and in place where the person asks for less motion", async ({
+  page,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    writeFileSync(join(dir, 'lex.go'), 'package parse\n\nfunc Lex() {}\n')
+    await paired(page)
+    await changes(page)
+    await expect(listed(page)).toHaveText(['parse.go', 'lex.go'])
+    // A file opened from the list comes in from the right, and so does the
+    // next; the file before, and the list, from the left. What moves past
+    // the column's edge scrolls nothing sideways.
+    const rest = await page.locator('.ch-phone').evaluate((e) => e.getBoundingClientRect().left)
+    const move = async (go: () => Promise<void>) => {
+      const moving = seen(page, '.ch-phone.is-moving')
+      const spill = page.evaluate(
+        () =>
+          new Promise<number>((done) => {
+            const look = () => {
+              const body = document.querySelector('.ch-phone.is-moving')?.closest('.p-body')
+              if (body) done(body.scrollWidth - body.clientWidth)
+              else requestAnimationFrame(look)
+            }
+            requestAnimationFrame(look)
+          }),
+      )
+      await go()
+      const m = await moving
+      expect(m.names).toContain('from-side')
+      expect(await spill).toBeLessThanOrEqual(0)
+      await expect(page.locator('.ch-phone')).not.toHaveClass(/\bis-moving\b/)
+      return m.x - rest
+    }
+    expect(await move(() => row(page, 'parse.go').click())).toBeGreaterThan(0)
+    await expect(page.locator('.fs-name')).toHaveText('parse.go1/2')
+    expect(await move(() => page.getByRole('button', { name: 'Next file' }).click())).toBeGreaterThan(0)
+    await expect(page.locator('.fs-name')).toHaveText('lex.go2/2')
+    expect(await move(() => page.getByRole('button', { name: 'Previous file' }).click())).toBeLessThan(0)
+    expect(await move(() => page.getByRole('button', { name: '2 files' }).click())).toBeLessThan(0)
+    await expect(listed(page)).toHaveText(['parse.go', 'lex.go'])
+    // Where the person asks for less motion, it comes in place.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const ran = page.evaluate(
+      () =>
+        new Promise<number>((done) =>
+          document.addEventListener('animationend', (e) => {
+            if ((e.target as Element).classList.contains('ch-phone')) done(e.elapsedTime)
+          }),
+        ),
+    )
+    await row(page, 'parse.go').click()
+    expect(await ran).toBeLessThan(0.001)
+    await expect(page.locator('.fs-name')).toHaveText('parse.go1/2')
   })
 })
 

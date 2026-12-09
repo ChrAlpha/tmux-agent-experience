@@ -6,6 +6,7 @@ import { computers, go, named, nextAfter, reviewing, route, waits } from '../sto
 import { ComputersSheet, Missing, Nameless, Pair, PairSheet } from './computers/Computers'
 import { wide } from './frame'
 import { useKeys } from './keys'
+import { Leaving, useLeaving } from './kit/leave'
 import { Spoken } from './kit/say'
 import { LaunchSheet } from './launch/Launch'
 import { NowPage, PlaceView, StageEmpty } from './now/Now'
@@ -18,10 +19,18 @@ import { Phone } from './shell/Phone'
 // window has room for both, one page at a time where it has not. A sheet,
 // as the start sheet, the computers' or pairing another, lies over what
 // showed before it, which neither the keyboard nor assistive technology
-// reaches while it does. Wherever it is, n goes on to what waits next.
+// reaches while it does, and goes the way it came once the address no
+// longer names it; one that opens as another goes is a sheet of its own,
+// in place of that one. Wherever it is, n goes on to what waits next.
 export function App() {
   const r = route.value
   const page = useRef<Route>({ name: 'inbox' })
+  const slot = useRef<HTMLDivElement>(null)
+  const sheet = sheetOf(r)
+  const over = useLeaving(sheet, slot)
+  const opened = useRef({ open: false, n: 0 })
+  if (sheet && !opened.current.open) opened.current.n++
+  opened.current.open = !!sheet
   useKeys({ n: onward })
   if (!computers.value.length)
     return (
@@ -30,7 +39,6 @@ export function App() {
         <Spoken />
       </div>
     )
-  const sheet = sheetOf(r)
   if (!sheet) page.current = r
   const under = page.current
   const desk = wide.value
@@ -41,7 +49,11 @@ export function App() {
       ) : (
         <Phone page={stageOf(under, false)} pageKey={pageOf(under)} covered={!!sheet} />
       )}
-      {sheet}
+      {over.shown && (
+        <div class="sheet-slot" ref={slot} key={opened.current.n}>
+          <Leaving.Provider value={over.leaving}>{over.shown}</Leaving.Provider>
+        </div>
+      )}
       <Spoken />
     </div>
   )

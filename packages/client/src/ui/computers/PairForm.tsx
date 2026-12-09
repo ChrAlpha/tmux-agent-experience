@@ -5,6 +5,7 @@ import { explain } from '../../explain'
 import { computerName, nameable, parse } from '../../route'
 import { add, back, go, linked, named, notice, route, Twin } from '../../store'
 import { Button } from '../kit/Button'
+import { Fold } from '../kit/Fold'
 import { useVisit } from '../visit'
 import { Code } from './Code'
 
@@ -32,7 +33,8 @@ export type Begun = 'first' | 'sheet' | 'inline'
 // serves it. A first pairing shows what the address names once it is
 // paired; the address that adds one goes back where the person came from,
 // or on to the link that named it; among the computers, the form closes
-// on the computer it added.
+// on the computer it added. What went wrong unfolds under the code, which
+// it marks where the computer refused the code.
 export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () => void; done?: (c: Computer) => void }) {
   const adding = begun !== 'first'
   const r = route.value
@@ -56,7 +58,8 @@ export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () =>
   }, [asked, meant])
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  // What went wrong, and whether it was the code.
+  const [error, setError] = useState<{ text: string; code: boolean } | null>(null)
   const at = other ? name.trim().toLowerCase() : ''
   const ids = useId()
   const box = useRef<HTMLFormElement>(null)
@@ -86,12 +89,12 @@ export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () =>
     if (busy) return
     // A name no computer may have is the field's to say, as it does.
     if (other && !nameable(at)) {
-      setError('')
+      setError(null)
       field.current?.focus()
       return
     }
     setBusy(true)
-    setError('')
+    setError(null)
     const then = linked.value
     const from = location.hash
     const v = visit()
@@ -116,11 +119,13 @@ export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () =>
         return
       }
       // A code the computer that serves the page refuses may be another's.
-      setError(
-        e instanceof Failure && e.code === 'pairing'
+      const code = e instanceof Failure && e.code === 'pairing'
+      setError({
+        text: code
           ? `That code is wrong, used or expired: get another.${at ? '' : ' If another computer made it, name that computer.'}`
           : explain(e),
-      )
+        code,
+      })
       setBusy(false)
     }
   }
@@ -143,13 +148,13 @@ export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () =>
         </span>
         <div class="pair-do">
           <p>Enter it here. A code works once, for ten minutes, and a new one replaces it.</p>
-          {offered && (
+          <Fold open={offered}>
             <label class="pair-check">
               <input type="checkbox" checked={chosen} onChange={(e) => setChosen(e.currentTarget.checked)} />
               <span>Another computer, which this page reaches at /name/</span>
             </label>
-          )}
-          {other && (
+          </Fold>
+          <Fold open={other}>
             <div class="fld">
               <label class="fld-l" for={`${ids}-name`}>
                 Name
@@ -172,7 +177,7 @@ export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () =>
                 {where(at)}
               </p>
             </div>
-          )}
+          </Fold>
           <div class="fld">
             <label class="fld-l" for={`${ids}-code`}>
               Code
@@ -186,15 +191,18 @@ export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () =>
               spellcheck={false}
               enterkeyhint="go"
               required
+              aria-invalid={error?.code || undefined}
               value={code}
               onInput={(e) => setCode(e.currentTarget.value)}
             />
           </div>
-          {error && (
-            <p class="callout is-failed" role="alert">
-              {error}
-            </p>
-          )}
+          <Fold open={!!error}>
+            {error && (
+              <p class="callout is-failed" role="alert">
+                {error.text}
+              </p>
+            )}
+          </Fold>
         </div>
       </div>
       <div class="pair-f">
@@ -205,7 +213,7 @@ export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () =>
             class="elsewhere"
             onClick={() => {
               // What the computer that serves the page said of the code is of no use now.
-              setError('')
+              setError(null)
               setElsewhere(true)
               setChosen(true)
             }}

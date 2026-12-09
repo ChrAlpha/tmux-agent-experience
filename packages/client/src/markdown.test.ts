@@ -31,7 +31,7 @@ describe('markdown', () => {
 
   it('renders what agents write: steps with code, tables, quotes and links', () => {
     expect(markdown('1. Build it:\n   ```sh\n   go build\n   ```\n2. Run it')).toMatch(
-      /^<ol>\n<li>Build it:<figure class="code"><figcaption class="code-head"><span class="code-lang">sh<\/span><button type="button" class="code-copy" data-copy><svg class="i i-sm" [^>]*aria-hidden="true">.*<\/svg><span>Copy<\/span><\/button><\/figcaption><pre><code>go build\n<\/code><\/pre><\/figure>\n<\/li>\n<li>Run it<\/li>\n<\/ol>\n$/,
+      /^<ol>\n<li>Build it:<figure class="code"><figcaption class="code-head"><span class="code-lang">sh<\/span><button type="button" class="code-copy" data-copy><svg class="i i-sm cp-ready" [^>]*aria-hidden="true">.*<\/svg><span class="cp-ready">Copy<\/span><span class="cp-done">Copied<\/span><\/button><\/figcaption><pre><code>go build\n<\/code><\/pre><\/figure>\n<\/li>\n<li>Run it<\/li>\n<\/ol>\n$/,
     )
     expect(markdown('3. third\n4. fourth')).toContain('<ol start="3">')
     expect(markdown('| a | b |\n| --- | ---: |\n| 1 | 2 |')).toMatch(/^<div class="table"><table>\n<thead>/)

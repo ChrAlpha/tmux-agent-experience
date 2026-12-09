@@ -373,6 +373,9 @@
     background: var(--ink-2);
     border-top: 1px solid var(--ink-line);
   }
+  .p-inkbar:empty {
+    display: none;
+  }
   .pkeys {
     display: grid;
     grid-template-columns: repeat(8, minmax(0, 1fr));
@@ -420,6 +423,9 @@
   .strip .db-label {
     height: 40px;
     color: var(--ink-text);
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   .strip .db-detail {
     color: var(--ink-dim);
@@ -429,6 +435,10 @@
       background: var(--ink-line);
     }
   }
+  .strip .db-label:active {
+    background: var(--ink-line);
+    transition-duration: 0s;
+  }
   .strip-n {
     padding: 0 4px;
     color: var(--ink-dim);
@@ -437,11 +447,18 @@
   .strip .strip-go {
     height: 40px;
     color: var(--ink-accent);
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   @media (hover: hover) {
     .strip .strip-go:hover:not(:disabled) {
       background: var(--ink-line);
     }
+  }
+  .strip .strip-go:active:not(:disabled) {
+    background: var(--ink-line);
+    transition-duration: 0s;
   }
   .p-page.on-ink > .toast {
     bottom: calc(var(--inkbar-h, 0px) + 14px);

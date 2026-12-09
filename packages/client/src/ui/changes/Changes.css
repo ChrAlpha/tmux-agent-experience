@@ -194,12 +194,20 @@
     color: var(--text-2);
     font-size: 12px;
     font-weight: 600;
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   @media (hover: hover) {
     .toc-h:hover,
     .toc-row:hover {
       background: var(--row-hover);
     }
+  }
+  .toc-h:active,
+  .toc-row:active {
+    background: var(--row-sel);
+    transition-duration: 0s;
   }
   .toc-row {
     display: flex;
@@ -210,6 +218,9 @@
     border-radius: var(--r-2);
     font: 12.5px var(--font-mono);
     text-align: left;
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   .toc-row .ch-l {
     margin-left: 6px;
@@ -240,6 +251,20 @@
       inset 0 0 0 1px var(--line);
     font: 12.5px var(--font-mono);
     text-align: left;
+    transition:
+      background-color var(--d-1),
+      border-radius var(--d-2) var(--ease);
+  }
+  /* Over what scrolls under it, it stays opaque as it lights: hovered, as
+     a raised surface does; pressed, as deep as a row a finger presses. */
+  @media (hover: hover) {
+    .dfile-h:hover {
+      background: var(--raised-hover);
+    }
+  }
+  .dfile-h:active {
+    background: color-mix(in oklab, var(--text-1) 7.5%, var(--raised));
+    transition-duration: 0s;
   }
   .dfile-h[aria-expanded="false"] {
     border-radius: var(--r-5);
@@ -251,8 +276,20 @@
   .dfile-h .ch-name {
     font-weight: 600;
   }
-  .dfile > .ch-patch {
+  .dfile .ch-patch {
     padding: 4px 0 6px;
+  }
+
+  /* Where the person landed, a file they went to or a comment they added:
+     a tint, opaque over what scrolls under a head, that fades. */
+  .is-flash {
+    animation: flash 900ms var(--ease);
+  }
+  @keyframes flash {
+    from,
+    30% {
+      background-color: color-mix(in oklab, var(--accent) 16%, var(--raised));
+    }
   }
 
   /* What became of a read, and what may be done about it. */
@@ -460,6 +497,20 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
+  /* What comes, the list or a file, slides in from the side the person
+     moved to; nothing it moves past the column's edge scrolls. */
+  .ch-phone.is-moving {
+    animation: from-side var(--d-3) var(--ease);
+  }
+  @keyframes from-side {
+    from {
+      translate: var(--from-x) 0;
+      opacity: 0;
+    }
+  }
+  .pch:has(> .ch-phone.is-moving) {
+    overflow-x: clip;
+  }
   .pch .ch-top {
     margin: 0;
   }
@@ -467,7 +518,7 @@
     font-size: 15px;
   }
   .pch .commits {
-    margin: 0;
+    margin: 12px 0 0;
     background: var(--raised);
   }
   .pch .commits li {
@@ -503,12 +554,14 @@
     min-height: 60px;
     padding: 9px 12px 9px 14px;
     text-align: left;
+    transition: background-color var(--d-1);
   }
   .frow + .frow {
     box-shadow: 0 -1px 0 var(--line);
   }
   .frow:active {
-    background: var(--row-hover);
+    background: var(--row-sel);
+    transition-duration: 0s;
   }
   .frow .ch-dir {
     font: 12px / 16px var(--font-mono);

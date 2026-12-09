@@ -256,9 +256,12 @@ export function DecisionBar({
   const w = words(r)
   const note = d.note
   const phone = !wide.value
-  // While the bar holds still, nothing decides: no tap, no key on a
-  // focused button, no Enter in the note and no chord.
-  const arming = useGuard(`${r.id}\u0000${note !== null}`)
+  // What the bar holds: the request it decides, or the note that goes with
+  // its refusal. While the bar holds still after that changed, nothing
+  // decides: no tap, no key on a focused button, no Enter in the note and
+  // no chord.
+  const kind = note === null ? r.id : `${r.id}\u0000note`
+  const arming = useGuard(kind)
   const decides = bar.live && !d.busy && d.answerable && !bar.stranded
   const yes = decides && (r.kind !== 'question' || !!bar.all)
   const allow = () => arming || d.decide(r, 'allow', bar.all ? { answers: bar.all } : {})
@@ -320,7 +323,7 @@ export function DecisionBar({
       </Button>
     )
     return (
-      <Island class="decision is-out" label="Decide what it asks">
+      <Island class="decision is-out" kind={`${r.id}\u0000out`} label="Decide what it asks">
         {phone ? (
           <>
             <div class="db-r1">
@@ -371,7 +374,7 @@ export function DecisionBar({
       </Button>
     )
     return (
-      <Island class="decision is-note" arming={arming} label="Decide what it asks">
+      <Island class="decision is-note" kind={kind} arming={arming} label="Decide what it asks">
         {phone ? (
           <>
             <div class="db-r1">{input}</div>
@@ -409,7 +412,7 @@ export function DecisionBar({
     </Button>
   )
   return (
-    <Island class="decision" arming={arming} label="Decide what it asks">
+    <Island class="decision" kind={kind} arming={arming} label="Decide what it asks">
       {phone ? (
         <>
           <div class="db-r1">

@@ -36,7 +36,11 @@ const placesShown = 8
 // directories its sessions and panes run in now. A directory picked from a
 // list goes to onChoose too: one browsed into is completed further, a place
 // is used at once. The path has the id given, for the sheet to bring the
-// person back to it, and takes the keyboard as it opens when grab says so.
+// person back to it, marked where invalid says the sheet told them to mend
+// it, and takes the keyboard as it opens when grab says so. While the
+// computer is asked, a spinner says so, and a list waiting for the
+// directory browsed into keeps the rows it showed, dimmed and out of reach,
+// so that nothing under them moves until they are replaced.
 export function Dirs({
   id,
   c,
@@ -45,6 +49,7 @@ export function Dirs({
   onChoose,
   onClose,
   grab,
+  invalid,
 }: {
   id: string
   c: Computer
@@ -54,6 +59,7 @@ export function Dirs({
   onChoose: () => void
   onClose: () => void
   grab: boolean
+  invalid: boolean
 }) {
   const lists = c.can('dirs')
   // Until the person types, the picker offers the places; once they type,
@@ -113,6 +119,16 @@ export function Dirs({
   // One that is not names none, as soon as the directory it completes in,
   // listed whole, has nothing that starts so: that is said once, of the path.
   const nothing = !!typed?.prefix && !!listing?.value && !listing.value.truncated && !subdirs.length
+  // While the directory browsed into is read, the rows shown last stay: they
+  // name another directory's, so they take no press.
+  const reading = !!listing && !listing.value && !listing.error
+  const held = useRef(subdirs)
+  if (!parent) held.current = []
+  else if (!reading) held.current = subdirs
+  const rows = reading ? held.current : subdirs
+  // The computer is asked for the directory browsed into, or for the path
+  // Enter used before it said the path is one.
+  const asking = reading || (meant === path && !!checked && !checked.value && !checked.error)
   const none = lists && (nothing || (missing(c, path) && !subdirs.length))
   // Up goes above the directories listed, or above the directory chosen.
   const from = parent ?? (path.startsWith('/') ? path : '')
@@ -144,6 +160,7 @@ export function Dirs({
           id={id}
           class="field mono"
           aria-label="Directory"
+          aria-invalid={invalid || undefined}
           placeholder={home ? '~/path/to/project' : '/path/to/project'}
           autocapitalize="none"
           autocomplete="off"
@@ -169,6 +186,7 @@ export function Dirs({
       <div class="lc-use">
         {none && <p class="lc-note">No directory has this path.</p>}
         <span class="sp" />
+        {asking && <span class="spin" aria-hidden="true" />}
         <Button size="sm" disabled={!usable} onClick={use}>
           Use this directory
         </Button>
@@ -176,8 +194,8 @@ export function Dirs({
       {lists && parent && (
         <div class="lc-browse">
           {unread && <p class="lc-note is-failed">{explain(listing.error)}</p>}
-          <ul class="lc-list">
-            {subdirs.slice(0, shownAtOnce).map((d) => (
+          <ul class="lc-list" aria-busy={reading} inert={reading || undefined}>
+            {rows.slice(0, shownAtOnce).map((d) => (
               <li key={d.name}>
                 <button type="button" class="lc-row lc-folder" onClick={() => pick(`${join(parent, d.name)}/`)}>
                   <span class="lc-folder-name">{d.name}</span>

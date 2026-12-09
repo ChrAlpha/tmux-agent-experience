@@ -125,16 +125,19 @@ export const highlight = (code: string, lang: string): string =>
     .map((r) => (r.kind ? `<span class="tk-${r.kind}">${escaped(r.text)}</span>` : escaped(r.text)))
     .join('')
 
-// The icon of the button that copies a block of code, as the page's own.
-const copyIcon =
-  '<svg class="i i-sm" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.75"/><path d="M10.5 3.25A.75.75 0 0 0 9.75 2.5h-6.5a.75.75 0 0 0-.75.75v6.5c0 .41.34.75.75.75"/></svg>'
+// What the button that copies a block of code says, as the page's own
+// controls that copy say it (kit/copy.tsx): Copy, and Copied once it did.
+const copyLabel =
+  '<svg class="i i-sm cp-ready" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.75"/><path d="M10.5 3.25A.75.75 0 0 0 9.75 2.5h-6.5a.75.75 0 0 0-.75.75v6.5c0 .41.34.75.75.75"/></svg>' +
+  '<svg class="i i-sm cp-done" viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 8.5 3 3 6-7"/></svg>' +
+  '<span class="cp-ready">Copy</span><span class="cp-done">Copied</span>'
 
 // A block of code, fenced or indented, goes under a head that names its
 // language and copies it.
 const block: NonNullable<typeof md.renderer.rules.fence> = (tokens, i) => {
   const t = tokens[i]
   const lang = t?.info.trim().split(/\s+/)[0] ?? ''
-  return `<figure class="code"><figcaption class="code-head"><span class="code-lang">${escaped(lang)}</span><button type="button" class="code-copy" data-copy>${copyIcon}<span>Copy</span></button></figcaption><pre><code>${highlight(t?.content ?? '', lang)}</code></pre></figure>\n`
+  return `<figure class="code"><figcaption class="code-head"><span class="code-lang">${escaped(lang)}</span><button type="button" class="code-copy" data-copy>${copyLabel}</button></figcaption><pre><code>${highlight(t?.content ?? '', lang)}</code></pre></figure>\n`
 }
 md.renderer.rules.fence = block
 md.renderer.rules.code_block = block

@@ -50,6 +50,24 @@
   .turn + .doc-note {
     margin-top: 16px;
   }
+  /* What comes in as the person reads the turns fades in as it rises a
+     little into place (arrive.tsx). */
+  .doc .is-in {
+    animation: arrive var(--d-2) var(--ease);
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+  /* The room around a turn the person opens moves with its folds; room
+     that changes as turns come above another is there at once, so a place
+     kept stays kept. */
+  .turn:has(> .fold.out),
+  .turn:has(> .fold.out) + .turn {
+    transition: margin-top var(--d-2) var(--ease);
+  }
   .turn-c {
     display: grid;
     gap: 1px;
@@ -62,16 +80,20 @@
   .turn + .turn {
     margin-top: 30px;
   }
-  .turn-c + .turn-c {
+  .turn.is-folded + .turn.is-folded {
     margin-top: 2px;
   }
-  .turn-c + .turn:not(.turn-c) {
+  .turn.is-folded + .turn:not(.is-folded) {
     margin-top: 24px;
   }
   @media (hover: hover) {
     .turn-c:hover {
       background: var(--row-hover);
     }
+  }
+  .turn-c:active {
+    background: var(--row-sel);
+    transition-duration: 0s;
   }
   .tc-1 {
     display: flex;
@@ -216,18 +238,17 @@
     font-size: 13px;
     font-weight: 560;
     color: var(--accent);
+    transition: opacity var(--d-1);
+  }
+  .p-more:active {
+    opacity: 0.55;
+    transition-duration: 0s;
   }
   /* A finger's target, 44 px tall, past what it draws. */
   .p-more::after {
     content: "";
     position: absolute;
     inset: -8px -4px;
-  }
-  .p-more .i {
-    transition: rotate var(--d-2) var(--ease);
-  }
-  .p-more[aria-expanded="true"] .i {
-    rotate: 180deg;
   }
 
   /* Replies, markers and what the person decided */
@@ -245,6 +266,10 @@
     .md a:hover {
       text-decoration: underline;
     }
+  }
+  .md a:active {
+    text-decoration: underline;
+    transition-duration: 0s;
   }
   .md:not(.copies) .code-copy {
     display: none;
@@ -340,6 +365,10 @@
     a.pr-line:hover .pr-tool {
       text-decoration: underline;
     }
+  }
+  a.pr-line:active .pr-tool {
+    text-decoration: underline;
+    transition-duration: 0s;
   }
   .pr-text {
     display: flex;
@@ -465,6 +494,9 @@
     padding: 0 var(--spine);
     font-size: 12.5px;
     color: var(--text-3);
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   .updates > .course-line {
     margin-top: 2px;
@@ -476,21 +508,19 @@
     position: absolute;
     inset: -8px -4px;
   }
-  .course-line .i {
-    transition: rotate var(--d-2) var(--ease);
-  }
-  .course-line[aria-expanded="true"] .i {
-    rotate: 180deg;
-  }
   @media (hover: hover) {
     button.course-line:hover {
       color: var(--text-2);
     }
   }
+  button.course-line:active {
+    color: var(--text-2);
+    transition-duration: 0s;
+  }
   .course {
     margin-top: 10px;
   }
-  .course > .updates {
+  .course .updates {
     margin-top: 6px;
   }
   [data-density="coarse"] .updates {
@@ -500,11 +530,13 @@
     font-size: 13.5px;
   }
 
-  /* Ask: a request as content */
+  /* Ask: a request as content. Each folds away as it is answered, the
+     room above it with it. */
   .asks {
-    display: grid;
-    gap: 12px;
     margin-top: 16px;
+  }
+  .asks > * + * .ask {
+    margin-top: 12px;
   }
   .asks > .doc-note {
     padding: 0 var(--spine);
@@ -533,6 +565,12 @@
         var(--shadow-1);
     }
   }
+  .ask:not(.is-sel):active {
+    box-shadow:
+      inset 0 0 0 1px var(--faint),
+      var(--shadow-1);
+    transition-duration: 0s;
+  }
   .ask-tag {
     display: flex;
     align-items: center;
@@ -554,6 +592,11 @@
     letter-spacing: inherit;
     text-transform: inherit;
     color: inherit;
+    transition: opacity var(--d-1);
+  }
+  .ask-pick:active {
+    opacity: 0.55;
+    transition-duration: 0s;
   }
   .ask-dot {
     width: 8px;
@@ -639,11 +682,18 @@
     margin-top: 6px;
     font-size: 12.5px;
     color: var(--text-2);
+    transition:
+      background-color var(--d-1),
+      color var(--d-1);
   }
   @media (hover: hover) {
     .ask-full:hover {
       color: var(--text-1);
     }
+  }
+  .ask-full:active {
+    color: var(--text-1);
+    transition-duration: 0s;
   }
   .diff-mini {
     border-radius: var(--r-3);
@@ -675,7 +725,7 @@
     font-size: 0.95em;
   }
   .other-field {
-    margin-top: 2px;
+    margin-top: 10px;
   }
 
   /* ---- Decision bar and composer */
@@ -702,6 +752,10 @@
     button.db-label:hover {
       background: var(--glass-hover);
     }
+  }
+  button.db-label:active {
+    background: var(--glass-hover);
+    transition-duration: 0s;
   }
   .db-kind {
     flex: none;
@@ -834,13 +888,29 @@
     color: var(--ink-demand);
   }
 
-  /* The way back to the end of the turns, over the island */
+  /* The way back to the end of the turns, over the island, which comes
+     as the person reads away from the end and goes as they come back. */
   .to-end {
     position: absolute;
     right: max(var(--gutter), calc(50% - var(--col) / 2 - 52px));
     bottom: calc(16px + var(--island-h, var(--h-island)) + 12px);
     z-index: 4;
-    color: var(--text-2);
+    opacity: 0;
+    scale: 0.9;
+    visibility: hidden;
+    transition:
+      opacity var(--d-2) var(--ease),
+      scale var(--d-2) var(--ease),
+      visibility 0s var(--d-2);
+  }
+  .to-end.is-away {
+    opacity: 1;
+    scale: 1;
+    visibility: visible;
+    transition:
+      opacity var(--d-2) var(--ease),
+      scale var(--d-2) var(--ease-spring),
+      visibility 0s;
   }
   .p-page > .to-end {
     right: 16px;

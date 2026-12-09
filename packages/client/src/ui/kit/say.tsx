@@ -1,7 +1,8 @@
 import { signal } from '@preact/signals'
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useRef } from 'preact/hooks'
 import { cls } from './cls'
 import { Icon } from './Icon'
+import { useLeaving } from './leave'
 
 // The page says what became of what the person did in one place at a time,
 // the latest in place of the one before: on the status line beside a list,
@@ -83,23 +84,11 @@ export function Act({ s }: { s: Said }) {
 // Toast is what the page says on a phone: glass over its bars, as long as
 // it says it, and a moment more as it leaves.
 export function Toast({ class: name }: { class?: string }) {
-  const s = said.value
-  const last = useRef<Said | null>(null)
-  const [, gone] = useState(0)
-  if (s) last.current = s
-  const id = s?.id
-  useEffect(() => {
-    if (id !== undefined || !last.current) return
-    const t = setTimeout(() => {
-      last.current = null
-      gone((n) => n + 1)
-    }, 200)
-    return () => clearTimeout(t)
-  }, [id])
-  const shown = last.current
+  const box = useRef<HTMLDivElement>(null)
+  const { shown, leaving } = useLeaving(said.value, box)
   if (!shown) return null
   return (
-    <div key={shown.id} class={cls('toast glass', shown.error && 'is-error', !s && 'out', name)}>
+    <div ref={box} key={shown.id} class={cls('toast glass', shown.error && 'is-error', leaving && 'out', name)}>
       <Icon name={shown.error ? 'info' : 'check'} />
       <span class="toast-t" aria-hidden="true">
         {shown.text}

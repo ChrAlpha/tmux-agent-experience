@@ -14,11 +14,12 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 0 12px;
     min-height: 56px;
     padding: 8px 12px 8px 14px;
   }
-  .crow + .crow {
+  .crow + .crow,
+  .device + .device .crow {
     border-top: 1px solid var(--line);
   }
   .crow-main {
@@ -72,14 +73,17 @@
     opacity: 0.6;
   }
 
-  /* A confirmation in the row of what it would take away. */
-  .crow-ask {
+  /* A confirmation in the row of what it would take away, unfolding on a
+     line of its own with the space above it. */
+  .crow-fold {
     flex: 1 0 100%;
+  }
+  .crow-ask {
     display: grid;
     gap: 10px;
+    margin-top: 12px;
     padding: 10px 0 4px;
     border-top: 1px solid var(--line);
-    animation: fade-in var(--d-2) var(--ease);
   }
   .crow-ask-t {
     font-size: 13px;
@@ -115,9 +119,17 @@
     gap: 16px;
     margin-top: 8px;
   }
+  /* Why the devices were not read again, over them, with the space under
+     it inside its fold; the ways to pair another and to see their ids under
+     them. */
   .devices-part {
     display: grid;
-    gap: 10px;
+  }
+  .devices-part > .fold > .fold-in > * {
+    margin-bottom: 10px;
+  }
+  .devices-f {
+    margin-top: 10px;
   }
   .devices-reading {
     display: flex;
@@ -128,12 +140,11 @@
     display: grid;
     justify-items: start;
   }
-  .invite.pairing {
-    justify-items: stretch;
+  .invite-box {
+    justify-self: stretch;
   }
   .invite-form {
     display: grid;
-    gap: 10px;
   }
   .invite-code {
     font-size: 26px;
@@ -181,7 +192,6 @@
 
   .ids {
     display: grid;
-    gap: 8px;
     justify-items: start;
   }
   .disclose {
@@ -202,25 +212,26 @@
       color: var(--text-1);
     }
   }
-  .disclose .i {
-    transition: rotate var(--d-2) var(--ease);
-  }
-  .disclose[aria-expanded="true"] .i {
-    rotate: 180deg;
+  .disclose:active {
+    background: var(--row-sel);
+    color: var(--text-1);
+    transition-duration: 0s;
   }
   [data-density="coarse"] .disclose {
     height: 36px;
     font-size: 14px;
   }
-  .ids-list {
+  .ids-fold {
     justify-self: stretch;
+  }
+  .ids-list {
     display: grid;
     gap: 6px;
+    margin-top: 8px;
     padding: 10px 12px;
     border-radius: var(--r-4);
     background: var(--sunken);
     font-size: 12.5px;
-    animation: fade-in var(--d-2) var(--ease);
   }
   .id-row {
     display: flex;
@@ -304,8 +315,17 @@
   }
   .pair-do {
     display: grid;
-    gap: 10px;
     min-width: 0;
+  }
+  /* What a form holds stands apart by the space above each part, which one
+     that folds holds inside it, so that the space grows and goes with what
+     it holds. */
+  :is(.invite-form, .pair-do) > * + *,
+  :is(.invite-form, .pair-do) > .fold > .fold-in > * {
+    margin-top: 10px;
+  }
+  :is(.invite-form, .pair-do) > .fold {
+    margin-top: 0;
   }
   [data-density="coarse"] .pair-step {
     font-size: 15px;
@@ -419,7 +439,6 @@
     font-size: 12.5px;
     line-height: 18px;
     color: var(--text-1);
-    animation: fade-in var(--d-2) var(--ease);
   }
   .notice-mark {
     justify-self: center;
