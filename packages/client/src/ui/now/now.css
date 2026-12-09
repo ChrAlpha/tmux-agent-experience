@@ -295,7 +295,7 @@
     display: none;
   }
 
-  /* Rows still to come. */
+  /* Rows still to come, breathing while the page reads them. */
   .row.skeleton {
     display: grid;
     gap: 7px;
@@ -306,6 +306,12 @@
     width: 72%;
     border-radius: var(--r-1);
     background: var(--sunken);
+    animation: breathe 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes breathe {
+    to {
+      opacity: 0.55;
+    }
   }
   .bone.short {
     width: 44%;
