@@ -1137,7 +1137,10 @@ export class Computer {
     if (action.verb === 'interrupt' && was?.turn) this.#stopped.set(action.target, was.turn)
     if (send && follows(text)) {
       const into = this.sentTo(action.target)
-      into.value = [...into.value, { id: ++this.#sends, text, seen: told(shown, text), since: was?.since }]
+      into.value = [
+        ...into.value,
+        { id: ++this.#sends, text, seen: told(shown, text), state: was?.state, since: was?.since },
+      ]
       this.#settle(action.target, this.turnsOf(action.target).value.value ?? [])
     }
     return result

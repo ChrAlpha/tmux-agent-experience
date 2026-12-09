@@ -114,14 +114,15 @@ export const stoppable = (s: Session) =>
 
 /**
  * A prompt the page sent, until the session's turns show it: how many of
- * their prompts had its text, and when the session's state began, as it was
- * sent.
+ * their prompts had its text, and the session's state and when it began, as
+ * it was sent.
  */
 export interface Sent {
   /** Which of the prompts the page sent it is. */
   id: number
   text: string
   seen: number
+  state: Session['state'] | undefined
   since: string | undefined
 }
 

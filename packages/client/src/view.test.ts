@@ -130,7 +130,7 @@ describe('unread', () => {
   const turn = (...prompts: string[]): Turn => ({ id: 't', prompts: prompts.map((text) => ({ text })), reply: '' })
   const at = (state: Session['state'], since: string) =>
     ({ ...session('a', state, { since }), requests: [] }) as Session
-  const sent: Sent = { id: 1, text: 'yes', seen: 1, since: '2026-11-13T10:00:00Z' }
+  const sent: Sent = { id: 1, text: 'yes', seen: 1, state: 'working', since: '2026-11-13T10:00:00Z' }
 
   it('keeps a prompt until the turns show it once more than when it was sent', () => {
     const before = [turn('yes'), turn('go on')]
