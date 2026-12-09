@@ -209,9 +209,11 @@ export const going = signal<'forward' | 'back' | 'none' | 'up'>('none')
  */
 export const reviewing = signal(false)
 
-// arrived follows the person to the entry the browser shows now.
+// arrived follows the person to the entry the browser shows now. One the
+// page put in place of another is new whatever state it holds: Safari keeps
+// the state of the entry it replaced.
 function arrived() {
-  const known = markOf(history.state)
+  const known = replacing ? undefined : markOf(history.state)
   const was = mark.depth
   if (known) {
     mark = known
