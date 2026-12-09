@@ -694,8 +694,7 @@ function checkingOf(c: Computer, dir: string): boolean {
 }
 
 // Token is a word of the sentence the person may change: a tinted capsule
-// that opens a menu under it, at its left, or at its right where the sheet
-// has no room past it.
+// that opens a menu under it.
 function Token({
   label,
   menu,
@@ -711,11 +710,9 @@ function Token({
   mono?: boolean
   children: ComponentChildren
 }) {
-  const [align, setAlign] = useState<'left' | 'right'>('left')
   return (
     <Pop
       class="tokpop"
-      align={align}
       label={menu}
       anchor={(a) => (
         <button
@@ -726,28 +723,17 @@ function Token({
           aria-expanded={a['aria-expanded']}
           aria-haspopup={a['aria-haspopup']}
           disabled={disabled}
-          onClick={(e) => {
-            const box = e.currentTarget.getBoundingClientRect()
-            const room = e.currentTarget.closest('.sh-body')?.getBoundingClientRect()
-            setAlign(room && box.left + 280 > room.right ? 'right' : 'left')
-            a.toggle()
-          }}
+          popovertarget={a.popovertarget}
         >
           <span class="tok-t">{shows ?? label}</span>
           <Icon name="chev-d" size="sm" />
         </button>
       )}
     >
-      <div ref={reveal} class="tokpop-in">
-        {children}
-      </div>
+      <div class="tokpop-in">{children}</div>
     </Pop>
   )
 }
-
-// reveal scrolls the sheet just enough to show a menu that opened past its
-// end.
-const reveal = (el: HTMLElement | null) => el?.closest('.pop')?.scrollIntoView({ block: 'nearest' })
 
 // Opt is one of the few ways a choice may go, as a cell with its words
 // under its name: a radio to assistive technology.

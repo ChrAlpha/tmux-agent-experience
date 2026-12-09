@@ -299,12 +299,6 @@
   .is-flash {
     animation: flash 900ms var(--ease);
   }
-  @keyframes flash {
-    from,
-    30% {
-      background-color: color-mix(in oklab, var(--accent) 16%, var(--raised));
-    }
-  }
 
   /* What became of a read, and what may be done about it. */
   .ch-reading {

@@ -313,11 +313,6 @@
     background: var(--sunken);
     animation: breathe 1.2s ease-in-out infinite alternate;
   }
-  @keyframes breathe {
-    to {
-      opacity: 0.55;
-    }
-  }
   .bone.short {
     width: 44%;
   }

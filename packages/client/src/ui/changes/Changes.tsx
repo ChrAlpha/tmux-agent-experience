@@ -480,7 +480,7 @@ function BaseToken({ c, where, base }: { c: Computer; where: Where; base: Base }
             title="Compare with another base"
             aria-expanded={a['aria-expanded']}
             aria-haspopup={a['aria-haspopup']}
-            onClick={a.toggle}
+            popovertarget={a.popovertarget}
           >
             {base.ref === 'HEAD' ? (
               'Uncommitted'

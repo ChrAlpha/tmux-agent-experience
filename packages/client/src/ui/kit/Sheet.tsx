@@ -61,7 +61,7 @@ export function Sheet({
   const desk = wide.value
   const drag = useDrag(box, () => closing.current())
   return (
-    <div class={cls('ov', desk ? 'ov-d' : 'ov-p', 'anim', leaving && 'out')} inert={leaving || undefined}>
+    <div class={cls('ov', desk ? 'ov-d' : 'ov-p', leaving && 'out')} inert={leaving || undefined}>
       <div class="scrim" onClick={() => closing.current()} aria-hidden="true" />
       <div ref={box} class={cls('sheet', name)} role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1}>
         {!desk && <div class="grabber" aria-hidden="true" {...drag} />}
@@ -86,8 +86,11 @@ export function Sheet({
 // head's close button as anywhere, stays a press.
 function useDrag(sheet: { current: HTMLElement | null }, close: () => void) {
   const from = useRef<{ y: number; t: number; id: number; on: boolean } | null>(null)
-  const settle = (el: HTMLElement) => {
-    el.classList.add('is-settling')
+  // Let go, the sheet moves from where the finger left it: back to its
+  // place, springing, or away as it closes.
+  const release = (el: HTMLElement, settling: boolean) => {
+    el.classList.remove('is-dragging')
+    el.classList.toggle('is-settling', settling)
     el.style.transform = ''
   }
   return {
@@ -104,6 +107,7 @@ function useDrag(sheet: { current: HTMLElement | null }, close: () => void) {
         f.on = true
         ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
         el.classList.remove('is-settling')
+        el.classList.add('is-dragging')
       }
       el.style.transform = `translateY(${dy}px)`
     },
@@ -114,13 +118,14 @@ function useDrag(sheet: { current: HTMLElement | null }, close: () => void) {
       if (!el || !f?.on) return
       const dy = Math.max(0, e.clientY - f.y)
       const flicked = dy > 24 && dy / Math.max(1, e.timeStamp - f.t) > 0.6
-      if (dy > el.offsetHeight / 3 || flicked) close()
-      else settle(el)
+      const away = dy > el.offsetHeight / 3 || flicked
+      release(el, !away)
+      if (away) close()
     },
     onPointerCancel: () => {
       const f = from.current
       from.current = null
-      if (sheet.current && f?.on) settle(sheet.current)
+      if (sheet.current && f?.on) release(sheet.current, true)
     },
   }
 }

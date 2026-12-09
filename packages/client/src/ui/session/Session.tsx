@@ -273,7 +273,7 @@ function More({ c, s, toScreen }: { c: Computer; s: Session; toScreen: () => voi
           label="More"
           aria-expanded={a['aria-expanded']}
           aria-haspopup={a['aria-haspopup']}
-          onClick={a.toggle}
+          popovertarget={a.popovertarget}
         />
       )}
     >

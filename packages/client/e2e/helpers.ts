@@ -479,8 +479,9 @@ export interface Seen {
 // what it was some 60 ms later, or on the last frame it showed if it went
 // sooner: its height, the heights of the pages in it, how far it had moved
 // across, the animations it and what it holds played on any of those
-// frames, however few the browser drew, and whether it took any press. It
-// is what moves, which shows only as it does.
+// frames, however few the browser drew (a keyframes' name, or the property
+// a transition moves), and whether it took any press. It is what moves,
+// which shows only as it does.
 export const seen = (page: Page, selector: string) =>
   page.evaluate(
     (selector) =>
@@ -494,7 +495,8 @@ export const seen = (page: Page, selector: string) =>
           if (e) {
             from ||= now
             const r = e.getBoundingClientRect()
-            for (const a of e.getAnimations({ subtree: true })) names.add((a as CSSAnimation).animationName ?? '')
+            for (const a of e.getAnimations({ subtree: true }))
+              names.add((a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty ?? '')
             last = {
               height: r.height,
               inert: e.inert,

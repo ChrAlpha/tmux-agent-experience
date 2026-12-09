@@ -214,7 +214,7 @@ function Grouped() {
           aria-label={`Group by ${label}`}
           aria-expanded={a['aria-expanded']}
           aria-haspopup={a['aria-haspopup']}
-          onClick={a.toggle}
+          popovertarget={a.popovertarget}
         >
           {label}
           <Icon name="chev-d" size={desk ? 'sm' : 'xs'} />

@@ -146,7 +146,7 @@ function Hints() {
             ref={a.ref}
             aria-expanded={a['aria-expanded']}
             aria-haspopup={a['aria-haspopup']}
-            onClick={a.toggle}
+            popovertarget={a.popovertarget}
           >
             ? keys
           </button>

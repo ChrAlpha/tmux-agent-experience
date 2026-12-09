@@ -145,21 +145,6 @@
       transform: rotate(1turn);
     }
   }
-  @keyframes blink {
-    50% {
-      opacity: 0;
-    }
-  }
-  @keyframes fade-in {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes fade-out {
-    to {
-      opacity: 0;
-    }
-  }
 }
 
 /* What moves stops, for whoever asks the system so: outside the layers,

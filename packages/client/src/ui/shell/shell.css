@@ -266,9 +266,17 @@
     gap: 7px;
     padding-right: 6px;
     color: var(--text-1);
-    animation: sl-in var(--d-2) var(--ease);
+    transition:
+      opacity var(--d-2) var(--ease),
+      transform var(--d-2) var(--ease);
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  @starting-style {
+    .sl-msg {
+      opacity: 0;
+      transform: translateY(3px);
+    }
   }
   .sl-msg::before {
     content: "";
@@ -277,12 +285,6 @@
     border-radius: 50%;
     background: var(--accent);
     flex: none;
-  }
-  @keyframes sl-in {
-    from {
-      opacity: 0;
-      transform: translateY(3px);
-    }
   }
   .sl-mode {
     display: inline-flex;
@@ -504,7 +506,8 @@
     box-shadow: none;
   }
   /* page transitions: each page in a layer of its own the size of the
-     screen, which is what moves */
+     screen, which is what moves. Their keyframes are named for the page:
+     every style sheet's keyframes share one name space. */
   .p-layer {
     position: absolute;
     inset: 0;
@@ -515,56 +518,56 @@
   }
   .in-push {
     z-index: 1;
-    animation: push-in 400ms var(--ease) both;
+    animation: page-push-in var(--d-3) var(--ease) both;
     box-shadow: -10px 0 30px oklch(0% 0 0 / 0.12);
   }
   .out-push {
-    animation: push-out 400ms var(--ease) both;
+    animation: page-push-out var(--d-3) var(--ease) both;
   }
   .in-pop {
-    animation: pop-under 400ms var(--ease) both;
+    animation: page-pop-under var(--d-3) var(--ease) both;
   }
   .out-pop {
     z-index: 2;
-    animation: pop-out 400ms var(--ease) both;
+    animation: page-pop-out var(--d-3) var(--ease) both;
     box-shadow: -10px 0 30px oklch(0% 0 0 / 0.12);
   }
   .in-up {
     z-index: 1;
-    animation: up-in 380ms var(--ease) both;
+    animation: page-up-in var(--d-3) var(--ease) both;
   }
   .out-up {
-    animation: up-out 380ms var(--ease) both;
+    animation: page-up-out var(--d-3) var(--ease) both;
   }
-  @keyframes push-in {
+  @keyframes page-push-in {
     from {
       transform: translateX(100%);
     }
   }
-  @keyframes push-out {
+  @keyframes page-push-out {
     to {
       transform: translateX(-26%);
       filter: brightness(0.94);
     }
   }
-  @keyframes pop-under {
+  @keyframes page-pop-under {
     from {
       transform: translateX(-26%);
       filter: brightness(0.94);
     }
   }
-  @keyframes pop-out {
+  @keyframes page-pop-out {
     to {
       transform: translateX(100%);
     }
   }
-  @keyframes up-in {
+  @keyframes page-up-in {
     from {
       transform: translateY(40px);
       opacity: 0;
     }
   }
-  @keyframes up-out {
+  @keyframes page-up-out {
     to {
       transform: translateY(-20px);
       opacity: 0;
