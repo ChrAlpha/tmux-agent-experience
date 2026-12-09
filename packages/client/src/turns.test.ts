@@ -1,19 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Session, Turn } from './contract'
-import {
-  carry,
-  course,
-  cursor,
-  lasted,
-  lastWord,
-  none,
-  paged,
-  running,
-  shown,
-  timeline,
-  took,
-  updateCount,
-} from './turns'
+import { carry, course, cursor, lasted, lastWord, none, paged, running, shown, took, updateCount } from './turns'
 
 // turn is a turn by its number, as a read gives it.
 const turn = (n: number, more: Partial<Turn> = {}): Turn => ({
@@ -178,34 +165,5 @@ describe('a turn that ended', () => {
     expect(course(turn(1, { updates: [{ text: 'a' }] }))).toEqual(['1 update'])
     expect(course(turn(1, times))).toEqual(['23m'])
     expect(course(turn(1))).toEqual([])
-  })
-})
-
-describe('timeline', () => {
-  const u = (n: number) => ({ text: `update ${n}`, at: `2026-12-09T10:${String(n).padStart(2, '0')}:00Z` })
-  const us = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => u(from + i))
-
-  it('is what a read of the turns gave, and how many before them it left out', () => {
-    expect(timeline(turn(1, { updates: us(6, 25), earlier_updates: 5 }))).toEqual({ updates: us(6, 25), missing: 5 })
-    expect(timeline(turn(1))).toEqual({ updates: [], missing: 0 })
-  })
-
-  it('is all of them once the turn was read whole', () => {
-    expect(timeline(turn(1, { updates: us(6, 25), earlier_updates: 5 }), us(1, 25))).toEqual({
-      updates: us(1, 25),
-      missing: 0,
-    })
-  })
-
-  it('follows a turn that runs with what it wrote since it was read whole', () => {
-    const t = turn(1, { reply: '', updates: us(9, 28), earlier_updates: 8 })
-    expect(timeline(t, us(1, 26))).toEqual({ updates: us(1, 28), missing: 0 })
-    // A read whole later than the read of the turns has all it has.
-    expect(timeline(t, us(1, 30))).toEqual({ updates: us(1, 30), missing: 0 })
-  })
-
-  it('asks for the turn whole again where it wrote more since than a read of the turns gives', () => {
-    const t = turn(1, { reply: '', updates: us(31, 50), earlier_updates: 30 })
-    expect(timeline(t, us(1, 25))).toEqual({ updates: us(31, 50), missing: 30 })
   })
 })

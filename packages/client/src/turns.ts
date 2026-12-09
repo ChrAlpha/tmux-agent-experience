@@ -83,19 +83,3 @@ export function course(t: Turn): string[] {
   const n = updateCount(t)
   return [ms === undefined ? '' : lasted(ms), n ? `${n} update${n === 1 ? '' : 's'}` : ''].filter(Boolean)
 }
-
-/**
- * The updates of a turn the page has, oldest first: those its read gave,
- * or those a read of it whole gave, followed by those later reads of the
- * turns gave since, as a running turn writes more; and how many before
- * them it does not have, which a read of the turn whole gives.
- */
-export function timeline(t: Turn, whole?: readonly Update[]): { updates: readonly Update[]; missing: number } {
-  const read = t.updates ?? []
-  const missing = t.earlier_updates ?? 0
-  if (!whole) return { updates: read, missing }
-  const since = read.length + missing - whole.length
-  if (since <= 0) return { updates: whole, missing: 0 }
-  if (since > read.length) return { updates: read, missing }
-  return { updates: [...whole, ...read.slice(read.length - since)], missing: 0 }
-}

@@ -831,6 +831,43 @@ test('shows what a running turn last wrote on its way, with its age, opens what 
   }
 })
 
+test('shows an update longer than a read of the turns gives whole once its timeline opens, while its turn runs and after', async ({
+  page,
+}, info) => {
+  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
+  // More than the 2 KiB of each update a read of the turns gives, its end last.
+  const steps = Array.from({ length: 100 }, (_, i) => `step ${i} of the long way`).join(', ')
+  const long = `On ${info.project.name}: ${steps}, and the end of it.`
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
+  await prompt(page, `sleep ${long}`)
+  const pane = paneOf(api).id
+  try {
+    tmux('send-keys', '-t', pane, '/say a short one', 'Enter')
+    // Two updates, far fewer than the 20 a read of the turns gives, the
+    // first of which that read cuts without saying so.
+    const read = () => JSON.parse(person(`tmag read ${api.session} --turns 1 --json`)).turns[0]
+    await expect.poll(() => read()?.updates?.length).toBe(2)
+    expect(read().earlier_updates ?? 0).toBe(0)
+    expect(read().updates[0].text).not.toBe(long)
+    // The turns show what tmag reads as they show.
+    await page.reload()
+    const live = page.locator('.doc .updates.is-live')
+    await live.getByRole('button', { name: '1 earlier update' }).click()
+    await expect(live.locator('.tl .up-text').first()).toHaveText(long)
+    tmux('send-keys', '-t', pane, '/end', 'Enter')
+    await idle(api)
+    const ended = turnOf(page, long.slice(0, 40))
+    const course = ended.locator('button.course-line')
+    await expect(course).toHaveText(/ · 2 updates$/)
+    await course.click()
+    await expect(ended.locator('.tl .up-text').first()).toHaveText(long)
+  } finally {
+    if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
+  }
+})
+
 test('says in its own words why tmag refused a prompt, and keeps the prompt', async ({ page }) => {
   await paired(page)
   await open(page, web)

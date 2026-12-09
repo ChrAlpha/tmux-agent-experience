@@ -6,7 +6,7 @@ import { explain, outcome } from '../../explain'
 import { snippet, unprompted } from '../../places'
 import { hash } from '../../route'
 import { called, now, title } from '../../store'
-import { course, cursor, lasted, running, shown as shownOf, timeline, took, updateCount } from '../../turns'
+import { course, cursor, lasted, running, shown as shownOf, took, updateCount } from '../../turns'
 import {
   ago,
   clock,
@@ -577,14 +577,13 @@ function Ended({
 }
 
 // useTimeline says whether the updates of a turn show as a timeline, and
-// which: opening it reads the turn whole where its read left some out, as
-// it does again while it shows where a turn that runs wrote more since
-// than a read of the turns gives.
+// which: opening it reads the turn whole, since a read of the turns cuts
+// each update and does not say so, and reads it again while it shows as a
+// turn that runs writes more.
 function useTimeline(c: Computer, id: string, turn: Turn) {
   const [open, setOpen] = useState(false)
   const [whole, setWhole] = useState<readonly Update[]>()
   const [reading, setReading] = useState(false)
-  const t = timeline(turn, whole)
   const count = updateCount(turn)
   const readWhole = () => {
     setReading(true)
@@ -604,14 +603,14 @@ function useTimeline(c: Computer, id: string, turn: Turn) {
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: it reads again only as the turn writes more
   useEffect(() => {
-    if (open && whole && t.missing) void readWhole()
+    if (open && whole && whole.length < count) void readWhole()
   }, [open, count])
   const toggle = () => {
     if (reading) return
-    if (open || !t.missing || !turn.id) setOpen(!open)
+    if (open || !turn.id) setOpen(!open)
     else void readWhole().then((read) => read && setOpen(true))
   }
-  return { open, reading, updates: t.updates, toggle }
+  return { open, reading, updates: whole ?? turn.updates ?? [], toggle }
 }
 
 // Timeline is the updates of a turn, oldest first, each under the time its
