@@ -4,28 +4,32 @@ import type { Computer } from '../../computer'
 import { minimum } from '../../contract'
 import { explain } from '../../explain'
 import { hash } from '../../route'
-import { computers, holding, later, notice, title } from '../../store'
+import { computers, type Forgotten, holding, later, notice, title } from '../../store'
 import { clock } from '../../view'
 import { Button } from '../kit/Button'
 import { useSecond } from '../kit/clock'
 import { cls } from '../kit/cls'
+import { Fold } from '../kit/Fold'
 import { Icon } from '../kit/Icon'
 
 // Notices say what holds for the whole page beside what it shows: a
 // computer that does not answer or is too old, one the page forgot, and
 // what became of a start the person left. Beside a list they stand under
-// its head; on a phone, in the head of every page. Before the page works
-// with any computer, pairing says what it has to.
+// its head; on a phone, in the head of every page. Each unfolds as it
+// comes and folds away as it goes, saying what it said. Before the page
+// works with any computer, pairing says what it has to.
 export function Notices() {
   const all = computers.value
   if (!all.length) return null
+  const n = notice.value
+  const l = later.value
   return (
     <>
       {all.map((c) => (
         <Health key={c.name} c={c} several={all.length > 1} />
       ))}
-      {notice.value && <Forgot />}
-      {later.value && <Later />}
+      <Fold open={!!n}>{n && <Forgot n={n} />}</Fold>
+      <Fold open={!!l}>{l && <Later l={l} />}</Fold>
     </>
   )
 }
@@ -78,34 +82,36 @@ function Health({ c, several }: { c: Computer; several: boolean }) {
   const heard = c.heard.value
   const long = useSecond(failing) - (heard || openedAt) >= 30_000
   const on = several ? `${title(c)}: ` : ''
-  if (c.live.value && c.outdated.value)
+  const says = () => {
+    if (c.live.value && c.outdated.value)
+      return (
+        <Note tone="failed" role="status">
+          {on}tmag {c.outdated.value} on the computer is older than this page needs. Update it to {minimum} or later.
+        </Note>
+      )
+    if (!failing || !p) return null
+    if (unanswered(p) && !long)
+      return (
+        <Note tone="quiet" role="status">
+          {several ? title(c) : 'The computer'} does not answer. Trying again…
+        </Note>
+      )
+    const why = unanswered(p)
+      ? `${title(c)} has not answered ${heard ? `since ${clock(heard)}` : 'yet'}.`
+      : `${on}${explain(p)}`
     return (
       <Note tone="failed" role="status">
-        {on}tmag {c.outdated.value} on the computer is older than this page needs. Update it to {minimum} or later.
+        {why} Trying again…
       </Note>
     )
-  if (!failing || !p) return null
-  if (unanswered(p) && !long)
-    return (
-      <Note tone="quiet" role="status">
-        {several ? title(c) : 'The computer'} does not answer. Trying again…
-      </Note>
-    )
-  const why = unanswered(p)
-    ? `${title(c)} has not answered ${heard ? `since ${clock(heard)}` : 'yet'}.`
-    : `${on}${explain(p)}`
-  return (
-    <Note tone="failed" role="status">
-      {why} Trying again…
-    </Note>
-  )
+  }
+  const note = says()
+  return <Fold open={!!note}>{note}</Fold>
 }
 
 // Forgot says why the page forgot a computer while it works with others,
 // with the way to pair it again where that is what brings it back.
-function Forgot() {
-  const n = notice.value
-  if (!n) return null
+function Forgot({ n }: { n: Forgotten }) {
   return (
     <Note
       tone="failed"
@@ -131,9 +137,7 @@ function Forgot() {
 // Later says what became of a start the person left before it ended, and
 // where to see it, on the computer it started on at whichever address the
 // page keeps of it.
-function Later() {
-  const l = later.value
-  if (!l) return null
+function Later({ l }: { l: NonNullable<typeof later.value> }) {
   const on = l.go && 'at' in l.go && l.of ? holding(l.instance, l.of) : undefined
   const href = l.go && 'at' in l.go && on ? hash({ ...l.go, at: on.name }) : undefined
   return (

@@ -9,6 +9,7 @@ import {
   device,
   docs,
   edgesOf,
+  hold,
   inbox,
   infoAs,
   notices,
@@ -18,6 +19,7 @@ import {
   paired,
   prompt,
   row,
+  seen,
   silence,
   tap,
   test,
@@ -276,10 +278,26 @@ test('pairs another device from the page, and revokes it with the devices it pai
   await expect(asked(devices)).toHaveText('tablet stops working at once, and so do any devices it paired.')
   reread()
   await expect(asked(devices)).toHaveText('tablet stops working at once, and so do the devices it paired: laptop.')
+  // What tmag revoked goes as it says so: its rows fold away, and show as
+  // they would unrevoked never again, while the devices read again wait.
+  const reading = hold()
+  await page.route(
+    (url) => url.pathname === '/v2/credentials',
+    async (route) => {
+      await reading.held
+      await route.fallback()
+    },
+  )
+  const leaving = seen(page, `.device[data-id="${tablet.id}"] > .fold.out`)
   await ask(devices).getByRole('button', { name: 'Revoke' }).click()
+  const going = await leaving
+  expect(going.names).toContain('fold-close')
+  expect(going.inert).toBe(true)
   await expect(told(it)).toHaveText('Revoked tablet, and 1 device it paired.')
   // The focus the confirmation held goes on to the device before it, which stays.
   await expect(device(devices, earlier?.id ?? '-').getByRole('button', { name: 'Revoke tablet' })).toBeFocused()
+  for (const gone of [tablet.id, laptop.id]) await expect(device(devices, gone).locator('.crow')).toHaveCount(0)
+  reading.go()
   await expect(device(devices, tablet.id)).toHaveCount(0)
   await expect(device(devices, laptop.id)).toHaveCount(0)
   const left = admitted()
@@ -498,6 +516,7 @@ test('shows the devices of a computer that stopped answering as last read, with 
     await expect(last).toBeDisabled()
     await expect(devices.getByRole('button', { name: 'Make a code' })).toBeDisabled()
     await ask(devices).getByRole('button', { name: 'Cancel' }).click()
+    await expect(ask(devices)).toHaveCount(0)
     await expect(revoke).toBeDisabled()
     await devices.getByRole('button', { name: 'Cancel' }).click()
     await expect(devices.getByRole('button', { name: 'Pair another device' })).toBeDisabled()
