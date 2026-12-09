@@ -1910,7 +1910,7 @@ type Frame = { at: number; h: number; pad: number; fades: boolean }
 
 // frames records the foot of the page frame by frame, from now until the
 // island holds the bar that decides what the session asks, or the box to
-// prompt it (`bar` false), and has held still a while.
+// prompt it (`bar` false), and has held still a while since.
 const frames = (page: Page, bar: boolean) =>
   page.evaluate(
     (bar) =>
@@ -1927,9 +1927,11 @@ const frames = (page: Page, bar: boolean) =>
           )
           const last = out.at(-1)
           out.push({ at, h, pad, fades })
-          still = last && last.h === h && last.pad === pad ? still + 1 : 0
+          // It holds still only once it holds what it goes to: as that
+          // comes, it starts from the height it had.
           const there = island?.getAttribute('aria-label') === (bar ? 'Decide what it asks' : 'Message')
-          if ((there && still >= 10) || out.length >= 900) return done(out)
+          still = there && last && last.h === h && last.pad === pad ? still + 1 : 0
+          if (still >= 10 || out.length >= 900) return done(out)
           requestAnimationFrame(look)
         }
         requestAnimationFrame(look)
