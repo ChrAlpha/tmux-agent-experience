@@ -3,11 +3,33 @@
    left. */
 @layer views {
   /* ---------------------------------------------------------------- sections */
+  /* What the list shows, which what moves in it is drawn over (flip.ts). */
+  .now-list {
+    position: relative;
+    display: flow-root;
+  }
   .rows {
     list-style: none;
   }
-  .sec + .sec {
+  /* Rows and heads are solid, of the ground they lie on, so one that moves
+     past another as the list changes goes over or under it, not through. */
+  .now-list :is(.row, .row-more-item, .sec-h) {
+    background: var(--floor);
+  }
+  /* A section keeps the space above it inside the Fold it shows through, so
+     the space comes and goes with it; the first, or the first after the
+     word that nothing runs, gives it back, its Fold as well, so nothing
+     jumps as one before it folds away or grows in. */
+  .sec {
     margin-top: 14px;
+  }
+  .now-list > .sec:nth-child(1 of :not(.flip-ghost)),
+  .now-list > .empty + .sec {
+    margin-top: 0;
+  }
+  .now-list > .fold:nth-child(1 of :not(.flip-ghost)),
+  .now-list > .empty + .fold {
+    margin-top: -14px;
   }
   .sec-h {
     display: flex;
@@ -233,7 +255,6 @@
   }
   .dirty {
     color: var(--text-2);
-    animation: fade-in var(--d-3) var(--ease);
   }
 
   /* A session set under the one that started it hangs on a thread. */
