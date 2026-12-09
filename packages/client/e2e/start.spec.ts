@@ -88,8 +88,9 @@ async function agentPick(page: Page, name: string) {
   await expect(page.getByRole('menu')).toHaveCount(0)
 }
 
-/** Closes the menu a token opened, and leaves the sheet open. */
+/** Closes the menu a token opened, once its first choice has the keyboard, and leaves the sheet open. */
 async function dismiss(page: Page) {
+  await expect(page.getByRole('menu').locator('[role^=menuitem]').first()).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(sheet(page)).toBeVisible()
