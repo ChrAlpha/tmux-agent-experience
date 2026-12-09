@@ -169,6 +169,35 @@ func TestPiUpdates(t *testing.T) {
 	same(t, "a turn that ended with a reply", turnsOf(t, PiJSONL, 1, piHeader, piPrompt2, piCall, piResult, piFinal, piCustom), []Turn{ended})
 }
 
+// Lines shaped as oh-my-pi 18.18.6 writes its session file: a title line
+// with no time before the header, entries of its own between the messages
+// (a model_usage after each assistant message, with its stop reason, and a
+// title_change), and messages as Pi writes them, with fields of its own.
+const (
+	ompTitle   = `{"type":"title","title":"List the files"}`
+	ompHeader  = `{"type":"session","version":3,"id":"01a258cd-c8ab-7453-a84e-735fc4c734d9","timestamp":"2026-12-09T03:17:20.000Z","cwd":"/w"}`
+	ompLevel   = `{"type":"thinking_level_change","id":"0b1c2d3e","parentId":null,"timestamp":"2026-12-09T03:17:20.010Z","thinkingLevel":null,"configured":null}`
+	ompPrompt  = `{"type":"message","id":"9b3b9897","parentId":"0b1c2d3e","timestamp":"2026-12-09T03:17:22.261Z","message":{"role":"user","content":[{"type":"text","text":"list the files here"}],"timestamp":1796786242261}}`
+	ompCall    = `{"type":"message","id":"1c2d3e4f","parentId":"9b3b9897","timestamp":"2026-12-09T03:17:22.870Z","message":{"role":"assistant","content":[{"type":"text","text":"Let me look at the directory first."},{"type":"toolCall","id":"call_1","name":"ls","arguments":{}}],"stopReason":"toolUse","timestamp":1796786242870}}`
+	ompResult  = `{"type":"message","id":"2d3e4f5a","parentId":"1c2d3e4f","timestamp":"2026-12-09T03:17:22.900Z","message":{"role":"toolResult","toolCallId":"call_1","toolName":"ls","content":[{"type":"text","text":"notes.txt"}],"isError":false,"timestamp":1796786242900}}`
+	ompUsage1  = `{"type":"model_usage","id":"3e4f5a6b","parentId":"2d3e4f5a","timestamp":"2026-12-09T03:17:22.910Z","api":"openai-completions","provider":"local","model":"fake-model","usage":{"input":10,"output":5},"stopReason":"toolUse"}`
+	ompFinal   = `{"type":"message","id":"4f5a6b7c","parentId":"3e4f5a6b","timestamp":"2026-12-09T03:17:23.224Z","message":{"role":"assistant","content":[{"type":"text","text":"The directory holds notes.txt."}],"stopReason":"stop","timestamp":1796786243224}}`
+	ompUsage2  = `{"type":"model_usage","id":"5a6b7c8d","parentId":"4f5a6b7c","timestamp":"2026-12-09T03:17:23.230Z","api":"openai-completions","provider":"local","model":"fake-model","usage":{"input":20,"output":5},"stopReason":"stop"}`
+	ompRetitle = `{"type":"title_change","id":"6b7c8d9e","parentId":"5a6b7c8d","timestamp":"2026-12-09T03:17:23.300Z","title":"List the files","source":"auto"}`
+)
+
+// oh-my-pi's session file reads as Pi's: its entries of its own are no
+// messages, so they neither end a turn nor make it last longer.
+func TestOhMyPiUpdates(t *testing.T) {
+	running := Turn{ID: "9b3b9897", Prompts: []Prompt{{Text: "list the files here"}}, Since: at("2026-12-09T03:17:22.261Z"), Until: at("2026-12-09T03:17:22.900Z"),
+		Updates: []Update{{Text: "Let me look at the directory first.", At: at("2026-12-09T03:17:22.870Z")}}}
+	head := []string{ompTitle, ompHeader, ompLevel, piCustom, ompPrompt, piCustom, ompCall, piCustom, ompResult, ompUsage1}
+	same(t, "a turn that runs a tool", turnsOf(t, PiJSONL, 1, head...), []Turn{running})
+	ended := running
+	ended.Reply, ended.Until = "The directory holds notes.txt.", at("2026-12-09T03:17:23.224Z")
+	same(t, "a turn that ended", turnsOf(t, PiJSONL, 1, append(head, ompFinal, ompUsage2, ompUsage2, ompRetitle)...), []Turn{ended})
+}
+
 // However much a turn wrote on its way, Turns gives its last updates, each
 // cut, and counts those it left out; Bound does the same to a declared
 // agent's turns, counting on from what the agent left out itself. Whole
