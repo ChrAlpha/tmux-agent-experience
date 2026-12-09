@@ -52,6 +52,34 @@ function acts(page: Page): string[][] {
   return sent
 }
 
+/** What a key's cap played once pressed: the animations it played as it took is-down, and how long it kept it. */
+interface Pressed {
+  names: string[]
+  held: number
+}
+
+// pressing watches a key's cap, from before it is pressed, and gives the
+// way to read what it played once it was.
+async function pressing(cap: Locator): Promise<() => Promise<Pressed>> {
+  await cap.evaluate((e: Element & { pressed?: Promise<Pressed> }) => {
+    e.pressed = new Promise((done) => {
+      let from = 0
+      let names: string[] = []
+      const look = new MutationObserver(() => {
+        if (e.classList.contains('is-down')) {
+          from ||= performance.now()
+          names = e.getAnimations().map((a) => (a as CSSAnimation).animationName)
+        } else if (from) {
+          look.disconnect()
+          done({ names, held: performance.now() - from })
+        }
+      })
+      look.observe(e, { attributeFilter: ['class'] })
+    })
+  })
+  return () => cap.evaluate((e: Element & { pressed?: Promise<Pressed> }) => e.pressed as Promise<Pressed>)
+}
+
 // onDesk runs what a test does on a desk's page, 1280 by 800 with a mouse,
 // which ends it as the guard ends the phone's: no route left in flight.
 async function onDesk(browser: Browser, run: (page: Page) => Promise<void>) {
@@ -602,6 +630,43 @@ test('types into what a session shows, on the screen the person reads', async ({
   await keyOf(page, 'Enter').click()
   await expect.poll(() => said(api)).toContain('typed on the screen')
   await expect(lineOf(page)).toHaveValue('')
+})
+
+test("plays a key's press and its way back up whole, however short the tap, and presses the key a keyboard types on a desk's screen", async ({
+  page,
+  browser,
+}) => {
+  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
+  await paired(page)
+  await open(page, api)
+  await page.getByRole('tab', { name: 'Screen' }).click()
+  await expect(inkOf(page)).toContainText('ready')
+  const esc = keyOf(page, 'Escape')
+  const tapped = await pressing(esc)
+  await esc.tap()
+  // It goes down and comes back up over the 240 ms it plays, however soon
+  // the finger left it, and lets it go once played.
+  const { names, held } = await tapped()
+  expect(names).toContain('key-down')
+  expect(held).toBeGreaterThan(200)
+  await expect(esc).not.toHaveClass(/\bis-down\b/)
+  // Where the person asks for less motion, it still takes it, and lets it go at once.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(esc).toBeEnabled()
+  const still = await pressing(esc)
+  await esc.tap()
+  expect((await still()).held).toBeLessThan(200)
+  await page.emulateMedia({ reducedMotion: null })
+  await onDesk(browser, async (desk) => {
+    await open(desk, api)
+    await desk.getByRole('tab', { name: 'Screen' }).click()
+    await expect(inkOf(desk)).toContainText('ready')
+    await expect(keyOf(desk, 'Escape')).toBeEnabled()
+    await inkOf(desk).click()
+    const typed = await pressing(keyOf(desk, 'Escape'))
+    await desk.keyboard.press('Escape')
+    expect((await typed()).names).toContain('key-down')
+  })
 })
 
 test('waits to type again until the screen is read again', async ({ page }) => {

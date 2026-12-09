@@ -24,7 +24,7 @@ import { Page, Stage, useHeight } from '../shell/Frame'
 import { jumpOf, ShowInTmux } from '../tmux'
 import { InkLines } from './Ink'
 import { chRatio, linesOf } from './ink'
-import { DeskKeys, KeyLine, PhoneKeys, type Wait } from './Keys'
+import { DeskKeys, echo, KeyLine, PhoneKeys, type Wait } from './Keys'
 
 // A pane's screen is ink: one dark material in either theme, true to the
 // pane's columns and rows, which only its type fits. Beside the list it is
@@ -98,9 +98,10 @@ interface Shown {
 // takes a keyboard's as the keys under it do: a click, i, or the key at
 // the end of its keys gives it the keyboard, which lights its edge and dims
 // the rest of the page, and Ctrl+] takes it back. A key the computer types
-// goes as that key; a character it does not, and what is pasted, goes into
-// the line over the keys, and the focus with it, for the person to send it.
-// Text the person selects stays theirs to copy, ^C included.
+// goes as that key, pressing its cap where the keys have one; a character
+// it does not, and what is pasted, goes into the line over the keys, and
+// the focus with it, for the person to send it. Text the person selects
+// stays theirs to copy, ^C included.
 function Device({ s, title: head }: { s: Shown; title: string }) {
   const { c, target, lines, hears, field } = s
   const term = useRef<HTMLDivElement>(null)
@@ -153,7 +154,10 @@ function Device({ s, title: head }: { s: Shown; title: string }) {
             k.preventDefault()
             if ('leave' in does) k.currentTarget.blur()
             else if ('text' in does) toLine(does.text)
-            else c.press(target, does.key).catch((e) => say(outcome(e, 'keys'), true))
+            else {
+              echo(k.currentTarget.parentElement, does.key)
+              c.press(target, does.key).catch((e) => say(outcome(e, 'keys'), true))
+            }
           },
           onPaste: (p) => {
             const text = p.clipboardData?.getData('text') ?? ''
