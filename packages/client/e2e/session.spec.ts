@@ -295,6 +295,9 @@ test("reads a session's turns before its last 20 a page at a time, the person's 
     n = Math.min(all.length, n + 20)
     await expect(shown).toHaveCount(n)
     expect(Math.abs((await top()) - was)).toBeLessThan(1)
+    // And it stays there once what came in is still.
+    await rest(page)
+    expect(Math.abs((await top()) - was)).toBeLessThan(1)
     // Those before the last 20 are a line each.
     await expect(shown.first().locator('.turn-c')).toHaveAttribute('aria-expanded', 'false')
   }
@@ -705,10 +708,21 @@ test('shows the turns before the last that ended a line each, which opens it who
   await expect(line).toHaveAttribute('aria-expanded', 'false')
   await expect(line.locator('.tc-p')).toHaveText(`Which tests flake on ${name}?`)
   await expect(line.locator('.tc-2')).toHaveText(`Three flake on ${name}: the watch, the pairing and the reply.`)
+  // The room between it and the turn after it grows as it opens.
+  await page.evaluate(() => {
+    const roomed: string[] = []
+    Object.assign(window, { roomed })
+    document.addEventListener('transitionrun', (e) => {
+      if (e.propertyName === 'margin-top')
+        roomed.push((e.target as Element).querySelector('.p-text')?.textContent ?? '')
+    })
+  })
   await line.click()
   const whole = turnOf(page, `Which tests flake on ${name}?`)
   await expect(whole.locator('.reply figure pre')).toHaveText('go test ./...\n')
   await expect(line).toHaveCount(0)
+  await rest(page)
+  expect(await page.evaluate(() => (window as unknown as { roomed: string[] }).roomed)).toContain(`Fix them on ${name}`)
 })
 
 test('stays at the end of the turns as a keyboard takes their room, and where the person reads away from it', async ({

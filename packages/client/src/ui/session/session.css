@@ -61,7 +61,11 @@
       translate: 0 6px;
     }
   }
-  .turn {
+  /* The room around a turn the person opens moves with its folds; room
+     that changes as turns come above another is there at once, so a place
+     kept stays kept. */
+  .turn:has(> .fold.out),
+  .turn:has(> .fold.out) + .turn {
     transition: margin-top var(--d-2) var(--ease);
   }
   .turn-c {
