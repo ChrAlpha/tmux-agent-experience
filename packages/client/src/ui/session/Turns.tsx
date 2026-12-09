@@ -257,9 +257,9 @@ export function Turns({
       .finally(() => setReading(false))
   }
 
-  const pending = [
-    ...sent.map((p) => <Said key={`sent-${p.id}`} c={c} s={s} p={{ text: p.text }} sent={s?.state ?? 'idle'} />),
-    ...(flying ? [<Said key="flying" c={c} s={s} p={{ text: flying }} sent="sending" />] : []),
+  const pending: Pending[] = [
+    ...sent.map((p): Pending => ({ text: p.text, sent: p.state ?? 'idle' })),
+    ...(flying ? [{ text: flying, sent: 'sending' } as const] : []),
   ]
   // The last turn read is the one that runs, or asks, unless tmag names
   // another, which the transcript does not show yet: what it does now
@@ -386,7 +386,7 @@ function Tail({
   s: Session | undefined
   prompts: readonly Prompt[]
   traces: readonly Trace[]
-  pending: ComponentChildren[]
+  pending: readonly Pending[]
   live: ComponentChildren[]
 }) {
   if (!prompts.length && !traces.length && !pending.length && !live.length) return null
@@ -394,8 +394,7 @@ function Tail({
     <section class="turn">
       {(prompts.length > 0 || pending.length > 0) && (
         <div class="band">
-          <Prompts c={c} s={s} prompts={prompts} />
-          {pending}
+          <Prompts c={c} s={s} prompts={prompts} pending={pending} />
         </div>
       )}
       <Traces traces={traces} />
@@ -404,13 +403,36 @@ function Tail({
   )
 }
 
-// Prompts are what a turn was given, in the order it was given them.
-function Prompts({ c, s, prompts }: { c: Computer; s: Session | undefined; prompts: readonly Prompt[] }) {
+/** A prompt the page sent that the turns do not show yet, and how it fares. */
+interface Pending {
+  text: string
+  sent: Session['state'] | 'sending'
+}
+
+// Prompts are what a turn was given, in the order it was given them, and
+// what the page sent that it is given next: each of those takes the place,
+// and the element, of the prompt the turn shows once it does, so that it
+// stays where it is as it goes, is sent and shows in its turn.
+function Prompts({
+  c,
+  s,
+  prompts,
+  pending = [],
+}: {
+  c: Computer
+  s: Session | undefined
+  prompts: readonly Prompt[]
+  pending?: readonly Pending[]
+}) {
+  const all = [
+    ...prompts.map((p) => ({ p, sent: undefined })),
+    ...pending.map(({ text, sent }) => ({ p: { text }, sent })),
+  ]
   return (
     <>
-      {prompts.map((p, j) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a turn's prompts only grow at its end
-        <Said key={j} c={c} s={s} p={p} mid={j > 0} />
+      {all.map(({ p, sent }, j) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a turn's prompts only grow at its end, by what the page sent
+        <Said key={j} c={c} s={s} p={p} mid={j > 0} sent={sent} />
       ))}
     </>
   )
@@ -469,9 +491,10 @@ function Who({ c, s, p }: { c: Computer; s: Session | undefined; p: Prompt }) {
 }
 
 // Said is a prompt of a turn, or one the page sent that no turn shows yet,
-// dashed until one does: under an eyebrow that says who wrote it, and
-// whether it came in the middle of the turn, as the person wrote it. A long
-// one folds until the person opens it.
+// muted until one does: under an eyebrow that says who wrote it, and
+// whether it came in the middle of the turn, or how what the page sent
+// fares, as the person wrote it. A long one folds until the person opens
+// it.
 function Said({
   c,
   s,
@@ -490,17 +513,23 @@ function Said({
   const text = p.from === 'peer' ? unprompted(p.text) : p.text
   const long = text.length > 600 || text.split('\n').length > 12
   const reply = p.from === 'peer' && sender(p.text)?.reply
-  const sub = sent === 'sending' ? 'sending…' : sent ? 'sent' : reply ? 'reply' : mid ? 'mid-turn' : ''
+  const sub =
+    sent === 'sending'
+      ? 'sending…'
+      : sent
+        ? `sent, ${sent === 'idle' ? 'it starts a turn with this' : 'it reads this at its next step'}`
+        : reply
+          ? 'reply'
+          : mid
+            ? 'mid-turn'
+            : ''
   return (
-    <div class={cls('p', p.from && 'is-from', sent && 'p-opt is-sent', long && !open && 'is-folded')}>
+    <div class={cls('p', p.from && 'is-from', sent && 'is-sent', long && !open && 'is-folded')}>
       <p class="p-tag">
         <Who c={c} s={s} p={p} />
         {sub && <span class="p-sub">· {sub}</span>}
       </p>
       <div class="p-text">{text || '(no text)'}</div>
-      {sent && sent !== 'sending' && (
-        <p class="p-note">{sent === 'idle' ? 'It starts a turn with this' : 'It reads this at its next step'}</p>
-      )}
       {long && (
         <button class="p-more" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? 'Show less' : 'Show all'}

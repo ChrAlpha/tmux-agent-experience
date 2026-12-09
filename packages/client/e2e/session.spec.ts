@@ -1,5 +1,5 @@
 import { appendFileSync } from 'node:fs'
-import { expect, type Locator, type Page } from '@playwright/test'
+import { expect, type Locator, type Page, type Route } from '@playwright/test'
 import {
   api,
   back,
@@ -305,9 +305,10 @@ test('shows a prompt it sent until its turns show it, and then only there', asyn
   )
   await prompt(page, 'block')
   try {
-    await expect(sent.locator('.p-sub')).toHaveText('· sent')
+    // It says what the session does with it as it was sent, whatever it
+    // does since.
+    await expect(sent.locator('.p-sub')).toHaveText('· sent, it starts a turn with this')
     await expect(sent.locator('.p-text')).toHaveText('block')
-    await expect(sent.locator('.p-note')).toHaveText(/^It (starts a turn with this|reads this at its next step)$/)
     // Pi's turn waits on its dialog: only its turns showing the prompt take
     // it away.
     await expect(sent).toHaveCount(0)
@@ -316,6 +317,59 @@ test('shows a prompt it sent until its turns show it, and then only there', asyn
   } finally {
     // The person answers the dialog in the terminal.
     tmux('send-keys', '-t', `main:${docs.name}`, 'yes', 'Enter')
+  }
+})
+
+test('keeps a prompt it sent in one place as it goes, is sent and shows in its turn', async ({ page }, info) => {
+  test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
+  // The send and the turns read after it come late, as over a slow network,
+  // so that each stage shows a while.
+  const late = (ms: number) => async (route: Route) => {
+    await new Promise((r) => setTimeout(r, ms))
+    await route.continue()
+  }
+  await page.route((url) => url.pathname === '/v2/act', late(400))
+  await page.route((url) => url.pathname === '/v2/read' && url.searchParams.has('turns'), late(800))
+  // What the prompt shows at each frame, and the element that shows it: a
+  // prompt of its own, as the turns hold those sent before.
+  const text = `sleep while it is sent on ${info.project.name} ${info.repeatEachIndex}`
+  await page.evaluate((text) => {
+    const w = window as unknown as { seen: { el: number; sub: string; sent: boolean; top: number; h: number }[] }
+    const els: Element[] = []
+    w.seen = []
+    const tick = () => {
+      const el = [...document.querySelectorAll('.doc .p')].find((p) => p.querySelector('.p-text')?.textContent === text)
+      if (el) {
+        if (!els.includes(el)) els.push(el)
+        const r = el.getBoundingClientRect()
+        const band = el.closest('.band')?.getBoundingClientRect()
+        w.seen.push({
+          el: els.indexOf(el),
+          sub: el.querySelector('.p-sub')?.textContent ?? '',
+          sent: el.classList.contains('is-sent'),
+          top: r.top - (band?.top ?? 0),
+          h: r.height,
+        })
+      }
+      if (!el || el.classList.contains('is-sent') || w.seen.length < 2) requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, text)
+  await prompt(page, text)
+  try {
+    await expect(page.locator('.doc .p:not(.is-sent) .p-text', { hasText: text })).toBeVisible()
+    const seen = await page.evaluate(() => (window as unknown as { seen: Record<string, unknown>[] }).seen)
+    // One element, whose place and size hold, says how the prompt fares.
+    expect(new Set(seen.map((x) => x.el))).toEqual(new Set([0]))
+    expect(new Set(seen.map((x) => x.top)).size).toBe(1)
+    expect(new Set(seen.map((x) => x.h)).size).toBe(1)
+    expect([...new Set(seen.map((x) => x.sub))]).toEqual(['· sending…', '· sent, it starts a turn with this', ''])
+    expect(seen.at(-1)?.sent).toBe(false)
+  } finally {
+    tmux('send-keys', '-t', paneOf(api).id, '/end', 'Enter')
   }
 })
 
