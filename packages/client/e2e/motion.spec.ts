@@ -192,6 +192,19 @@ test('grows a menu out of the control that opened it, beside it in the top layer
   await expect(token).toHaveAttribute('aria-expanded', 'false')
   await expect(sheet(page)).toBeVisible()
   await expect(page.locator('.ov.out')).toHaveCount(0)
+  // Escape with the focus gone on past its choices, it still open, closes
+  // it and not the sheet.
+  await token.click()
+  await expect(menu).toBeVisible()
+  const within = () =>
+    pop.evaluate((e) => e.contains(document.activeElement) || e.previousElementSibling === document.activeElement)
+  for (let i = 0; i < 12 && (await within()); i++) await page.keyboard.press('Tab')
+  expect(await within()).toBe(false)
+  await expect(menu).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeHidden()
+  await expect(sheet(page)).toBeVisible()
+  await expect(page.locator('.ov.out')).toHaveCount(0)
 })
 
 test("keeps each of a sentence's menus inside the window, wherever its word sits", async ({ page }) => {

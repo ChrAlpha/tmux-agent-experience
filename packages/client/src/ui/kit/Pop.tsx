@@ -1,5 +1,5 @@
 import { type ComponentChildren, createContext, type Ref } from 'preact'
-import { useCallback, useContext, useEffect, useId, useRef, useState } from 'preact/hooks'
+import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cls } from './cls'
 import { Icon } from './Icon'
 
@@ -61,20 +61,19 @@ export function Pop({
     if (e.newState !== 'open' || !el || el.contains(document.activeElement)) return
     el.querySelector<HTMLElement>(focusable)?.focus({ preventScroll: true })
   }
-  // Escape closes the popover while it shows, the focus in it or still on
-  // its control, and nothing under it: a sheet it opened on stays.
-  const root = useRef<HTMLSpanElement>(null)
-  useEffect(() => {
-    const el = root.current
+  // Escape closes the popover while it shows, wherever the focus is, and
+  // nothing under it: a sheet it opened on stays.
+  useLayoutEffect(() => {
+    if (!open) return
     const dismiss = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || !pop.current?.matches(':popover-open')) return
+      if (e.key !== 'Escape') return
       e.preventDefault()
       e.stopPropagation()
       close()
     }
-    el?.addEventListener('keydown', dismiss)
-    return () => el?.removeEventListener('keydown', dismiss)
-  }, [close])
+    document.addEventListener('keydown', dismiss, true)
+    return () => document.removeEventListener('keydown', dismiss, true)
+  }, [open, close])
   // Arrows move between a menu's choices.
   const keys = (e: KeyboardEvent) => {
     if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
@@ -99,7 +98,7 @@ export function Pop({
     <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
   )
   return (
-    <span ref={root} class="pop-anchor" style={{ '--anchor': `--${id}` }}>
+    <span class="pop-anchor" style={{ '--anchor': `--${id}` }}>
       {anchor({
         open,
         toggle: () => pop.current?.togglePopover(),
