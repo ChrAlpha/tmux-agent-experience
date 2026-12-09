@@ -34,10 +34,12 @@ var ErrNoReply = errors.New("no reply")
 // the reply after its Stop hook ran.
 const transcriptLag = 3 * time.Second
 
-// LastReply returns an idle session's last turn with the reply that ended
-// it, as the agent's transcript holds it: the turn is the one its hooks
-// reported, never an earlier one the transcript ends with while the agent
-// still writes. tmag reads the transcript for this and keeps nothing of it.
+// LastReply returns a session's last turn with the reply that ended it, as
+// the agent's transcript holds it, once its main agent ended that turn,
+// whatever background work runs on, as the final asks the turn answered
+// settle then: the turn is the one its hooks reported, never an earlier one
+// the transcript ends with while the agent still writes. tmag reads the
+// transcript for this and keeps nothing of it.
 func LastReply(ctx context.Context, store session.Store, target string) (Session, transcript.Turn, error) {
 	v, err := LoadTarget(ctx, store, target)
 	if err != nil {
@@ -47,8 +49,9 @@ func LastReply(ctx context.Context, store session.Store, target string) (Session
 	if err != nil {
 		return Session{}, transcript.Turn{}, err
 	}
+	rec, _ := v.record(s.Agent, s.ID)
 	switch {
-	case s.State != adapter.Idle:
+	case rec.Main != adapter.Idle:
 		return s, transcript.Turn{}, &RefusedError{RefuseBusy, fmt.Sprintf("%s is %s; its turn has no final reply yet", s.ID, describe(s.State, s.Kind))}
 	case s.Transcript == nil && !proc.Declarable(s.Agent):
 		return s, transcript.Turn{}, fmt.Errorf("%w: the hooks of %s did not say where its transcript is", ErrNoReply, s.ID)

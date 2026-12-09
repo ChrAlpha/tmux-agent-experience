@@ -338,9 +338,9 @@ watch agreed with the list.
 
 ### Answers are read from the transcript
 
-`tmag read ID --last` prints the reply that ended an idle session's last turn,
-read backward from the agent's transcript at the moment of the call and kept
-nowhere:
+`tmag read ID --last` prints the reply that ended a session's last turn once
+its main agent ended it, whatever background work runs on, read backward from
+the agent's transcript at the moment of the call and kept nowhere:
 
 - Claude Code: the text of the last assistant message after the turn's last
   user entry, whose `promptId` is the hooks' `prompt_id`.
