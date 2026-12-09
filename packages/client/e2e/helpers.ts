@@ -478,24 +478,27 @@ export interface Seen {
 // seen waits in the page for the first frame selector matches, and gives
 // what it was some 60 ms later, or on the last frame it showed if it went
 // sooner: its height, the heights of the pages in it, how far it had moved
-// across, the animations it and what it holds played, and whether it took
-// any press. It is what moves, which shows only as it does.
+// across, the animations it and what it holds played on any of those
+// frames, however few the browser drew, and whether it took any press. It
+// is what moves, which shows only as it does.
 export const seen = (page: Page, selector: string) =>
   page.evaluate(
     (selector) =>
       new Promise<Seen>((done) => {
         let from = 0
         let last: Seen | undefined
+        const names = new Set<string>()
         const look = (now: number) => {
           const e = document.querySelector<HTMLElement>(selector)
           if (!e && last) return done(last)
           if (e) {
             from ||= now
             const r = e.getBoundingClientRect()
+            for (const a of e.getAnimations({ subtree: true })) names.add((a as CSSAnimation).animationName ?? '')
             last = {
               height: r.height,
               inert: e.inert,
-              names: e.getAnimations({ subtree: true }).map((a) => (a as CSSAnimation).animationName ?? ''),
+              names: [...names],
               pages: [...e.querySelectorAll('.p-page')].map((p) => p.getBoundingClientRect().height),
               x: r.left,
             }

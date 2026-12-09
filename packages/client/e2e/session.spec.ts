@@ -1940,23 +1940,68 @@ const frames = (page: Page, bar: boolean) =>
   )
 
 // moves says how frames went from one height to another: from what, to
-// what, through how many frames between, and by how much at most in a
-// frame of the 60 a second a phone draws.
+// what, and by how much at most in a frame of the 60 a second a phone
+// draws, however many the browser drew.
 const moves = (fs: Frame[], key: 'h' | 'pad') => {
   const from = fs[0]?.[key] ?? 0
   const to = fs.at(-1)?.[key] ?? 0
-  const between = fs.filter((f) => f[key] > Math.min(from, to) + 0.5 && f[key] < Math.max(from, to) - 0.5).length
   let step = 0
   for (let i = 1; i < fs.length; i++) {
     const [a, b] = [fs[i - 1], fs[i]] as [Frame, Frame]
     step = Math.max(step, Math.abs(b[key] - a[key]) / Math.max(1, (b.at - a.at) / (1000 / 60)))
   }
-  return { from, to, between, step }
+  return { from, to, step }
 }
+
+// record has the page keep each animation a script starts on it, from its
+// next load, so a test reads one whole however few frames the browser drew
+// while it ran.
+const record = (page: Page) =>
+  page.addInitScript(() => {
+    const started: Animation[] = []
+    Object.assign(window, { started })
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (this: Element, ...args: Parameters<Element['animate']>) {
+      const a = animate.apply(this, args)
+      started.push(a)
+      return a
+    }
+  })
+
+// midway takes the last animation a script started of the height of what
+// a selector matches, and gives the heights it went from and to, and, held
+// at its middle, how tall that was and how much room what scrolls kept
+// under its end, which follows it a frame later.
+const midway = (page: Page, selector: string) =>
+  page.evaluate(async (selector) => {
+    const { started } = window as unknown as { started: Animation[] }
+    const a = started
+      .filter((x) => {
+        const fx = x.effect as KeyframeEffect | null
+        return !!fx?.target?.matches(selector) && fx.getKeyframes().some((k) => 'height' in k)
+      })
+      .at(-1)
+    const fx = a?.effect as KeyframeEffect | undefined
+    if (!a || !fx?.target) return null
+    const frames = fx.getKeyframes()
+    a.pause()
+    a.currentTime = Number(fx.getTiming().duration) / 2
+    await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)))
+    const turns = document.querySelector('.turns')
+    const mid = {
+      from: Number.parseFloat(String(frames[0]?.height)),
+      to: Number.parseFloat(String(frames.at(-1)?.height)),
+      h: fx.target.getBoundingClientRect().height,
+      pad: turns ? Number.parseFloat(getComputedStyle(turns).paddingBottom) : 0,
+    }
+    a.finish()
+    return mid
+  }, selector)
 
 test('grows the island from the box to the bar as a session asks, and back as the person decides, what scrolls keeping clear of it', async ({
   page,
 }) => {
+  await record(page)
   await paired(page)
   await open(page, api)
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
@@ -1964,21 +2009,28 @@ test('grows the island from the box to the bar as a session asks, and back as th
   const asking = frames(page, true)
   await prompt(page, 'block')
   const up = await asking
+  const grown = await midway(page, '.island[aria-label="Decide what it asks"]')
   await rest(page)
   const deciding = frames(page, false)
   await bar(page).getByRole('button', { name: 'Allow' }).click()
   const down = await deciding
+  const shrunk = await midway(page, '.island[aria-label="Message"]')
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
-  // Its edge, and the end of what scrolls over it, move through the
-  // heights between, a few pixels a frame, as what it now holds fades in.
-  for (const [fs, grows] of [
-    [up, true],
-    [down, false],
+  // Its edge, and the end of what scrolls over it, move from one height to
+  // the other through those between, a few pixels a frame, as what it now
+  // holds fades in.
+  for (const [fs, mid, grows] of [
+    [up, grown, true],
+    [down, shrunk, false],
   ] as const) {
+    const h = moves(fs, 'h')
+    expect(mid?.from).toBeCloseTo(h.from, 0)
+    expect(mid?.to).toBeCloseTo(h.to, 0)
     for (const key of ['h', 'pad'] as const) {
       const m = moves(fs, key)
       expect(m.to > m.from, key).toBe(grows)
-      expect(m.between, key).toBeGreaterThanOrEqual(2)
+      expect(mid?.[key], key).toBeGreaterThan(Math.min(m.from, m.to) + 0.5)
+      expect(mid?.[key], key).toBeLessThan(Math.max(m.from, m.to) - 0.5)
       expect(m.step, key).toBeLessThanOrEqual(8)
     }
     expect(fs.some((f) => f.fades)).toBe(true)
@@ -2064,34 +2116,22 @@ test('opens the full input of what a session asks as a fold, and closes it as on
 })
 
 test('eases the box back to a line once what it held is sent', async ({ page }) => {
+  await record(page)
   await paired(page)
   await open(page, api)
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('ease back\nfrom the second line\nand the third\nto one')
   const tall = await box.evaluate((e) => e.getBoundingClientRect().height)
-  // The height of the box at each frame, from now until it holds still
-  // lower than it was.
-  const heights = box.evaluate(
-    (e, tall) =>
-      new Promise<number[]>((done) => {
-        const out: number[] = []
-        const look = () => {
-          const h = e.getBoundingClientRect().height
-          out.push(h)
-          const still = out.length > 10 && out.slice(-10).every((x) => x === h)
-          if ((h < tall && still) || out.length >= 300) return done(out)
-          requestAnimationFrame(look)
-        }
-        requestAnimationFrame(look)
-      }),
-    tall,
-  )
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  const went = await heights
-  const short = went.at(-1) ?? tall
-  expect(short).toBeLessThan(tall)
-  expect(new Set(went.filter((h) => h > short + 0.5 && h < tall - 0.5)).size).toBeGreaterThanOrEqual(2)
   await expect(page.locator('.reply').last()).toHaveText('answered: to one')
+  const short = await box.evaluate((e) => e.getBoundingClientRect().height)
+  expect(short).toBeLessThan(tall)
+  // It went from the height it had to a line's through those between.
+  const mid = await midway(page, 'textarea[aria-label="Message"]')
+  expect(mid?.from).toBeCloseTo(tall, 0)
+  expect(mid?.to).toBeCloseTo(short, 0)
+  expect(mid?.h).toBeGreaterThan(short + 0.5)
+  expect(mid?.h).toBeLessThan(tall - 0.5)
 })
 
 test('goes to the end of the turns as the person asks, easing there, and at once where they asked for less motion', async ({
@@ -2130,16 +2170,17 @@ test('goes to the end of the turns as the person asks, easing there, and at once
         requestAnimationFrame(look)
       }),
   )
-  await end.click()
+  // Pressed, it goes from a screen away at most, not to the end at once,
+  // and from there only toward it, however few frames the browser draws.
+  const { start, last, room } = await turns(page).evaluate((e) => {
+    document.querySelector<HTMLElement>('.to-end button')?.click()
+    return { start: e.scrollTop, last: e.scrollHeight - e.clientHeight, room: e.clientHeight }
+  })
   const went = await scrolls
-  // From a screen away at most, through the places between, to the end.
-  const { last, room } = await turns(page).evaluate((e) => ({
-    last: e.scrollHeight - e.clientHeight,
-    room: e.clientHeight,
-  }))
-  const moved = went.filter((top) => top > 0)
-  expect(Math.min(...moved)).toBeGreaterThanOrEqual(last - room - 1)
-  expect(new Set(moved.filter((top) => top < last - 1)).size).toBeGreaterThanOrEqual(3)
+  expect(start).toBeGreaterThanOrEqual(last - room - 1)
+  expect(start).toBeLessThan(last - 1)
+  const moved = went.filter((top) => top >= start - 1)
+  expect(moved.every((top, i) => top >= (moved[i - 1] ?? top) - 1)).toBe(true)
   expect(await atEnd(page)).toBe(true)
   await expect(end).toHaveCount(0)
   // Where the person asked for less motion, it is there at once, and
