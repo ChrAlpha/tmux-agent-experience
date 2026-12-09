@@ -1,7 +1,7 @@
 import type { ComponentChildren, Ref } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { type Computer, lastTurns } from '../../computer'
-import type { Prompt, Request, Session, Turn, Update } from '../../contract'
+import type { Prompt, Session, Turn, Update } from '../../contract'
 import { explain, outcome } from '../../explain'
 import { snippet, unprompted } from '../../places'
 import { hash } from '../../route'
@@ -35,25 +35,20 @@ import { say } from '../kit/say'
 import { Tag } from '../kit/Tag'
 import { Called, worksOn } from '../naming'
 import { Ask } from './Ask'
-import { Arrive, In, Opened, useArrival } from './arrive'
 import type { Decisions, Trace } from './Decision'
 import { Markdown } from './Markdown'
 import { byAgent, sender } from './sender'
 
 // newest is what of the turns the person reads first: what the bar
 // decides, what else the session asks, a prompt on its way, what the turn
-// that runs does, else the last turn; not what of them leaves.
+// that runs does, else the last turn.
 const newest = (doc: HTMLElement) =>
-  staying(doc, '.ask.is-sel') ??
-  staying(doc, '.asks') ??
+  doc.querySelector('.ask.is-sel') ??
+  doc.querySelector('.asks') ??
   doc.querySelector('.p.is-sent') ??
   doc.querySelector('.progress') ??
   [...doc.querySelectorAll(':scope > section.turn')].at(-1) ??
   null
-
-/** The first element a selector matches in what scrolls that does not leave, as an answered request does. */
-const staying = (doc: HTMLElement, selector: string) =>
-  [...doc.querySelectorAll(selector)].find((e) => !e.closest('[inert]')) ?? null
 
 /**
  * follow brings the newest of what the turns show into view as the person
@@ -177,9 +172,8 @@ function useFollow(ref: { current: HTMLElement | null }) {
 // decided from here; and what the page sent it that the turns do not show
 // yet. It opens at the start of its last turn where that is longer than
 // the room, else at its end, and follows what is newest while the person
-// does. What comes in as the person reads comes in: it fades in as it
-// rises a little into place, where what showed with the page, a lens or
-// the first read of the turns is simply there.
+// does. What comes in as the person reads is simply there, as what showed
+// with the page is.
 export function Turns({
   c,
   id,
@@ -221,12 +215,6 @@ export function Turns({
     paging.current = null
     p.put()
   })
-  // What mounts once the turns showed arrives, but for the turns before
-  // them that the person asked to read.
-  const showed = useRef(false)
-  const paged = useRef(false)
-  paged.current = !!paging.current && paging.current.head !== head
-  const arrives = useRef(() => showed.current && !paged.current).current
   // The newest comes into view as it changes, where the person follows;
   // what the person just sent, or what they asked to see, whatever they read.
   const was = useRef<{ unit: Element | null; sent: number; flying: boolean; request?: string; shown: number }>({
@@ -287,13 +275,8 @@ export function Turns({
   // follows it in place of its reply.
   const last = all?.[all.length - 1]
   const runs = all && c.can('read') ? running(s, last) : undefined
-  // What the session asks, while it does: a request answered folds away as
-  // the rest move up, all of them once it asks nothing, and what it asks
-  // after it worked again comes in anew.
+  // What the session asks, while it does.
   const asking = !!s && s.state !== 'working' && (d.open.length > 0 || d.gone)
-  const asked = useRef({ n: 0, on: false })
-  if (asking && !asked.current.on) asked.current.n++
-  asked.current.on = asking
   // What the session does now, what it works on in the turn it runs or
   // what it asks, ends the turns, whether or not they show its turn yet,
   // what its agent wrote last on the way between them.
@@ -301,18 +284,14 @@ export function Turns({
   const doing = [
     working && <Progress key="progress" c={c} id={id} s={s} screen={screen} />,
     runs?.updates?.length && <Latest key={`latest-${runs.id}`} c={c} id={id} turn={runs} hold={hold} />,
-    s && (
-      <Fold key={`asks-${asked.current.n}`} open={asking}>
-        <Asks c={c} s={s} d={d} />
-      </Fold>
-    ),
+    s && asking && <Asks key="asks" c={c} s={s} d={d} />,
   ].filter((part) => !!part)
 
   // What follows the turns read, where they do not show the turn it is, is
   // a section of its own, their tail, until they do; that turn keeps it,
-  // so that what showed in it stays where it showed, and only what is new
-  // in the turn comes in: the first turn after the last read, or, as the
-  // turns are first read, the turn that runs.
+  // so that what showed in it stays where it showed, as it was: the first
+  // turn after the last read, or, as the turns are first read, the turn
+  // that runs.
   const tail = useRef({ n: 0, alone: false, read: false, last: undefined as string | undefined }).current
   const kept = useRef(new Map<string, string>())
   if (all && tail.alone) {
@@ -429,10 +408,8 @@ export function Turns({
       </p>,
     )
   useLayoutEffect(() => {
-    paged.current = false
     tail.alone = alone
     if (!all) return
-    showed.current = true
     tail.read = true
     tail.last = all.at(-1)?.id
   })
@@ -440,7 +417,7 @@ export function Turns({
     <>
       <div class={cls(wide.value ? 'lens-pane' : 'p-body', 'turns')} ref={pane} onScroll={scrolled}>
         <div class="doc" ref={doc}>
-          <Arrive.Provider value={arrives}>{parts}</Arrive.Provider>
+          {parts}
         </div>
       </div>
       <div class={cls('to-end', away && 'is-away')} inert={!away || undefined}>
@@ -452,9 +429,9 @@ export function Turns({
 
 // Section is a turn in the turns: what it was given, with what the page
 // sent that it is given next; what the person decided in it; and what it
-// does now while it runs, or how it ended, which comes in as it ends. One
-// before the last that ended is a line until the person opens it, which
-// opens into the turn. With no turn, it is what follows the turns read.
+// does now while it runs, or how it ended. One before the last that ended
+// is a line until the person opens it, which opens into the turn. With no
+// turn, it is what follows the turns read.
 function Section({
   c,
   id,
@@ -483,35 +460,25 @@ function Section({
   folded?: boolean
   open?: () => void
 }) {
-  const a = useArrival()
   const whole = [
     <div key="band" class="band">
       <Prompts c={c} s={s} prompts={prompts} pending={pending} />
     </div>,
     ...traces.map((t) => <Decided key={t.request} t={t} />),
-    doing ??
-      (turn && (
-        <In key="ended" class="ended">
-          <Ended c={c} id={id} s={s} turn={turn} last={last} />
-        </In>
-      )),
+    doing ?? (turn && <Ended key="ended" c={c} id={id} s={s} turn={turn} last={last} />),
   ]
   return (
-    <section class={cls('turn', folded && 'is-folded', a.fresh && 'is-in')}>
-      <Arrive.Provider value={a.within}>
-        {folded === undefined || !turn || !open ? (
-          whole
-        ) : (
-          <>
-            <Fold open={folded}>
-              <Line c={c} s={s} turn={turn} open={open} />
-            </Fold>
-            <Fold open={!folded}>
-              <Opened>{whole}</Opened>
-            </Fold>
-          </>
-        )}
-      </Arrive.Provider>
+    <section class={cls('turn', folded && 'is-folded')}>
+      {folded === undefined || !turn || !open ? (
+        whole
+      ) : (
+        <>
+          <Fold open={folded}>
+            <Line c={c} s={s} turn={turn} open={open} />
+          </Fold>
+          <Fold open={!folded}>{whole}</Fold>
+        </>
+      )}
     </section>
   )
 }
@@ -554,9 +521,8 @@ function Prompts({
 // Decided is what the person decided from this page in a turn, a quiet
 // line: what it was, how they decided, and the note that went with it.
 function Decided({ t }: { t: Trace }) {
-  const a = useArrival()
   return (
-    <p class={cls('decided', a.fresh && 'is-in')}>
+    <p class="decided">
       <Icon name={t.allow ? 'check' : 'x'} size="sm" />
       <span class="dec-main">
         {t.what ? (
@@ -574,19 +540,13 @@ function Decided({ t }: { t: Trace }) {
 }
 
 // Asks are what a session asks, each request it waits on that the page has
-// not answered, in the order it asked them: one answered folds away, and
-// those after it move up.
+// not answered, in the order it asked them.
 function Asks({ c, s, d }: { c: Computer; s: Session; d: Decisions }) {
-  const seen = useRef(new Map<string, Request>())
-  for (const r of d.open) seen.current.set(r.id, r)
-  const open = new Set(d.open.map((r) => r.id))
   return (
     <div class="asks">
       {d.gone && <p class="doc-note">The request this link names is no longer open.</p>}
-      {[...seen.current.values()].map((r) => (
-        <Fold key={r.id} open={open.has(r.id)}>
-          <Ask c={c} s={s} r={r} d={d} selected={r === d.target} />
-        </Fold>
+      {d.open.map((r) => (
+        <Ask key={r.id} c={c} s={s} r={r} d={d} selected={r === d.target} />
       ))}
     </div>
   )
@@ -641,7 +601,6 @@ function Said({
   sent?: Session['state'] | 'sending'
 }) {
   const [open, setOpen] = useState(false)
-  const a = useArrival()
   const peer = byAgent(p)
   const text = peer ? unprompted(p.text) : p.text
   const long = text.length > 600 || text.split('\n').length > 12
@@ -657,15 +616,7 @@ function Said({
             ? 'mid-turn'
             : ''
   return (
-    <div
-      class={cls(
-        'p',
-        (peer || p.from) && 'is-from',
-        sent && 'is-sent',
-        long && !open && 'is-folded',
-        a.fresh && 'is-in',
-      )}
-    >
+    <div class={cls('p', (peer || p.from) && 'is-from', sent && 'is-sent', long && !open && 'is-folded')}>
       <p class="p-tag">
         <Who c={c} s={s} p={p} />
         {sub && <span class="p-sub">· {sub}</span>}
@@ -786,27 +737,22 @@ function useTimeline(c: Computer, id: string, turn: Turn) {
 type TimelineState = ReturnType<typeof useTimeline>
 
 // Timeline is the updates of a turn, oldest first, each under the time its
-// agent wrote it, where tmag says; one its agent writes while it shows
-// comes in.
+// agent wrote it, where tmag says.
 function Timeline({ updates }: { updates: readonly Update[] }) {
-  const a = useArrival()
   return (
-    <ol class={cls('tl', a.fresh && 'is-in')}>
-      <Arrive.Provider value={a.within}>
-        {updates.map((u, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a turn's updates only grow at its end
-          <Step key={i} u={u} />
-        ))}
-      </Arrive.Provider>
+    <ol class="tl">
+      {updates.map((u, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a turn's updates only grow at its end
+        <Step key={i} u={u} />
+      ))}
     </ol>
   )
 }
 
 // Step is an update in a timeline.
 function Step({ u }: { u: Update }) {
-  const a = useArrival()
   return (
-    <li class={cls('up', a.fresh && 'is-in')}>
+    <li class="up">
       {u.at && (
         <time class="up-at num" dateTime={u.at}>
           {clock(Date.parse(u.at))}
@@ -817,21 +763,11 @@ function Step({ u }: { u: Update }) {
   )
 }
 
-// LastUpdate is what the agent of a turn that runs wrote last on its way,
-// a few lines of it, which comes in as it writes another.
-function LastUpdate({ text }: { text: string }) {
-  const a = useArrival()
-  return <Markdown class={cls('up-text is-clamped', a.fresh && 'is-in')} src={text} />
-}
-
 // Latest is what the agent of a turn that runs wrote last on its way to
 // its reply, a few lines of it; under it, how long ago by the computer's
 // clock and how many updates it wrote, the way to all of them, which show
-// over it as a timeline, the way staying where the person found it. It
-// comes in with the turn's first update, and what shows over the way comes
-// in as it changes.
+// over it as a timeline, the way staying where the person found it.
 function Latest({ c, id, turn, hold }: { c: Computer; id: string; turn: Turn; hold: Hold }) {
-  const a = useArrival()
   const t = useTimeline(c, id, turn)
   const way = useRef<HTMLButtonElement>(null)
   // Once the timeline opens or closes, the way goes back where it was.
@@ -845,19 +781,17 @@ function Latest({ c, id, turn, hold }: { c: Computer; id: string; turn: Turn; ho
   if (!latest) return null
   const age = latest.at ? ago(latest.at, hostNow(c.pulse.value.value, now.value)) : ''
   return (
-    <div class={cls('updates is-live', a.fresh && 'is-in')}>
-      <Arrive.Provider value={a.within}>
-        {t.open ? <Timeline key="all" updates={t.updates} /> : <LastUpdate key={t.count} text={latest.text} />}
-        <Way
-          t={t}
-          parts={[age, counted(turn)]}
-          way={way}
-          toggle={() => {
-            put.current.put = hold(way.current)
-            t.toggle()
-          }}
-        />
-      </Arrive.Provider>
+    <div class="updates is-live">
+      {t.open ? <Timeline updates={t.updates} /> : <Markdown class="up-text is-clamped" src={latest.text} />}
+      <Way
+        t={t}
+        parts={[age, counted(turn)]}
+        way={way}
+        toggle={() => {
+          put.current.put = hold(way.current)
+          t.toggle()
+        }}
+      />
     </div>
   )
 }
@@ -873,11 +807,9 @@ function Course({ c, id, turn }: { c: Computer; id: string; turn: Turn }) {
     <div class="course">
       <Way t={t} parts={parts} />
       <Fold open={t.open}>
-        <Opened>
-          <div class="updates">
-            <Timeline updates={t.updates} />
-          </div>
-        </Opened>
+        <div class="updates">
+          <Timeline updates={t.updates} />
+        </div>
       </Fold>
     </div>
   )
@@ -977,13 +909,13 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
     )
   }
   // Copy follows the last reply, and a long one, where it is worth a line:
-  // a short reply's folds away as another turn comes after it.
+  // a short reply's goes as another turn comes after it.
   const long = text.length > 280 || text.split('\n').length > 3
   const copied = copies && (last || long)
   return (
     <>
       <Markdown class="reply" src={text} />
-      <Fold open={more || copied}>
+      {(more || copied) && (
         <div class="reply-foot">
           {more && (
             <Button kind="plain" size="sm" icon="down" busy={reading} aria-label="Show all of the reply" onClick={show}>
@@ -996,7 +928,7 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
             </Button>
           )}
         </div>
-      </Fold>
+      )}
     </>
   )
 }
@@ -1016,7 +948,6 @@ function elapsed(since: string | undefined, at: number): string {
 // stop the turn. Where tmag has heard nothing from it for long, with no
 // tool running, it says so, as the guess it is.
 function Progress({ c, id, s, screen }: { c: Computer; id: string; s: Session; screen: (() => void) | undefined }) {
-  const a = useArrival()
   const at = useSecond(true)
   const pulse = c.pulse.value.value
   const said = worksOn(c, s, !!screen)
@@ -1047,7 +978,7 @@ function Progress({ c, id, s, screen }: { c: Computer; id: string; s: Session; s
     </>
   )
   return (
-    <div class={cls('progress', quiet && 'is-quiet', a.fresh && 'is-in')}>
+    <div class={cls('progress', quiet && 'is-quiet')}>
       <Glyph kind={quiet ? 'quiet' : 'working'} label={false} />
       {screen && paneOf(c.view.value, s) ? (
         <a
