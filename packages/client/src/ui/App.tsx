@@ -1,7 +1,7 @@
 import './shell/shell.css'
 import type { VNode } from 'preact'
 import { useRef } from 'preact/hooks'
-import type { Route } from '../route'
+import { pageOf, type Route } from '../route'
 import { computers, go, named, nextAfter, reviewing, route, waits } from '../store'
 import { ComputersSheet, Missing, Nameless, Pair, PairSheet } from './computers/Computers'
 import { wide } from './frame'
@@ -39,7 +39,7 @@ export function App() {
       {desk ? (
         <Desktop stage={stageOf(under, true)} covered={!!sheet} />
       ) : (
-        <Phone page={stageOf(under, false)} pageKey={keyOf(under)} covered={!!sheet} />
+        <Phone page={stageOf(under, false)} pageKey={pageOf(under)} covered={!!sheet} />
       )}
       {sheet}
       <Spoken />
@@ -57,20 +57,6 @@ function onward() {
   if (!next) return
   reviewing.value = true
   go({ name: 'session', at: next.c.name, id: next.s.id }, { up: !!c })
-}
-
-/** Which page a route shows on a phone: its lenses and requests are the same page. */
-function keyOf(r: Route): string {
-  switch (r.name) {
-    case 'session':
-      return `s:${r.at}/${r.id}`
-    case 'pane':
-      return `p:${r.at}/${r.pane}`
-    case 'place':
-      return `d:${r.at}/${r.dir}`
-    default:
-      return r.name
-  }
 }
 
 // sheetOf is the sheet a route opens over what showed, if it opens one.

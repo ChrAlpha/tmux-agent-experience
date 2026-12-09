@@ -3,7 +3,7 @@ import { useEffect } from 'preact/hooks'
 import { treeOf } from '../../attention'
 import type { Session, Turn } from '../../contract'
 import { snippet, tilde, type Where } from '../../places'
-import { hash, type Route } from '../../route'
+import { hash, pageOf, type Route } from '../../route'
 import {
   type Bare,
   called,
@@ -32,8 +32,8 @@ import { toldOf } from '../naming'
 // of what else says most of it, and how long ago; a row of a computer that
 // stopped answering dims and keeps the time the page last heard from it.
 
-/** Whether the route shows what a row opens. */
-const opens = (r: Route, to: Route) => hash(r) === hash(to)
+/** Whether the route shows the page a row opens, in any of its views. */
+const opens = (r: Route, to: Route) => pageOf(r) === pageOf(to)
 
 // current is the last turn read when it is the turn tmag reports the session
 // in, or tmag names none.

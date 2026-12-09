@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hash, nameable, parse, type Route } from './route'
+import { hash, nameable, pageOf, parse, type Route } from './route'
 
 describe('routes', () => {
   // A link names a computer by its name, the one that serves the page by
@@ -95,5 +95,17 @@ describe('a session view', () => {
   })
   it('shows a request with the turns', () => {
     expect(hash({ name: 'session', at: '', id: 'abc', request: 'r1', view: 'screen' })).toBe('#/s/abc/r/r1')
+  })
+  // The list shows a session's row open, and a phone keeps its page, whichever lens or request shows.
+  it('is one page of the session, whichever lens or request shows', () => {
+    const turns: Route = { name: 'session', at: 'two', id: 'abc' }
+    for (const r of [
+      { ...turns, view: 'screen' },
+      { ...turns, view: 'changes' },
+      { ...turns, request: 'r1' },
+    ] satisfies Route[])
+      expect(pageOf(r), hash(r)).toBe(pageOf(turns))
+    expect(pageOf({ name: 'session', at: '', id: 'abc' })).not.toBe(pageOf(turns))
+    expect(pageOf({ name: 'session', at: 'two', id: 'abd' })).not.toBe(pageOf(turns))
   })
 })
