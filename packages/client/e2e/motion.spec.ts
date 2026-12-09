@@ -167,6 +167,16 @@ test('grows a menu out of the control that opened it, beside it in the top layer
   await sheet(page).getByRole('heading').click()
   await expect(menu).toBeHidden()
   await expect(sheet(page)).toBeVisible()
+  // A choice the focus went to as it opened, before it showed, keeps it.
+  const kept = await token.evaluate(async (e) => {
+    ;(e as HTMLElement).click()
+    await Promise.resolve()
+    const items = [...document.querySelectorAll<HTMLElement>('.pop:popover-open [role^=menuitem]')]
+    items.at(-1)?.focus()
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    return items.length > 1 && document.activeElement === items.at(-1)
+  })
+  expect(kept).toBe(true)
 })
 
 test("keeps each of a sentence's menus inside the window, wherever its word sits", async ({ page }) => {

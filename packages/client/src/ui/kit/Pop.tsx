@@ -53,10 +53,13 @@ export function Pop({
   }, [])
   // The popover says whether it shows, whoever opens or closes it: what it
   // holds is drawn as it is about to show, before it does, and only while
-  // it shows; once it shows, its first choice, or field, takes the focus.
+  // it shows; once it shows, its first choice, or field, takes the focus,
+  // unless the focus went into it meanwhile.
   const toggling = (e: { newState: string }) => setOpen(e.newState === 'open')
   const toggled = (e: { newState: string }) => {
-    if (e.newState === 'open') pop.current?.querySelector<HTMLElement>(focusable)?.focus({ preventScroll: true })
+    const el = pop.current
+    if (e.newState !== 'open' || !el || el.contains(document.activeElement)) return
+    el.querySelector<HTMLElement>(focusable)?.focus({ preventScroll: true })
   }
   // Escape closes the popover, and nothing under it: a sheet it opened on
   // stays. Arrows move between a menu's choices.
