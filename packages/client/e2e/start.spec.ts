@@ -53,24 +53,22 @@ const opt = (page: Page, name: string) =>
   page.locator('label.opt', { has: page.getByRole('radio', { name, exact: true }) }).click()
 
 // atOnce watches what selector matches as the person does what act does,
-// until it shows or goes and a few frames more, and says whether it came
-// whole, or went, in one frame, with nothing between it and its sheet
-// moving or leaving: what shows by itself, rather than by a press that
-// unfolds it, is simply there, and simply gone.
+// until it shows or goes and a few frames more, and says whether it came,
+// or went, in one frame, with nothing between it and its sheet moving or
+// leaving: what shows by itself, rather than by a press that unfolds it, is
+// simply there, and simply gone. What it holds may change meanwhile, as a
+// read it shows arrives.
 async function atOnce(page: Page, selector: string, act: () => Promise<unknown>) {
   const watch = await page.evaluateHandle((selector) => {
     const was = !!document.querySelector(selector)
-    const heights: number[] = []
+    let after = 0
     return {
       done: new Promise<boolean>((done) => {
         const look = () => {
           const e = document.querySelector<HTMLElement>(selector)
           for (let a = e; a && !a.matches('.sheet'); a = a.parentElement)
             if (a.matches('.out, [inert]') || a.getAnimations().length) return done(false)
-          if (!!e !== was || heights.length) {
-            heights.push(e?.offsetHeight ?? 0)
-            if (heights.length > 10) return done(heights.every((h) => h === heights[0]))
-          }
+          if ((!!e !== was || after) && ++after > 10) return done(true)
           requestAnimationFrame(look)
         }
         requestAnimationFrame(look)

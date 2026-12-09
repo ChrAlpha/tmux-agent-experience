@@ -662,9 +662,13 @@ test("presses a key's cap as any control gives way under a press, and leaves the
     ).toEqual({ translate: '0px 1px', duration: '0s' })
     await desk.mouse.up()
     await expect.poll(() => sent.flat()).toEqual(['Escape'])
-    // A key the keyboard types goes as that key, and its cap does not move.
+    // A key the keyboard types goes as that key, and its cap does not move,
+    // once the pointer that left it let it go.
     await inkOf(desk).click()
     await expect(cap).toBeEnabled()
+    const still = (e: Element) =>
+      new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(e.getAnimations().length))))
+    await expect.poll(() => cap.evaluate(still)).toBe(0)
     const typed = await playing(cap)
     await desk.keyboard.press('Escape')
     await expect.poll(() => sent.flat()).toEqual(['Escape', 'Escape'])
