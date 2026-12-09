@@ -44,8 +44,13 @@ func TestADeclaredAgentReportsItself(t *testing.T) {
 	if r := h.tmag("", "read", sidA[:8], "--last", "--json"); r.code != 0 || !strings.Contains(r.out, `"turn":"t1"`) || !strings.Contains(r.out, `"text":"answered: review the diff"`) {
 		t.Fatalf("read --last: %d %s", r.code, r.out)
 	}
-	if r := h.tmag("", "read", sidA[:8], "--turns", "3", "--json"); r.code != 0 || !strings.Contains(r.out, `"text":"first line\nreview the diff"`) {
+	// Its inbox gives its last turns, which tell nothing of earlier ones, and
+	// none before one.
+	if r := h.tmag("", "read", sidA[:8], "--turns", "3", "--json"); r.code != 0 || !strings.Contains(r.out, `"text":"first line\nreview the diff"`) || strings.Contains(r.out, `"earlier"`) {
 		t.Fatalf("read --turns: %d %s", r.code, r.out)
+	}
+	if r := h.tmag("", "read", sidA[:8], "--turns", "3", "--before", "t1"); r.code != 3 || !strings.Contains(r.out, "refused (unsupported)") || !strings.Contains(r.out, "next: ") {
+		t.Fatalf("read --turns --before: %d %s", r.code, r.out)
 	}
 	if got, want := h.eventNames(sidA), "SessionStart:idle Attach:idle Send: UserPromptSubmit:working Stop:idle"; got != want {
 		t.Fatalf("events = %s, want %s", got, want)
@@ -57,11 +62,16 @@ func TestADeclaredAgentReportsItself(t *testing.T) {
 		t.Fatalf("answer: %d %s", r.code, r.out)
 	}
 
-	// Its inbox stops a turn, which the agent then reports over.
-	if r := h.tmag("", "send", sidA[:8], "sleep"); r.code != 0 {
+	// Its inbox stops a turn, which the agent then reports over; what the
+	// turn wrote on its way, its agent gives with it.
+	if r := h.tmag("", "send", sidA[:8], "sleep reading the code"); r.code != 0 {
 		t.Fatalf("send: %d %s", r.code, r.out)
 	}
 	h.waitSession(sidA, "working")
+	h.eventually("the running turn's update", func() bool {
+		r := h.tmag("", "read", sidA[:8], "--turns", "1", "--json")
+		return r.code == 0 && strings.Contains(r.out, `"updates":[{"text":"reading the code","at":"`)
+	})
 	if r := h.tmag("", "read", sidA[:8], "--last"); r.code != 3 || !strings.Contains(r.out, "refused (busy)") {
 		t.Fatalf("read --last while working: %d %s", r.code, r.out)
 	}

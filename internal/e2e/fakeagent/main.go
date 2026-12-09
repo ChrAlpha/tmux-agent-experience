@@ -56,9 +56,11 @@
 // approval) it starts a turn the next line ends, answering it in the
 // terminal ("yes" or anything else). The prompt "sleep", alone or followed by
 // words, or one whose last line is, starts a turn that lasts a minute unless
-// "/end" or an interrupt ends it first.
+// "/end" or an interrupt ends it first; the words, if any, are a message the
+// agent writes on its way as the turn starts, its first update.
 // A line "/end" typed while a turn runs ends it at once, as its time running
-// out would; outside a turn it is a slash command like the others. A line
+// out would, and a line "/say WORDS" writes another update; outside a turn
+// each is a slash command like the others. A line
 // "/quit" typed while no turn runs ends the agent and its session, as the
 // agents' own /quit does. A prompt
 // "tmag ARGS", or one whose last line is, as a peer's prompt under tmag's
@@ -79,7 +81,11 @@
 //
 // Each turn ends with the reply "answered: LINE", LINE being the prompt's
 // last line, which goes to the transcript the hooks name, in the agent's
-// format, before the Stop hook runs.
+// format, before the Stop hook runs. An update goes there as the agent's
+// message that calls a tool: Claude Code's text and tool_use blocks, Codex's
+// AgentMessage of the commentary phase, Pi's and oh-my-pi's text and
+// toolCall. Every line written there carries its time, as the agents'; a
+// declared agent holds its updates with its turns.
 //
 // Run as "codex app-server ..." it imitates Codex's shared daemon instead: it
 // runs `tmag hook codex` for every JSON payload line on stdin, as its own
@@ -403,6 +409,20 @@ func main() {
 		stopped(turn, "stop")
 		writeStatus("idle", "")
 	}
+	// update writes a message the agent writes on its way in the running
+	// turn, which calls a tool.
+	updates := 0
+	update := func(text string) {
+		if text == "" {
+			return
+		}
+		updates++
+		if declared {
+			held.update(text)
+			return
+		}
+		writeUpdate(agent, transcript, turn, fmt.Sprintf("%s-u%d", turn, updates), text)
+	}
 	// ask opens a dialog like Claude Code's for each input, about calls of
 	// tool that start at once, as parallel calls do: the calls start, the
 	// agent waits on the person, an answer hook waits beside each dialog, and
@@ -561,6 +581,7 @@ func main() {
 		case sleeps(line):
 			// Lasts a minute unless "/end" or an interrupt ends it.
 			begin(in)
+			update(sleepWords(line))
 			ends = time.After(time.Minute)
 		case strings.HasPrefix(lastLine(line), "tmag "):
 			toolTurn(in, lastLine(line))
@@ -600,6 +621,9 @@ loop:
 				record(in.line)
 				ends = nil
 				end()
+			case ends != nil && strings.HasPrefix(in.line, "/say "):
+				record(in.line)
+				update(strings.TrimPrefix(in.line, "/say "))
 			case ends == nil && in.line == "/quit":
 				record(in.line)
 				break loop
@@ -655,6 +679,7 @@ loop:
 				ends = time.After(time.Duration(turnMS) * time.Millisecond)
 				if sleeps(m.text) {
 					// As typed: a minute unless "/end" or an interrupt ends it.
+					update(sleepWords(m.text))
 					ends = time.After(time.Minute)
 				}
 			}
@@ -759,8 +784,30 @@ func writeTurn(agent, session, path, turn, prompt, answer string) {
 	appendLine(path, entry)
 }
 
-// appendLine appends entry to the transcript at path as a JSON line.
+// writeUpdate appends a message the agent writes on its way in turn, which
+// calls a tool, to the transcript, in the agent's format, as id.
+func writeUpdate(agent, path, turn, id, text string) {
+	switch {
+	case piLike(agent):
+		appendLine(path, map[string]any{"type": "message", "id": id, "parentId": turn, "message": map[string]any{"role": "assistant",
+			"content": []map[string]any{{"type": "text", "text": text}, {"type": "toolCall", "id": "call-" + id, "name": "bash", "arguments": map[string]any{}}},
+			"stopReason": "toolUse"}})
+	case agent == "claude":
+		// Claude Code writes each block of a message on a line of its own.
+		for _, block := range []map[string]any{{"type": "text", "text": text}, {"type": "tool_use", "id": "call-" + id, "name": "Bash", "input": map[string]any{}}} {
+			appendLine(path, map[string]any{"type": "assistant", "isSidechain": false, "message": map[string]any{"id": "msg-" + id, "role": "assistant",
+				"model": "fake", "stop_reason": "tool_use", "content": []map[string]any{block}}})
+		}
+	default:
+		appendLine(path, map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": turn,
+			"item": map[string]any{"type": "AgentMessage", "id": id, "content": []map[string]string{{"type": "Text", "text": text}}, "phase": "commentary"}}})
+	}
+}
+
+// appendLine appends entry to the transcript at path as a JSON line, with
+// the time it is written, as the agents write theirs.
 func appendLine(path string, entry map[string]any) {
+	entry["timestamp"] = time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 	b, _ := json.Marshal(entry)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
@@ -810,6 +857,12 @@ func sleeps(prompt string) bool {
 	return last == "sleep" || strings.HasPrefix(last, "sleep ")
 }
 
+// sleepWords are the words a held turn's prompt gives after "sleep", which
+// the turn writes as its first update.
+func sleepWords(prompt string) string {
+	return strings.TrimSpace(strings.TrimPrefix(lastLine(prompt), "sleep"))
+}
+
 func tool(agent, session string, args []string) (int, string) {
 	cmd := exec.Command(os.Getenv("TMAG_BIN"), args...)
 	cmd.Env = os.Environ()
@@ -843,6 +896,17 @@ func (h *history) given(prompt string) {
 	if len(h.turns) > 0 {
 		last := h.turns[len(h.turns)-1]
 		last["prompts"] = append(last["prompts"].([]map[string]string), map[string]string{"text": prompt})
+	}
+}
+
+// update adds a message the last turn wrote on its way.
+func (h *history) update(text string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.turns) > 0 {
+		last := h.turns[len(h.turns)-1]
+		updates, _ := last["updates"].([]map[string]string)
+		last["updates"] = append(updates, map[string]string{"text": text, "at": time.Now().UTC().Format(time.RFC3339Nano)})
 	}
 }
 
