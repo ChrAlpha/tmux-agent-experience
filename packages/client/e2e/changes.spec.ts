@@ -86,6 +86,11 @@ test('runs changes wider than prose beside the list, and a patch across the colu
     await paired(page)
     await changes(page)
     await row(page, 'parse.go').click()
+    // Where it rests, once it came in from the side.
+    await expect(page.locator('.fs-name')).toContainText('parse.go')
+    await page
+      .locator('.ch-phone')
+      .evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)).then(() => undefined))
     const [patch, body] = await Promise.all(
       [page.locator('.diff'), page.locator('.p-body')].map((l) => l.boundingBox()),
     )
@@ -898,6 +903,62 @@ test("keeps a file's head where it was as its patch folds from where it sticks, 
     await page.locator('.ch-review').getByRole('button', { name: 'Discard…' }).click()
     await page.locator('.ch-review').getByRole('button', { name: 'Discard', exact: true }).click()
     await d.context.close()
+  })
+})
+
+test("slides a phone's file in from the side the person moves to, as a page, and in place where the person asks for less motion", async ({
+  page,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await repository(api, async (dir) => {
+    writeFileSync(join(dir, 'lex.go'), 'package parse\n\nfunc Lex() {}\n')
+    await paired(page)
+    await changes(page)
+    await expect(listed(page)).toHaveText(['parse.go', 'lex.go'])
+    // A file opened from the list comes in from the right, and so does the
+    // next; the file before, and the list, from the left. What moves past
+    // the column's edge scrolls nothing sideways.
+    const rest = await page.locator('.ch-phone').evaluate((e) => e.getBoundingClientRect().left)
+    const move = async (go: () => Promise<void>) => {
+      const moving = seen(page, '.ch-phone.is-moving')
+      const spill = page.evaluate(
+        () =>
+          new Promise<number>((done) => {
+            const look = () => {
+              const body = document.querySelector('.ch-phone.is-moving')?.closest('.p-body')
+              if (body) done(body.scrollWidth - body.clientWidth)
+              else requestAnimationFrame(look)
+            }
+            requestAnimationFrame(look)
+          }),
+      )
+      await go()
+      const m = await moving
+      expect(m.names).toContain('from-side')
+      expect(await spill).toBeLessThanOrEqual(0)
+      await expect(page.locator('.ch-phone')).not.toHaveClass(/\bis-moving\b/)
+      return m.x - rest
+    }
+    expect(await move(() => row(page, 'parse.go').click())).toBeGreaterThan(0)
+    await expect(page.locator('.fs-name')).toHaveText('parse.go1/2')
+    expect(await move(() => page.getByRole('button', { name: 'Next file' }).click())).toBeGreaterThan(0)
+    await expect(page.locator('.fs-name')).toHaveText('lex.go2/2')
+    expect(await move(() => page.getByRole('button', { name: 'Previous file' }).click())).toBeLessThan(0)
+    expect(await move(() => page.getByRole('button', { name: '2 files' }).click())).toBeLessThan(0)
+    await expect(listed(page)).toHaveText(['parse.go', 'lex.go'])
+    // Where the person asks for less motion, it comes in place.
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const ran = page.evaluate(
+      () =>
+        new Promise<number>((done) =>
+          document.addEventListener('animationend', (e) => {
+            if ((e.target as Element).classList.contains('ch-phone')) done(e.elapsedTime)
+          }),
+        ),
+    )
+    await row(page, 'parse.go').click()
+    expect(await ran).toBeLessThan(0.001)
+    await expect(page.locator('.fs-name')).toHaveText('parse.go1/2')
   })
 })
 
