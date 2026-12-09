@@ -17,6 +17,7 @@ import {
   open,
   ops,
   paired,
+  paused,
   prompt,
   row,
   seen,
@@ -98,6 +99,35 @@ const kept = (page: Page) =>
 
 const wrong = 'That code is wrong, used or expired: get another. If another computer made it, name that computer.'
 const noLonger = 'The computer no longer accepts this device: its credential was revoked or expired.'
+const twin =
+  'That is localhost, which the page already works with. If its devices under Computers still list the credential just made, '
+
+// unrevoked holds the page's revocation of a credential it made at another
+// address of the computer that serves it, and gives what lets it fail.
+async function unrevoked(page: Page): Promise<() => void> {
+  const revoked = hold()
+  await page.route(
+    (url) => url.pathname === '/again/v2/credentials/revoke',
+    async (route) => {
+      await revoked.held
+      await route.fulfill({
+        status: 503,
+        json: { schema: 'tmag/http/v2', error: { code: 'authorization_unavailable', message: 'not now' } },
+      })
+    },
+  )
+  return revoked.go
+}
+
+// pairsAgain pairs the computer that serves the page again, as /again/, in
+// the form scope holds, until the page revokes the credential it made there.
+async function pairsAgain(page: Page, scope: Locator) {
+  await scope.getByRole('textbox', { name: 'Name' }).fill('again')
+  await scope.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
+  const revoking = page.waitForRequest((r) => new URL(r.url()).pathname === '/again/v2/credentials/revoke')
+  await scope.getByRole('button', { name: 'Pair', exact: true }).click()
+  await revoking
+}
 
 test('pairs with a code and opens the session it was sent to', async ({ page }) => {
   await open(page, api)
@@ -1018,39 +1048,44 @@ test('tells what became of the credential made at another address of a computer,
 }) => {
   test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   await paired(page)
-  let answer: () => void = () => {}
-  const held = new Promise<void>((go) => {
-    answer = go
-  })
-  await page.route(
-    (url) => url.pathname === '/again/v2/credentials/revoke',
-    async (route) => {
-      await held
-      await route.fulfill({
-        status: 503,
-        json: { schema: 'tmag/http/v2', error: { code: 'authorization_unavailable', message: 'not now' } },
-      })
-    },
-  )
+  const answer = await unrevoked(page)
   await page.goto('/')
   const it = await sheet(page)
   await it.getByRole('button', { name: 'Add computer' }).click()
-  await it.getByRole('textbox', { name: 'Name' }).fill('again')
-  await it.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
-  const revoking = page.waitForRequest((r) => new URL(r.url()).pathname === '/again/v2/credentials/revoke')
-  await it.getByRole('button', { name: 'Pair', exact: true }).click()
-  await revoking
+  await pairsAgain(page, it)
   // The person leaves the form while the revocation is on its way.
   await it.locator('.pairing').getByRole('button', { name: 'Cancel' }).click()
   await expect(it.getByRole('button', { name: 'Add computer' })).toBeFocused()
   answer()
   // It shows on the page under the sheet, as the page was, and is the
   // person's to act on once the sheet closes.
-  const told =
-    'That is localhost, which the page already works with. If its devices under Computers still list the credential just made, '
-  await expect(page.getByRole('alert').filter({ hasText: told })).toBeVisible()
+  await expect(page.locator('.notice', { hasText: twin })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(notices(page).and(page.getByRole('alert'))).toContainText(told)
+  await expect(notices(page).and(page.getByRole('alert'))).toContainText(twin)
+})
+
+test('tells what became of the credential made at another address of a computer, though the sheet that adds it was going', async ({
+  page,
+}) => {
+  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
+  await paired(page)
+  const answer = await unrevoked(page)
+  await page.goto('/#/add')
+  const adding = page.getByRole('dialog', { name: 'Add a computer' })
+  await pairsAgain(page, adding)
+  // The person closes the sheet while the revocation is on its way, which
+  // ends while the sheet still plays its way out: the person left it all the
+  // same, and what became of it is theirs to see on the page.
+  const play = await paused(page, '.ov.out')
+  await adding.getByRole('button', { name: 'Close' }).click()
+  const going = page.locator('.ov.out')
+  await expect(going).toHaveCount(1)
+  answer()
+  await expect(notices(page).and(page.getByRole('alert'))).toContainText(twin)
+  await expect(going).toHaveCount(1)
+  await expect(going.locator('[role="alert"]')).toHaveCount(0)
+  await play()
+  await expect(going).toHaveCount(0)
 })
 
 test('works once with a computer it kept twice', async ({ page }) => {
