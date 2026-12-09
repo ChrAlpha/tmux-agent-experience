@@ -339,6 +339,13 @@ export function span(ms: number, words = false): string {
   return words ? `${n} ${unit}${n === 1 ? '' : 's'}` : `${n}${unit[0]}`
 }
 
+// hostNow is the time by the computer's clock, as its last pulse read set
+// it, which the page's own may not keep with; by the page's, before one.
+// The lists' clock ticks behind: a read it has not caught up with is as
+// old as it came.
+export const hostNow = (pulse: Pulse | undefined, now: number) =>
+  pulse ? pulse.at + Math.max(0, now - pulse.received) : now
+
 // How long tmag hears nothing from a session that works, with no tool
 // running, before the page guesses it may wait on what tmag cannot see.
 export const quietAfter = 5 * 60_000
@@ -365,9 +372,7 @@ export interface Step {
 // final answer keeps waiting.
 export function step(view: View, s: Session, pulse: Pulse | undefined, live: boolean, now: number): Step | null {
   const r = pulse && now - pulse.received <= fresh ? run(pulse, s) : undefined
-  // The lists' clock ticks behind: a read it has not caught up with is as
-  // old as it came.
-  const host = pulse ? pulse.at + Math.max(0, now - pulse.received) : now
+  const host = hostNow(pulse, now)
   const long = (r?.calls ?? []).filter((c) => c.since && host - Date.parse(c.since) >= 60_000)
   const first = long[0]
   if (first?.since) {

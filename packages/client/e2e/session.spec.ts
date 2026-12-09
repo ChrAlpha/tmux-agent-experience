@@ -19,12 +19,13 @@ import {
   placesAs,
   prompt,
   refuseWhole,
+  runsAs,
   shownAt,
   tap,
   test,
   web,
 } from './helpers'
-import { addTurn, attach, fakes, paneOf, person, said, serves, session, titles, tmux, tmuxOn } from './world'
+import { addTurn, attach, earlier, fakes, paneOf, person, said, serves, session, titles, tmux, tmuxOn } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
 // share the agents.
@@ -242,6 +243,47 @@ test('says at the top of the turns that they are its last 20, where a read gave 
   await page.reload()
   await expect(page.locator('.doc .turn')).toHaveCount(19)
   await expect(older).toHaveCount(0)
+})
+
+test("reads a session's turns before its last 20 a page at a time, the person's place kept, down to its first", async ({
+  page,
+}, info) => {
+  test.skip(!earlier(), 'tmag reads the turns before a turn after 0.11.0')
+  const name = info.project.name
+  for (let i = 0; i < 25; i++)
+    addTurn(api, { id: `p-page-${i}-${name}`, prompt: `Read page ${i} on ${name}`, reply: `Page ${i} read.` })
+  // Every turn the transcript holds, as tmag pages back through them.
+  const all: string[] = []
+  for (let before = ''; ; ) {
+    const doc = JSON.parse(person(`tmag read ${api.session} --turns 20 --json${before && ` --before ${before}`}`))
+    all.unshift(...doc.turns.map((t: { id: string }) => t.id))
+    if (!doc.earlier) break
+    before = doc.turns[0].id
+  }
+  expect(all.length).toBeGreaterThan(20)
+  await paired(page)
+  await open(page, api)
+  const shown = page.locator('.doc > .turn')
+  await expect(shown).toHaveCount(20)
+  // The way to those before shows where the note that there may be more did.
+  await expect(page.locator('.doc > .older')).toHaveCount(0)
+  const more = page.getByRole('button', { name: 'Earlier turns', exact: true })
+  for (let n = 20; n < all.length; ) {
+    await more.scrollIntoViewIfNeeded()
+    // The turn first shown stays where the person sees it as those before it come above.
+    const first = await shown.first().elementHandle()
+    const top = () => first?.evaluate((e) => e.getBoundingClientRect().top) ?? 0
+    const was = await top()
+    await more.click()
+    n = Math.min(all.length, n + 20)
+    await expect(shown).toHaveCount(n)
+    expect(Math.abs((await top()) - was)).toBeLessThan(1)
+    // Those before the last 20 are a line each.
+    await expect(shown.first()).toHaveAttribute('aria-expanded', 'false')
+  }
+  // At the first turn, there is no way further back.
+  await expect(more).toHaveCount(0)
+  await expect(page.locator('.doc > .older')).toHaveCount(0)
 })
 
 test('shows a prompt it sent until its turns show it, and then only there', async ({ page }) => {
@@ -739,6 +781,127 @@ test('keeps the line of the turn that runs as its turns catch up with it, the ke
   await expect(stop).toBeFocused()
   await page.keyboard.press('Enter')
   await expect.poll(() => said(api).at(-1)).toBe('interrupted')
+})
+
+test('shows what a running turn last wrote on its way, with its age and how many updates it wrote, which open, and how the turn went once it ends', async ({
+  page,
+}, info) => {
+  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
+  // An agent that writes on its way calls a tool, whose hook tmag hears;
+  // the fake agent runs none, so tmag says it heard from it at each read of
+  // what sessions run.
+  await runsAs(page, (s, at) => (s.id === api.session ? { ...s, last_hook_at: new Date(at).toISOString() } : s))
+  // More than the room holds, so that what scrolls can keep the way in place.
+  const name = info.project.name
+  addTurn(api, { id: `p-room-${name}`, prompt: `Fill the room on ${name}`, reply: paragraphs(12, name) })
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
+  await prompt(page, 'sleep reading the parser')
+  const pane = paneOf(api).id
+  try {
+    const live = page.locator('.doc .updates.is-live')
+    await expect(live.locator('.up-text')).toHaveText('reading the parser', { timeout: 20_000 })
+    // Under it, how long ago and how many updates, the way to all of them.
+    const way = live.locator('button.course-line')
+    await expect(way).toHaveText('now · 1 update')
+    tmux('send-keys', '-t', pane, '/say running the tests', 'Enter')
+    // It follows the turn as tmag hears from its agent again.
+    await expect(live.locator('.up-text')).toHaveText('running the tests', { timeout: 20_000 })
+    await expect(way).toHaveText('now · 2 updates')
+    await expect(way).toHaveAttribute('aria-expanded', 'false')
+    expect(await turns(page).evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
+    const top = () => way.evaluate((e) => e.getBoundingClientRect().top)
+    const was = await top()
+    await way.click()
+    await expect(way).toHaveAttribute('aria-expanded', 'true')
+    await expect(live.locator('.tl .up-text')).toHaveText(['reading the parser', 'running the tests'])
+    await expect(live.locator('.tl .up-at')).toHaveText([/^\d\d:\d\d$/, /^\d\d:\d\d$/])
+    // What opens grows above the way, which stays under the person's finger.
+    expect(Math.abs((await top()) - was)).toBeLessThan(1)
+    tmux('send-keys', '-t', pane, '/end', 'Enter')
+    await idle(api)
+    // Once it ended, a quiet line after its reply says how long it took and
+    // how many updates its agent wrote, which open under it.
+    const course = turnOf(page, 'sleep reading the parser').locator('button.course-line')
+    await expect(course).toHaveText(/^\d+s · 2 updates$/)
+    await expect(live).toHaveCount(0)
+    await course.click()
+    await expect(course).toHaveAttribute('aria-expanded', 'true')
+    await expect(turnOf(page, 'sleep reading the parser').locator('.tl .up-text')).toHaveText([
+      'reading the parser',
+      'running the tests',
+    ])
+  } finally {
+    if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
+  }
+})
+
+test('shows an update longer than a read of the turns gives whole once its timeline opens, while its turn runs and after', async ({
+  page,
+}, info) => {
+  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
+  // More than the 2 KiB of each update a read of the turns gives, its end last.
+  const steps = Array.from({ length: 100 }, (_, i) => `step ${i} of the long way`).join(', ')
+  const long = `On ${info.project.name}: ${steps}, and the end of it.`
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
+  await prompt(page, `sleep ${long}`)
+  const pane = paneOf(api).id
+  try {
+    tmux('send-keys', '-t', pane, '/say a short one', 'Enter')
+    // Two updates, far fewer than the 20 a read of the turns gives, the
+    // first of which that read cuts without saying so.
+    const read = () => JSON.parse(person(`tmag read ${api.session} --turns 1 --json`)).turns[0]
+    await expect.poll(() => read()?.updates?.length).toBe(2)
+    expect(read().earlier_updates ?? 0).toBe(0)
+    expect(read().updates[0].text).not.toBe(long)
+    // The turns show what tmag reads as they show.
+    await page.reload()
+    const live = page.locator('.doc .updates.is-live')
+    await live.locator('button.course-line', { hasText: '2 updates' }).click()
+    await expect(live.locator('.tl .up-text').first()).toHaveText(long)
+    tmux('send-keys', '-t', pane, '/end', 'Enter')
+    await idle(api)
+    const ended = turnOf(page, long.slice(0, 40))
+    const course = ended.locator('button.course-line')
+    await expect(course).toHaveText(/ · 2 updates$/)
+    await course.click()
+    await expect(ended.locator('.tl .up-text').first()).toHaveText(long)
+  } finally {
+    if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
+  }
+})
+
+test("opens a running turn's one update, which shows in part, whole from the line under it", async ({ page }, info) => {
+  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
+  // More than three lines of it, the most a running turn's latest update shows.
+  const steps = Array.from({ length: 30 }, (_, i) => `step ${i} of the one update`).join(', ')
+  const long = `On ${info.project.name}: ${steps}, and the end of it.`
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
+  await prompt(page, `sleep ${long}`)
+  const pane = paneOf(api).id
+  try {
+    const read = () => JSON.parse(person(`tmag read ${api.session} --turns 1 --json`)).turns[0]
+    await expect.poll(() => read()?.updates?.length).toBe(1)
+    // The turns show what tmag reads as they show.
+    await page.reload()
+    const live = page.locator('.doc .updates.is-live')
+    const latest = live.locator('.up-text.is-clamped')
+    await expect(latest).toBeVisible()
+    expect(await latest.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
+    // Beside what shows in part, the way to all of it.
+    const way = live.locator('button.course-line')
+    await expect(way).toHaveText('now · 1 update')
+    await way.click()
+    await expect(way).toHaveAttribute('aria-expanded', 'true')
+    await expect(live.locator('.tl .up-text')).toHaveText([long])
+  } finally {
+    if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
+  }
 })
 
 test('says in its own words why tmag refused a prompt, and keeps the prompt', async ({ page }) => {

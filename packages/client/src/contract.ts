@@ -157,17 +157,33 @@ export interface Prompt {
   from?: string
 }
 
+/** What the agent wrote in a turn on its way to its reply, and when, where its transcript says. */
+export interface Update {
+  text: string
+  at?: string
+}
+
 export interface Turn {
   id: string
   prompts: Prompt[]
   reply: string
   /** Set when tmag cut the reply at its bound, where tmag says. */
   cut?: boolean
+  /** When the transcript's first line of it was written, where tmag says. */
+  since?: string
+  /** When its last line was: when it ended, or, while it runs, when it last wrote. */
+  until?: string
+  /** What the agent wrote in it other than its reply, oldest first: a read of the turns gives the last 20, each within 2 KiB; a turn read whole, all of them. */
+  updates?: Update[]
+  /** How many updates before those a read of the turns left out. */
+  earlier_updates?: number
 }
 
-/** `read --turns N --json`. */
+/** `read --turns N --json`, and with `--before TURN` the turns before that one. */
 export interface TurnsDoc {
   turns: Turn[]
+  /** Whether the transcript holds a turn before the first of these, where tmag says. */
+  earlier?: boolean
 }
 
 /** `read --last --json`: the reply of the session's last turn, whole, and that turn. */

@@ -36,6 +36,7 @@ import {
   type TurnsDoc,
 } from './contract'
 import { type Comment, isComment, lines, prompt, trusted } from './patch'
+import { carry, cursor, type Earlier, none, paged } from './turns'
 import {
   apply,
   empty,
@@ -215,6 +216,7 @@ export class Computer {
   #delivered = 0
   #gone = false
   readonly #turns = new Map<string, Signal<Read<Turn[]>>>()
+  readonly #earlier = new Map<string, Signal<Earlier>>()
   readonly #screens = new Map<string, Signal<Read<ScreenDoc>>>()
   readonly #stopped = new Map<string, string>()
   readonly #requests = new Map<string, Signal<Read<RequestDoc>>>()
@@ -568,7 +570,14 @@ export class Computer {
     return s
   }
 
+  /** A session's last turns, as its last read of them gave. */
   turnsOf = (id: string) => this.#slot(this.#turns, id)
+  /** The turns a session shows before its last turns, read or kept since the page read them, in memory only. */
+  earlierOf(id: string): Signal<Earlier> {
+    const s = this.#earlier.get(id) ?? signal<Earlier>(none)
+    this.#earlier.set(id, s)
+    return s
+  }
   screenOf = (id: string) => this.#slot(this.#screens, id)
   requestOf = (id: string) => this.#slot(this.#requests, id)
   /** What a session's directory, or a place's work tree, changed since its base. */
@@ -810,10 +819,15 @@ export class Computer {
 
   // read runs load now, or once more after the run in flight for the same
   // slot, so that what it shows is never older than what asked for it, and
-  // ends once what it read shows. What it read goes to got as it shows; a
-  // read that began before what the slot shows, as a screen keys read since
-  // is, shows nothing. A forgotten computer reads nothing.
-  #read<T>(into: Signal<Read<T>>, load: (token: string) => Promise<T>, got?: (value: T) => void): Promise<void> {
+  // ends once what it read shows. What it read goes to got as it shows,
+  // with what showed before; a read that began before what the slot shows,
+  // as a screen keys read since is, shows nothing. A forgotten computer
+  // reads nothing.
+  #read<T>(
+    into: Signal<Read<T>>,
+    load: (token: string) => Promise<T>,
+    got?: (value: T, was: T | undefined) => void,
+  ): Promise<void> {
     if (this.#gone) return Promise.resolve()
     const run = this.#running.get(into)
     if (run) {
@@ -833,8 +847,9 @@ export class Computer {
           if (this.#gone) break
           if ((into.value.began ?? 0) > began) continue
           batch(() => {
+            const was = into.value.value
             into.value = { value, began }
-            got?.(value)
+            got?.(value, was)
           })
         } catch (e) {
           if (this.#gone) break
@@ -847,12 +862,40 @@ export class Computer {
     return next.done
   }
 
+  // loadTurns reads a session's last turns. The turns that leave them stay
+  // shown before them, while each read follows on from the one before.
   loadTurns(id: string) {
+    // What the read that gave them said of the turns before them.
+    let earlier: boolean | undefined
     this.#read(
       this.turnsOf(id),
-      async (t) => (await api.get<TurnsDoc>(this.base, t, 'read', { target: id, turns: lastTurns })).turns,
-      (turns) => this.#settle(id, turns),
+      async (t) => {
+        const doc = await api.get<TurnsDoc>(this.base, t, 'read', { target: id, turns: lastTurns })
+        earlier = doc.earlier
+        return doc.turns
+      },
+      (turns, was) => {
+        this.#settle(id, turns)
+        const before = this.earlierOf(id)
+        before.value = carry(before.value, was, turns, earlier)
+      },
     )
+  }
+
+  /**
+   * Reads the turns of a session before the first it shows, as many as a
+   * read of its last turns gives, where its transcript holds any: they show
+   * before it, unless another turn shows first by then. It ends once they
+   * show, or fails as the read did.
+   */
+  async loadEarlier(id: string): Promise<void> {
+    const into = this.earlierOf(id)
+    const before = cursor(into.value, this.turnsOf(id).value.value ?? [])
+    if (!before || this.#gone) return
+    const doc = await this.#authorized((t) =>
+      api.get<TurnsDoc>(this.base, t, 'read', { target: id, turns: lastTurns, before }),
+    )
+    if (!this.#gone) into.value = paged(into.value, this.turnsOf(id).value.value ?? [], before, doc)
   }
 
   // settle keeps what was sent to a session that its turns do not show yet.
@@ -874,9 +917,10 @@ export class Computer {
     return turn && last.turn === turn ? last.text : undefined
   }
 
-  // wholeTurn reads one of a session's last turns whole, nothing of it cut,
-  // which a read of its turns cuts at 16 KiB: undefined from a tmag that
-  // reads no turn whole, as one of 0.8.0 or before refuses to as asked
+  // wholeTurn reads one of a session's turns whole, nothing of it cut, its
+  // reply, which a read of its turns cuts at 16 KiB, and every update, of
+  // which that gives the last 20 within 2 KiB each: undefined from a tmag
+  // that reads no turn whole, as one of 0.8.0 or before refuses to as asked
   // wrongly, which is then asked no more until it says what it is again.
   async wholeTurn(id: string, turn: string): Promise<Turn | undefined> {
     if (!this.wholes.value) return undefined

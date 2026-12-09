@@ -112,6 +112,19 @@
   .row-time:empty {
     min-width: 0;
   }
+  /* What a working agent wrote last, in its words, under what says it works. */
+  .row-word {
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  [data-density="coarse"] .row-word {
+    font-size: 14px;
+    line-height: 19px;
+  }
 
   .row-more {
     min-height: 40px;

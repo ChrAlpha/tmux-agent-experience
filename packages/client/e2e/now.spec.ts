@@ -23,6 +23,7 @@ import {
 } from './helpers'
 import {
   type Agent,
+  earlier,
   fakes,
   fresh,
   paneOf,
@@ -202,6 +203,34 @@ test('says the tool a working agent has run for a minute or more', async ({ page
   await expect(region(page, 'Working').locator(row(page, docs))).toHaveCount(1)
   tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
   await expect(meta.locator('.step')).toHaveCount(0, { timeout: 15_000 })
+})
+
+test("follows in a working session's row what its agent last wrote on its way", async ({ page }) => {
+  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
+  // An agent that writes on its way calls a tool, whose hook tmag hears;
+  // the fake agent runs none, so tmag says it heard from it at each read of
+  // what sessions run.
+  await runsAs(page, (s, at) => (s.id === docs.session ? { ...s, last_hook_at: new Date(at).toISOString() } : s))
+  await paired(page)
+  await page.goto('/')
+  person(`tmag send ${docs.session} 'sleep reading the parser'`)
+  try {
+    const word = row(page, docs).locator('.row-word')
+    await expect(word).toHaveText('reading the parser', { timeout: 20_000 })
+    // It takes one line.
+    const box = await word.evaluate((e) => ({
+      height: e.getBoundingClientRect().height,
+      line: Number.parseFloat(getComputedStyle(e).lineHeight),
+    }))
+    expect(Math.abs(box.height - box.line)).toBeLessThan(0.1)
+    tmux('send-keys', '-t', `main:${docs.name}`, '/say running the tests', 'Enter')
+    await expect(word).toHaveText('running the tests', { timeout: 20_000 })
+    tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
+    await idle(docs)
+    await expect(word).toHaveCount(0)
+  } finally {
+    if (session(docs)?.state === 'working') tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
+  }
 })
 
 test('says, as a guess it counts not, that a working agent tmag has heard nothing from for long is quiet', async ({

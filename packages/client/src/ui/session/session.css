@@ -23,6 +23,10 @@
     font-size: 12.5px;
     color: var(--text-3);
   }
+  .earlier {
+    margin-bottom: 12px;
+    padding: 0 var(--spine);
+  }
   .doc-note {
     padding: 0 var(--spine);
     font-size: 14px;
@@ -87,6 +91,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .tc-t {
+    flex: none;
+    margin-left: auto;
+    padding-left: 4px;
+    font-size: 12px;
+    color: var(--text-3);
+  }
   .tc-2 {
     padding-left: 22px;
     font-size: 13px;
@@ -101,6 +112,9 @@
   }
   [data-density="coarse"] .tc-2 {
     font-size: 14px;
+  }
+  [data-density="coarse"] .tc-t {
+    font-size: 13px;
   }
 
   /* Prompts: tinted blocks under an eyebrow */
@@ -352,6 +366,116 @@
   }
   .progress.is-quiet {
     flex-wrap: wrap;
+  }
+
+  /* Updates: what an agent wrote on its way to its reply, on a rail down
+     from a running turn's glyph, in the colour that turns while it runs and
+     a line's once it ended. */
+  .updates {
+    position: relative;
+    margin-top: 10px;
+    padding: 0 var(--spine) 0 calc(var(--spine) + 25px);
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--text-2);
+  }
+  .updates::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: calc(var(--spine) + 7px);
+    width: 2px;
+    border-radius: 1px;
+    background: var(--line-strong);
+  }
+  .updates.is-live::before {
+    background: var(--text-2);
+  }
+  .up-text {
+    min-width: 0;
+  }
+  .up-text.is-clamped {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
+  }
+  .tl {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .tl > .up {
+    position: relative;
+    min-width: 0;
+  }
+  .tl > .up::before {
+    content: "";
+    position: absolute;
+    top: 4.5px;
+    left: -20.5px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--faint);
+  }
+  .is-live .tl > .up::before {
+    background: var(--text-2);
+  }
+  .up-at {
+    display: block;
+    font-size: 11.5px;
+    line-height: 16px;
+    color: var(--text-3);
+  }
+  /* How a turn goes or went, and the way to all its updates: under a
+     running turn's latest update, and after an ended turn's reply. */
+  .course-line {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 28px;
+    padding: 0 var(--spine);
+    font-size: 12.5px;
+    color: var(--text-3);
+  }
+  .updates > .course-line {
+    margin-top: 2px;
+    padding: 0;
+  }
+  /* A finger's target, 44 px tall, past what it draws. */
+  button.course-line::after {
+    content: "";
+    position: absolute;
+    inset: -8px -4px;
+  }
+  .course-line .i {
+    transition: rotate var(--d-2) var(--ease);
+  }
+  .course-line[aria-expanded="true"] .i {
+    rotate: 180deg;
+  }
+  @media (hover: hover) {
+    button.course-line:hover {
+      color: var(--text-2);
+    }
+  }
+  .course {
+    margin-top: 10px;
+  }
+  .course > .updates {
+    margin-top: 6px;
+  }
+  [data-density="coarse"] .updates {
+    font-size: 15px;
+  }
+  [data-density="coarse"] .course-line {
+    font-size: 13.5px;
   }
 
   /* Ask: a request as content */
