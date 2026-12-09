@@ -904,7 +904,12 @@ test('reviews what waits one session after another: a decision brings the next u
   // It rises over the one decided, which then leaves.
   await alone(page, 'ended unseen for review')
   await expect(page.locator('.reply').last()).toHaveText('answered: ended unseen for review')
-  // The turn decided ends while the person reads on, so it waits again.
+  // A turn it ends while the person reads on waits on them again. (The
+  // turn decided ends at once, before or after the page moves on.)
+  await idle(api)
+  const decided = session(api)?.turn
+  person(`tmag send ${api.session} 'ended while reading on'`)
+  await expect.poll(() => session(api)?.turn, { timeout: 15_000 }).not.toBe(decided)
   await idle(api)
   await expect(page.locator('.p-q')).toHaveText('1 more')
   // With nothing written, the composer goes on; after the last, back to the list.
@@ -915,7 +920,7 @@ test('reviews what waits one session after another: a decision brings the next u
   await page.getByRole('textbox', { name: 'Message' }).fill('')
   await next.click()
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
-  await alone(page, 'block')
+  await alone(page, 'ended while reading on')
   await expect(page.locator('.p-q')).toHaveCount(0)
   await next.click()
   await expect(page).toHaveURL(inbox)
@@ -1030,14 +1035,20 @@ test('decides what a session asks with chords from anywhere on a wide screen, on
     const no = decide.getByRole('button', { name: 'Deny…' })
     await expect(no).toHaveAttribute('title', /^Deny with a note \(⇧(⌘|Ctrl)⌫\) · without one: (⌘|Ctrl)⌫$/)
     // With Shift, the note opens, which Escape closes, back where it was;
-    // the bar holds still again as each changes what it does.
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100))
+    // the bar holds still again as each changes what it does. The clock's
+    // date stands still at the time the test reads, so it stops there
+    // however long the browser takes in between.
+    const now = await page.evaluate(() => Date.now())
+    await page.clock.setFixedTime(now)
+    await page.clock.pauseAt(now)
     await page.keyboard.press('ControlOrMeta+Shift+Backspace')
     const reason = page.getByRole('textbox', { name: 'Reason' })
     await expect(reason).toBeFocused()
     // While it holds still, Enter in the note decides nothing.
     await reason.press('ControlOrMeta+Enter')
     await expect(decide).toHaveClass(/arming/)
+    // The clock, its date too, goes on from there.
+    await page.clock.setSystemTime(now)
     await page.clock.resume()
     await expect.poll(held).toBe(2)
     await expect(decide).not.toHaveClass(/arming/)
