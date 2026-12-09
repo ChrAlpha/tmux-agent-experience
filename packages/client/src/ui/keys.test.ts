@@ -66,10 +66,10 @@ describe('pressed', () => {
       expect(pressed(press('j', { target: on(field) as unknown as EventTarget })), field).toBeUndefined()
   })
 
-  it('hears nothing while a menu or a dialog is open, which hear keys of their own', () => {
-    shown = ['[role=menu]']
+  it('hears nothing while a popover or a sheet is open, which hear keys of their own', () => {
+    shown = [':popover-open']
     expect(pressed(press('j'))).toBeUndefined()
-    shown = ['[role=dialog]']
+    shown = ['[role=dialog]:not([popover])']
     expect(pressed(press('n'))).toBeUndefined()
   })
 })
@@ -105,9 +105,9 @@ describe('chorded', () => {
     expect(chord('Backspace', { target: field })).toBeUndefined()
   })
 
-  it('leaves chords to a screen that has the keyboard, and hears none while a dialog is open', () => {
+  it('leaves chords to a screen that has the keyboard, and hears none while a sheet is open', () => {
     expect(chord('Enter', { target: on('.terminal') as unknown as EventTarget })).toBeUndefined()
-    shown = ['[role=dialog]']
+    shown = ['[role=dialog]:not([popover])']
     expect(chord('Enter')).toBeUndefined()
   })
 })
