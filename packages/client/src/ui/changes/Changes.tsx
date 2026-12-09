@@ -11,11 +11,12 @@ import { ago } from '../../view'
 import { wide } from '../frame'
 import { Button, IconButton } from '../kit/Button'
 import { cls } from '../kit/cls'
+import { Fold } from '../kit/Fold'
 import { focusOn, nowhere } from '../kit/focus'
 import { Icon } from '../kit/Icon'
 import { type Anchor, Pop } from '../kit/Pop'
 import { howOf, letter, split, tag, totals } from './files'
-import { fleeting, Patch, type Source, Stale, sentence, sessionOf, stop, useNear, Writing } from './Patch'
+import { flash, fleeting, Patch, type Source, Stale, sentence, sessionOf, stop, useNear, Writing } from './Patch'
 
 // Changes shows what a directory changed since its base, where its
 // computer compares with one, else against HEAD: a session's, or a place
@@ -127,8 +128,8 @@ interface Shown {
 }
 
 // Desk is a list of changes beside the list of sessions: its head, the
-// table of its files, which takes the person to each, and every file's
-// patch under a head that folds it.
+// table of its files, which takes the person to each, marking the file it
+// lands on, and every file's patch under a head that folds it.
 function Desk({ src, files, base, truncated, writing, unlisted, empty }: Shown) {
   const { c } = src
   const id = sessionOf(src)
@@ -147,6 +148,7 @@ function Desk({ src, files, base, truncated, writing, unlisted, empty }: Shown) 
       const section = head.parentElement ?? head
       scroller.scrollTop += section.getBoundingClientRect().top - scroller.getBoundingClientRect().top
       focusOn(head)
+      flash(head)
     })
   }
   return (
@@ -160,14 +162,15 @@ function Desk({ src, files, base, truncated, writing, unlisted, empty }: Shown) 
             <Icon name="chev-r" size="sm" />
             Files
           </button>
-          {table &&
-            files.map((f) => (
+          <Fold open={table}>
+            {files.map((f) => (
               <button key={`${f.status}/${f.path}`} class="toc-row" type="button" onClick={() => to(f.path)}>
                 <FileName f={f} base={base} />
                 <span class="sp" />
                 <Stat f={f} />
               </button>
             ))}
+          </Fold>
         </nav>
       )}
       {files.map((f) => (
@@ -204,16 +207,37 @@ function DeskFile({
   fold: () => void
 }) {
   const section = useRef<HTMLElement>(null)
+  const head = useRef<HTMLButtonElement>(null)
   const near = useNear(section)
+  // Folded, its head stays where it was as its patch folds away under it,
+  // and the files after it come up beneath: a head that sticks over a patch
+  // scrolled into would otherwise go up with the patch's end, and leave the
+  // person in a later file.
+  useLayoutEffect(() => {
+    const el = section.current
+    const h = head.current
+    const scroller = el?.closest<HTMLElement>('.lens-pane, .p-body')
+    if (!folded || !el || !h || !scroller) return
+    const was = h.getBoundingClientRect().top
+    const keep = new ResizeObserver(() => {
+      scroller.scrollTop += h.getBoundingClientRect().top - was
+      // Until its patch is gone.
+      if (!el.querySelector(':scope > .fold')) keep.disconnect()
+    })
+    keep.observe(el)
+    return () => keep.disconnect()
+  }, [folded])
   return (
     <section ref={section} class="dfile">
-      <button class="dfile-h" type="button" data-file={f.path} aria-expanded={!folded} onClick={fold}>
+      <button ref={head} class="dfile-h" type="button" data-file={f.path} aria-expanded={!folded} onClick={fold}>
         <Icon name="chev-r" size="sm" />
         <FileName f={f} base={base} />
         <span class="sp" />
         <Stat f={f} />
       </button>
-      {!folded && <Patch src={src} f={f} base={base} near={near} />}
+      <Fold open={!folded}>
+        <Patch src={src} f={f} base={base} near={near} />
+      </Fold>
     </section>
   )
 }
@@ -340,7 +364,7 @@ function Head({
   const all = totals(files)
   const n = files.length
   const ask = c.askedOf(src.where).value
-  const commits = made > 0 && (
+  const button = made > 0 && (
     <Button
       kind="plain"
       size="sm"
@@ -352,6 +376,24 @@ function Head({
       {made} commit{made === 1 ? '' : 's'}
       <Icon name="chev-d" size="sm" class="i-dim" />
     </Button>
+  )
+  // What they unfold; on a phone one part of the page with them, which
+  // keeps its parts apart by a gap: their own space comes and goes with it.
+  const list = (
+    <Fold open={shown}>
+      {base && (
+        <ol class="commits">
+          {base.commits.map((k) => (
+            <li key={k.id}>
+              <span class="mono sha">{k.id.slice(0, 7)}</span>
+              <span class="c-msg">{k.subject || k.id.slice(0, 12)}</span>
+              <span class="c-at num">{ago(k.at, now.value)}</span>
+            </li>
+          ))}
+          {!!base.earlier_commits && <li class="c-earlier">and {base.earlier_commits} before them</li>}
+        </ol>
+      )}
+    </Fold>
   )
   return (
     <>
@@ -367,7 +409,7 @@ function Head({
           </span>
         )}
         <span class="sp" />
-        {desk && commits}
+        {desk && button}
         {id && <Review c={c} id={id} />}
       </div>
       {ask && !ask.error && (
@@ -375,19 +417,14 @@ function Head({
           Comparing with {ask.ref}…
         </p>
       )}
-      {!desk && commits}
-      {shown && base && (
-        <ol class="commits">
-          {base.commits.map((k) => (
-            <li key={k.id}>
-              <span class="mono sha">{k.id.slice(0, 7)}</span>
-              <span class="c-msg">{k.subject || k.id.slice(0, 12)}</span>
-              <span class="c-at num">{ago(k.at, now.value)}</span>
-            </li>
-          ))}
-          {!!base.earlier_commits && <li class="c-earlier">and {base.earlier_commits} before them</li>}
-        </ol>
-      )}
+      {desk
+        ? list
+        : button && (
+            <div>
+              {button}
+              {list}
+            </div>
+          )}
     </>
   )
 }
