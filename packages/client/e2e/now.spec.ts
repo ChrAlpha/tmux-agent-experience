@@ -612,6 +612,7 @@ test('keeps what was seen of the other sessions while the computer is slow to sa
 })
 
 test('sees a turn that ended while the page was hidden only once it shows', async ({ page }) => {
+  test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
   const hide = (hidden: boolean) =>
     page.evaluate((hidden) => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
@@ -628,10 +629,12 @@ test('sees a turn that ended while the page was hidden only once it shows', asyn
   await expect(row(page, web)).toHaveAttribute('data-glyph', 'unseen', { timeout: 15_000 })
 
   await tap(page, web)
-  person(`tmag send ${web.session} 'while away again'`)
-  await expect(page.getByText('answered: while away again', { exact: true })).toBeVisible({ timeout: 15_000 })
-  // The page knows the turn ended before it shows again: one that ends as
-  // it leaves is not seen.
+  person(`tmag send ${web.session} 'sleep while away again'`)
+  // The page knows the turn ran, and then that it ended, before it shows
+  // again: one that ends as it leaves is not seen, and the idle from before
+  // the turn says nothing of it.
+  await expect(page.getByRole('banner').getByText(/^working\b/)).toBeVisible({ timeout: 15_000 })
+  tmux('send-keys', '-t', `main:${web.name}`, '/end', 'Enter')
   await expect(page.getByRole('banner').getByText(/^idle\b/)).toBeVisible({ timeout: 15_000 })
   await hide(false)
   await page.goBack()
