@@ -220,6 +220,11 @@
     font-size: 13px;
     font-weight: 560;
     color: var(--accent);
+    transition: opacity var(--d-1);
+  }
+  .p-more:active {
+    opacity: 0.55;
+    transition-duration: 0s;
   }
   /* A finger's target, 44 px tall, past what it draws. */
   .p-more::after {
@@ -567,6 +572,11 @@
     letter-spacing: inherit;
     text-transform: inherit;
     color: inherit;
+    transition: opacity var(--d-1);
+  }
+  .ask-pick:active {
+    opacity: 0.55;
+    transition-duration: 0s;
   }
   .ask-dot {
     width: 8px;
