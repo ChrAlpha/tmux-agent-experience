@@ -789,9 +789,9 @@ func writeTurn(agent, session, path, turn, prompt, answer string) {
 func writeUpdate(agent, path, turn, id, text string) {
 	switch {
 	case piLike(agent):
-		appendLine(path, map[string]any{"type": "message", "id": id, "parentId": turn, "message": map[string]any{"role": "assistant",
-			"content": []map[string]any{{"type": "text", "text": text}, {"type": "toolCall", "id": "call-" + id, "name": "bash", "arguments": map[string]any{}}},
-			"stopReason": "toolUse"}})
+		content := []map[string]any{{"type": "text", "text": text}, {"type": "toolCall", "id": "call-" + id, "name": "bash", "arguments": map[string]any{}}}
+		appendLine(path, map[string]any{"type": "message", "id": id, "parentId": turn,
+			"message": map[string]any{"role": "assistant", "content": content, "stopReason": "toolUse"}})
 	case agent == "claude":
 		// Claude Code writes each block of a message on a line of its own.
 		for _, block := range []map[string]any{{"type": "text", "text": text}, {"type": "tool_use", "id": "call-" + id, "name": "Bash", "input": map[string]any{}}} {
