@@ -242,7 +242,7 @@ export function Turns({
     return () => clearTimeout(again)
   }, [c, id, s, turns, sent])
   // The turns shown whole from the first read on: the last that ended and
-  // any after it; and those the person opened since.
+  // any after it, of those it gave; and those the person opened since.
   const from = useRef<string | null>(null)
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const [reading, setReading] = useState(false)
@@ -306,7 +306,9 @@ export function Turns({
     )
   } else {
     if (from.current === null && all.length) from.current = all[runs ? all.length - 2 : all.length - 1]?.id ?? ''
-    const first = from.current ? all.findIndex((t) => t.id === from.current) : -1
+    // Those before it fold, and those read before the last read always.
+    const at = from.current ? all.findIndex((t) => t.id === from.current) : -1
+    const first = at >= 0 ? at : earlier.turns.length
     const shownTurns = new Set(all.map((t) => t.id))
     loose = d.traces.filter((t) => !t.turn || !shownTurns.has(t.turn))
     // Why they were not read again, where the page's own line does not
@@ -328,7 +330,7 @@ export function Turns({
         )}
         {all.map((turn, i) => {
           if (turn === runs) return null
-          if (first >= 0 && i < first && !opened.has(turn.id))
+          if (i < first && !opened.has(turn.id))
             return (
               <Line key={turn.id || i} c={c} s={s} turn={turn} open={() => setOpened(new Set(opened).add(turn.id))} />
             )
