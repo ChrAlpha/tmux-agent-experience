@@ -1,10 +1,11 @@
-import type { RefObject, TargetedAnimationEvent } from 'preact'
+import type { RefObject } from 'preact'
 import { useLayoutEffect, useState } from 'preact/hooks'
 import type { Computer } from '../../computer'
 import type { Key } from '../../contract'
 import { apple } from '../keys'
 import { Kbd } from '../kit/Button'
 import { cls } from '../kit/cls'
+import { play } from '../kit/play'
 
 /** Why keys wait, if they do: on the computer or its screen, or on keys on their way. */
 export type Wait = 'stale' | 'busy' | undefined
@@ -70,18 +71,10 @@ const keep = (e: MouseEvent) => e.preventDefault()
 
 // down plays a cap's press and its way back up whole, however short the
 // press was: is-down, from the frame after it, once what the press changed
-// is drawn, the capture key's look among it; from its start again where it
-// still plays; and gone once it played (up).
+// is drawn, the capture key's look among it.
 function down(cap: Element | null | undefined) {
-  if (!cap) return
-  requestAnimationFrame(() => {
-    cap.classList.remove('is-down')
-    void (cap as HTMLElement).offsetWidth
-    cap.classList.add('is-down')
-  })
+  if (cap) requestAnimationFrame(() => play(cap, 'is-down'))
 }
-
-const up = (e: TargetedAnimationEvent<HTMLButtonElement>) => e.currentTarget.classList.remove('is-down')
 
 /** A key a screen took from a keyboard, which presses its cap in the keys under it, where there is one. */
 export const echo = (device: Element | null, key: string) =>
@@ -101,7 +94,6 @@ function KeyCap({ k, press, wait }: { k: Cap; press: (key: Key) => void; wait: W
         down(e.currentTarget)
         press(k.key)
       }}
-      onAnimationEnd={up}
     >
       {k.label}
     </button>
@@ -135,7 +127,6 @@ export function DeskKeys({
             down(e.currentTarget)
             capture.toggle()
           }}
-          onAnimationEnd={up}
         >
           <Kbd>{capture.on ? `${ctrl}]` : 'i'}</Kbd>
           <span class="kc-w">{capture.on ? 'Release' : 'Capture'}</span>
@@ -174,7 +165,6 @@ export function PhoneKeys({
               down(e.currentTarget)
               line()
             }}
-            onAnimationEnd={up}
           >
             Aa
           </button>
@@ -261,7 +251,6 @@ export function KeyLine({
         title="Type it and press Enter"
         disabled={!!wait}
         onMouseDown={keep}
-        onAnimationEnd={up}
       >
         ⏎
       </button>

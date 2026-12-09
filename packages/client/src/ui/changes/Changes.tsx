@@ -15,8 +15,9 @@ import { Fold } from '../kit/Fold'
 import { focusOn, nowhere } from '../kit/focus'
 import { Icon } from '../kit/Icon'
 import { type Anchor, Pop } from '../kit/Pop'
+import { play } from '../kit/play'
 import { howOf, letter, split, tag, totals } from './files'
-import { flash, fleeting, Patch, play, type Source, Stale, sentence, sessionOf, stop, useNear, Writing } from './Patch'
+import { flash, fleeting, Patch, type Source, Stale, sentence, sessionOf, stop, useNear, Writing } from './Patch'
 
 // Changes shows what a directory changed since its base, where its
 // computer compares with one, else against HEAD: a session's, or a place

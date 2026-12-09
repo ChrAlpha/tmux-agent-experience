@@ -13,6 +13,7 @@ import { Fold } from '../kit/Fold'
 import { focusOn } from '../kit/focus'
 import { useGrow } from '../kit/grow'
 import { Icon } from '../kit/Icon'
+import { play } from '../kit/play'
 import { hang, lang, nothing, spaced, split } from './files'
 
 /**
@@ -44,21 +45,6 @@ export function sentence(e: Error): string {
     Number(n) >= 2 ** 20 ? `${Number((Number(n) / 2 ** 20).toFixed(1))} MiB` : all,
   )
   return stop(why.charAt(0).toUpperCase() + why.slice(1))
-}
-
-// play has an element play the animation a class of it names, from its
-// start again where it still plays, and drops the class once it played.
-export function play(el: HTMLElement | null | undefined, name: string) {
-  if (!el) return
-  el.classList.remove(name)
-  void el.offsetWidth
-  el.classList.add(name)
-  const end = (e: AnimationEvent) => {
-    if (e.target !== el) return
-    el.classList.remove(name)
-    el.removeEventListener('animationend', end)
-  }
-  el.addEventListener('animationend', end)
 }
 
 /** Marks where the person landed, a file they went to or a comment they added, with a tint that fades. */
