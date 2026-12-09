@@ -763,6 +763,12 @@ test("shows every file's patch beside the list under a head that sticks, with a 
     })
     await expect.poll(top).toBe(0)
     await expect(line(page, 'func Lex() {')).not.toBeInViewport()
+    // Past its rounded corners shows the stage's ground, never its patch.
+    const corners = await lexHead.evaluate((h) => {
+      const r = h.getBoundingClientRect()
+      return [r.left + 1, r.right - 1].map((x) => !!document.elementFromPoint(x, r.top + 1)?.closest('.ch-patch'))
+    })
+    expect(corners).toEqual([false, false])
     // A line's number begins a comment, in a box at the code's column; Enter adds it.
     const at = begin(page, 'func F40() {}')
     await at.click()
