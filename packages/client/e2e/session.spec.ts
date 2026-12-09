@@ -21,6 +21,7 @@ import {
   refuseWhole,
   room,
   runsAs,
+  seen,
   shownAt,
   tap,
   test,
@@ -65,6 +66,21 @@ async function unfold(page: Page) {
   const fold = idle.getByRole('button', { expanded: false })
   if (await fold.count()) await fold.click()
 }
+
+// rest waits for what moves in the page to be still: what came in has
+// risen into place, what opened has grown and what leaves has gone, as a
+// person reads it once it has.
+const rest = (page: Page) =>
+  page.evaluate(async () => {
+    for (;;) {
+      const moving = document
+        .getAnimations()
+        .filter((a) => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime))
+      if (!moving.length) return
+      await Promise.all(moving.map((a) => a.finished.catch(() => undefined)))
+      await new Promise((r) => requestAnimationFrame(r))
+    }
+  })
 
 /** Whether what scrolls shows its end. */
 const atEnd = (page: Page) => turns(page).evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 2)
@@ -280,7 +296,7 @@ test("reads a session's turns before its last 20 a page at a time, the person's 
     await expect(shown).toHaveCount(n)
     expect(Math.abs((await top()) - was)).toBeLessThan(1)
     // Those before the last 20 are a line each.
-    await expect(shown.first()).toHaveAttribute('aria-expanded', 'false')
+    await expect(shown.first().locator('.turn-c')).toHaveAttribute('aria-expanded', 'false')
   }
   // At the first turn, there is no way further back.
   await expect(more).toHaveCount(0)
@@ -335,7 +351,9 @@ test('keeps a prompt it sent in one place as it goes, is sent and shows in its t
   await page.route((url) => url.pathname === '/v2/act', late(400))
   await page.route((url) => url.pathname === '/v2/read' && url.searchParams.has('turns'), late(800))
   // What the prompt shows at each frame, and the element that shows it: a
-  // prompt of its own, as the turns hold those sent before.
+  // prompt of its own, as the turns hold those sent before. Its place and
+  // size are read to a hundredth of a pixel: as it rises into place, WebKit
+  // measures it through the move with a float's error.
   const text = `sleep while it is sent on ${info.project.name} ${info.repeatEachIndex}`
   await page.evaluate((text) => {
     const w = window as unknown as { seen: { el: number; sub: string; sent: boolean; top: number; h: number }[] }
@@ -351,8 +369,8 @@ test('keeps a prompt it sent in one place as it goes, is sent and shows in its t
           el: els.indexOf(el),
           sub: el.querySelector('.p-sub')?.textContent ?? '',
           sent: el.classList.contains('is-sent'),
-          top: r.top - (band?.top ?? 0),
-          h: r.height,
+          top: Math.round((r.top - (band?.top ?? 0)) * 100) / 100,
+          h: Math.round(r.height * 100) / 100,
         })
       }
       if (!el || el.classList.contains('is-sent') || w.seen.length < 2) requestAnimationFrame(tick)
@@ -430,6 +448,7 @@ test('allows a permission from the bar at its foot, and the title counts what wa
   await expect(ask.locator('.ask-cmd')).toHaveText('date')
   await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
   await expect(bar(page).locator('.db-detail')).toHaveText('date')
+  await rest(page)
   expect((await bar(page).boundingBox())?.height).toBe(100)
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
   await expect(page).toHaveTitle('(1) tmag')
@@ -551,7 +570,9 @@ test('names in its address the request the person chose over the one its link na
     await expect(asks(page)).toHaveCount(2)
     const [named, other] = await asks(page).evaluateAll((all) => all.map((e) => e.getAttribute('data-request') ?? ''))
     await page.goto(`/#/s/${api.session}/r/${named}`)
-    const chosen = page.locator('.doc .ask.is-sel')
+    // The one chosen of those the turns offer: a request decided folds
+    // away as it was, inert, while the next is chosen.
+    const chosen = page.locator('.doc .ask.is-sel:not([inert] *)')
     await expect(chosen).toHaveAttribute('data-request', named ?? '')
     // The person chooses the other, which the address names in its place,
     // and begins to refuse it.
@@ -607,6 +628,7 @@ test('ends the turns in what a session asks, which the person reads up from, the
   await expect(ask.locator('.ask-cmd')).toHaveText('date')
   await expect(ask).toBeInViewport()
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
+  await rest(page)
   expect(await atEnd(page)).toBe(true)
   const end = page.getByRole('button', { name: 'Go to the end' })
   await expect(end).toHaveCount(0)
@@ -880,6 +902,8 @@ test('shows what a running turn last wrote on its way, with its age and how many
     await expect(way).toHaveText('now · 2 updates')
     await expect(way).toHaveAttribute('aria-expanded', 'false')
     expect(await turns(page).evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
+    // Where the way shows once what came in has risen into place.
+    await rest(page)
     const top = () => way.evaluate((e) => e.getBoundingClientRect().top)
     const was = await top()
     await way.click()
@@ -1877,4 +1901,256 @@ test('shows all of a reply tmag cut, where it stays, and copies any reply tmag c
   await expect.poll(() => copied(page)).toHaveLength(2)
   expect(await last()).toBe(first)
   expect(wholes).toHaveLength(read)
+})
+
+// Frame is what the foot of a session's page was at a frame: the height of
+// the island there, how much room what scrolls keeps under its end, and
+// whether what the island holds was fading in.
+type Frame = { at: number; h: number; pad: number; fades: boolean }
+
+// frames records the foot of the page frame by frame, from now until the
+// island holds the bar that decides what the session asks, or the box to
+// prompt it (`bar` false), and has held still a while.
+const frames = (page: Page, bar: boolean) =>
+  page.evaluate(
+    (bar) =>
+      new Promise<Frame[]>((done) => {
+        const out: Frame[] = []
+        let still = 0
+        const look = (at: number) => {
+          const island = document.querySelector('.island')
+          const turns = document.querySelector('.turns')
+          const h = island?.getBoundingClientRect().height ?? 0
+          const pad = turns ? Number.parseFloat(getComputedStyle(turns).paddingBottom) : 0
+          const fades = [...(island?.children ?? [])].some((part) =>
+            part.getAnimations().some((a) => (a.effect as KeyframeEffect).getKeyframes().some((k) => 'opacity' in k)),
+          )
+          const last = out.at(-1)
+          out.push({ at, h, pad, fades })
+          still = last && last.h === h && last.pad === pad ? still + 1 : 0
+          const there = island?.getAttribute('aria-label') === (bar ? 'Decide what it asks' : 'Message')
+          if ((there && still >= 10) || out.length >= 900) return done(out)
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }),
+    bar,
+  )
+
+// moves says how frames went from one height to another: from what, to
+// what, through how many frames between, and by how much at most in a
+// frame of the 60 a second a phone draws.
+const moves = (fs: Frame[], key: 'h' | 'pad') => {
+  const from = fs[0]?.[key] ?? 0
+  const to = fs.at(-1)?.[key] ?? 0
+  const between = fs.filter((f) => f[key] > Math.min(from, to) + 0.5 && f[key] < Math.max(from, to) - 0.5).length
+  let step = 0
+  for (let i = 1; i < fs.length; i++) {
+    const [a, b] = [fs[i - 1], fs[i]] as [Frame, Frame]
+    step = Math.max(step, Math.abs(b[key] - a[key]) / Math.max(1, (b.at - a.at) / (1000 / 60)))
+  }
+  return { from, to, between, step }
+}
+
+test('grows the island from the box to the bar as a session asks, and back as the person decides, what scrolls keeping clear of it', async ({
+  page,
+}) => {
+  await paired(page)
+  await open(page, api)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  await rest(page)
+  const asking = frames(page, true)
+  await prompt(page, 'block')
+  const up = await asking
+  await rest(page)
+  const deciding = frames(page, false)
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
+  const down = await deciding
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  // Its edge, and the end of what scrolls over it, move through the
+  // heights between, a few pixels a frame, as what it now holds fades in.
+  for (const [fs, grows] of [
+    [up, true],
+    [down, false],
+  ] as const) {
+    for (const key of ['h', 'pad'] as const) {
+      const m = moves(fs, key)
+      expect(m.to > m.from, key).toBe(grows)
+      expect(m.between, key).toBeGreaterThanOrEqual(2)
+      expect(m.step, key).toBeLessThanOrEqual(8)
+    }
+    expect(fs.some((f) => f.fades)).toBe(true)
+  }
+})
+
+test('brings in what arrives as the person reads, its reply included, and shows what was there as the turns open', async ({
+  page,
+}, info) => {
+  const name = info.project.name
+  addTurn(api, { id: `p-there-${name}`, prompt: `Be there on ${name}`, reply: `There on ${name}.` })
+  await paired(page)
+  await open(page, api)
+  // What shows as the turns open is simply there.
+  await expect(turnOf(page, `Be there on ${name}`).locator('.reply')).toHaveText(`There on ${name}.`)
+  await expect(page.locator('.doc .is-in')).toHaveCount(0)
+  // What the person sends comes in as it goes, and its reply as its turn
+  // ends: each fades in as it rises a little into place.
+  const text = `come in on ${name}`
+  const sending = seen(page, '.doc > section.turn.is-in')
+  const answering = page.evaluate(
+    (text) =>
+      new Promise<string[]>((done) => {
+        // What plays on the reply, or on what holds it, as it first shows.
+        const look = () => {
+          const reply = [...document.querySelectorAll('.doc .reply')].find((r) => r.textContent?.trim() === text)
+          if (!reply) return requestAnimationFrame(look)
+          done(
+            document
+              .getAnimations()
+              .filter((a) => (a.effect as KeyframeEffect | null)?.target?.contains(reply))
+              .map((a) => (a as CSSAnimation).animationName ?? ''),
+          )
+        }
+        requestAnimationFrame(look)
+      }),
+    `answered: ${text}`,
+  )
+  await prompt(page, text)
+  expect((await sending).names).toContain('arrive')
+  expect(await answering).toContain('arrive')
+  const reply = turnOf(page, text).locator('.reply')
+  await expect(reply).toHaveText(`answered: ${text}`)
+  // The same turn read as the page opens, or as its lens shows again, is
+  // simply there.
+  await page.reload()
+  await expect(reply).toHaveText(`answered: ${text}`)
+  await expect(page.locator('.doc .is-in')).toHaveCount(0)
+  if (await lens(page, 'Screen').count()) {
+    await lens(page, 'Screen').click()
+    await expect(screen(page)).toBeVisible()
+    await lens(page, 'Turns').click()
+    await expect(reply).toHaveText(`answered: ${text}`)
+    await expect(page.locator('.doc .is-in')).toHaveCount(0)
+  }
+})
+
+test('opens the full input of what a session asks as a fold, and closes it as one', async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'block')
+  const full = asks(page).getByRole('button', { name: 'Full input' })
+  await expect(full).toBeVisible()
+  await rest(page)
+  // It grows from nothing as it opens, its chevron turning, and closes
+  // back to nothing.
+  const opening = seen(page, '.doc .ask .fold')
+  await full.click()
+  expect((await opening).names).toContain('fold-open')
+  await expect(asks(page).locator('.ask-json')).toContainText('date')
+  await expect.poll(() => turned(full)).toBe(true)
+  await rest(page)
+  const closing = seen(page, '.doc .ask .fold.out')
+  await full.click()
+  expect((await closing).names).toContain('fold-close')
+  await expect(asks(page).locator('.ask-json')).toHaveCount(0)
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
+test('eases the box back to a line once what it held is sent', async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  const box = page.getByRole('textbox', { name: 'Message' })
+  await box.fill('ease back\nfrom the second line\nand the third\nto one')
+  const tall = await box.evaluate((e) => e.getBoundingClientRect().height)
+  // The height of the box at each frame, from now until it holds still
+  // lower than it was.
+  const heights = box.evaluate(
+    (e, tall) =>
+      new Promise<number[]>((done) => {
+        const out: number[] = []
+        const look = () => {
+          const h = e.getBoundingClientRect().height
+          out.push(h)
+          const still = out.length > 10 && out.slice(-10).every((x) => x === h)
+          if ((h < tall && still) || out.length >= 300) return done(out)
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }),
+    tall,
+  )
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  const went = await heights
+  const short = went.at(-1) ?? tall
+  expect(short).toBeLessThan(tall)
+  expect(new Set(went.filter((h) => h > short + 0.5 && h < tall - 0.5)).size).toBeGreaterThanOrEqual(2)
+  await expect(page.locator('.reply').last()).toHaveText('answered: to one')
+})
+
+test('goes to the end of the turns as the person asks, easing there, and at once where they asked for less motion', async ({
+  page,
+}, info) => {
+  addTurn(api, {
+    id: `p-glide-${info.project.name}`,
+    prompt: `Glide on ${info.project.name}`,
+    reply: paragraphs(12, 'glide'),
+  })
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.reply').last()).toContainText('glide, paragraph 11')
+  const end = page.getByRole('button', { name: 'Go to the end' })
+  // away reads up to the top of the turns, where the way back shows.
+  const away = async () => {
+    await turns(page).evaluate((e) => {
+      e.dispatchEvent(new WheelEvent('wheel'))
+      e.scrollTop = 0
+    })
+    await expect(end).toBeVisible()
+    await rest(page)
+  }
+  await away()
+  // Where what scrolls is at each frame, from now until it holds at its end.
+  const scrolls = turns(page).evaluate(
+    (e) =>
+      new Promise<number[]>((done) => {
+        const out: number[] = []
+        const look = () => {
+          out.push(e.scrollTop)
+          const there = e.scrollHeight - e.scrollTop - e.clientHeight < 2
+          if ((there && out.at(-2) === e.scrollTop) || out.length >= 300) return done(out)
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }),
+  )
+  await end.click()
+  const went = await scrolls
+  // From a screen away at most, through the places between, to the end.
+  const { last, room } = await turns(page).evaluate((e) => ({
+    last: e.scrollHeight - e.clientHeight,
+    room: e.clientHeight,
+  }))
+  const moved = went.filter((top) => top > 0)
+  expect(Math.min(...moved)).toBeGreaterThanOrEqual(last - room - 1)
+  expect(new Set(moved.filter((top) => top < last - 1)).size).toBeGreaterThanOrEqual(3)
+  expect(await atEnd(page)).toBe(true)
+  await expect(end).toHaveCount(0)
+  // Where the person asked for less motion, it is there at once, and
+  // nothing moves by script: not the turns, nor the island as the session
+  // asks and the person decides.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const still = () =>
+    page.evaluate(() => document.getAnimations().every((a) => Number(a.effect?.getComputedTiming().duration ?? 0) <= 1))
+  await away()
+  await end.click()
+  expect(await atEnd(page)).toBe(true)
+  expect(await still()).toBe(true)
+  await prompt(page, 'block')
+  await expect(bar(page)).toBeVisible()
+  expect(await still()).toBe(true)
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  expect(await still()).toBe(true)
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
