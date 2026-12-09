@@ -195,6 +195,123 @@ describe('wholeTurn', () => {
   })
 })
 
+describe('earlier turns', () => {
+  // turns are the turns from one number to another, both in, as a read gives them.
+  const turns = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => ({ id: `t${from + i}`, prompts: [], reply: `answer ${from + i}` }))
+  const ids = (ts: readonly { id: string }[]) => ts.map((t) => t.id)
+
+  // transcript answers reads of a session's turns from a transcript of its
+  // first `count` turns, a page of 20 before a turn as tmag reads it, and
+  // gives the URLs it was asked.
+  function transcript(count: { n: number }) {
+    const asked: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (input) => {
+        asked.push(String(input))
+        const q = new URL(String(input), 'http://page').searchParams
+        const before = q.get('before')
+        const end = before ? Number(before.slice(1)) - 1 : count.n
+        const from = Math.max(1, end - Number(q.get('turns')) + 1)
+        return answer({ schema: 'tmag/v2', turns: turns(from, end), earlier: from > 1 })
+      }),
+    )
+    return asked
+  }
+
+  it('reads 20 before the first turn shown, page after page, to the first', async () => {
+    const asked = transcript({ n: 45 })
+    const c = new Computer({ name: 'two', credential }, hooks)
+    const shown = () => [...ids(c.earlierOf('s1').value.turns), ...ids(c.turnsOf('s1').value.value ?? [])]
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(shown()).toEqual(ids(turns(26, 45))))
+    expect(c.earlierOf('s1').value.more).toBe(true)
+    await c.loadEarlier('s1')
+    expect(asked.at(-1)).toBe('/two/v2/read?target=s1&turns=20&before=t26')
+    expect(shown()).toEqual(ids(turns(6, 45)))
+    await c.loadEarlier('s1')
+    expect(asked.at(-1)).toBe('/two/v2/read?target=s1&turns=20&before=t6')
+    expect(shown()).toEqual(ids(turns(1, 45)))
+    expect(c.earlierOf('s1').value.more).toBe(false)
+    // At the first turn there is none to read.
+    await c.loadEarlier('s1')
+    expect(asked).toHaveLength(3)
+  })
+
+  it('keeps showing the turns that leave the last 20 as the session writes more, after those read before', async () => {
+    const count = { n: 30 }
+    transcript(count)
+    const c = new Computer({ name: '', credential }, hooks)
+    const shown = () => [...ids(c.earlierOf('s1').value.turns), ...ids(c.turnsOf('s1').value.value ?? [])]
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(shown()).toEqual(ids(turns(11, 30))))
+    await c.loadEarlier('s1')
+    count.n = 33
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(shown()).toEqual(ids(turns(1, 33))))
+    expect(c.earlierOf('s1').value.more).toBe(false)
+  })
+
+  it('shows nothing of a page read before a turn that no longer shows first', async () => {
+    const count = { n: 40 }
+    let go = () => {}
+    const held = new Promise<void>((r) => {
+      go = r
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (input) => {
+        const q = new URL(String(input), 'http://page').searchParams
+        if (q.has('before')) {
+          await held
+          return answer({ schema: 'tmag/v2', turns: turns(1, 20), earlier: false })
+        }
+        return answer({ schema: 'tmag/v2', turns: turns(count.n - 19, count.n), earlier: true })
+      }),
+    )
+    const c = new Computer({ name: '', credential }, hooks)
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(ids(c.turnsOf('s1').value.value ?? [])).toEqual(ids(turns(21, 40))))
+    const paging = c.loadEarlier('s1')
+    // More turns than a read gives go by meanwhile.
+    count.n = 70
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(ids(c.turnsOf('s1').value.value ?? [])).toEqual(ids(turns(51, 70))))
+    go()
+    await paging
+    expect(c.earlierOf('s1').value).toEqual({ turns: [], more: true })
+  })
+
+  it('says nothing of turns before where tmag does not, and reads none', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => answer({ schema: 'tmag/v2', turns: turns(1, 20) }))
+    vi.stubGlobal('fetch', fetch)
+    const c = new Computer({ name: '', credential }, hooks)
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(c.turnsOf('s1').value.value).toHaveLength(20))
+    expect(c.earlierOf('s1').value).toEqual({ turns: [] })
+    await c.loadEarlier('s1')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails as the read of the turns before did, and shows what it showed', async () => {
+    const gone = { schema: 'tmag/v2', error: { code: 'not_found', message: 'no turn t21 in its transcript' } }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof globalThis.fetch>(async (input) =>
+        String(input).includes('before=')
+          ? answer(gone, 404)
+          : answer({ schema: 'tmag/v2', turns: turns(21, 40), earlier: true }),
+      ),
+    )
+    const c = new Computer({ name: '', credential }, hooks)
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(c.turnsOf('s1').value.value).toHaveLength(20))
+    await expect(c.loadEarlier('s1')).rejects.toMatchObject({ code: 'not_found' })
+    expect(c.earlierOf('s1').value).toEqual({ turns: [], more: true })
+  })
+})
+
 describe('revoke', () => {
   it('takes only a receipt for the credential it revoked, and calls anything else an unknown outcome', async () => {
     for (const [doc, code] of [
