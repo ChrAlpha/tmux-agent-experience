@@ -190,10 +190,6 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
   const [grab, setGrab] = useState(false)
   const open = d ? (s.opened ?? !d.value) : false
   const was = useRef(open)
-  // Each opening is a picker of its own, which takes the keyboard as the
-  // person opened it, though the last one still folds away.
-  const openings = useRef(0)
-  if (open && !was.current) openings.current++
   useLayoutEffect(() => {
     if (was.current && !open && nowhere()) token.current?.focus({ preventScroll: true })
     was.current = open
@@ -451,22 +447,20 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
       onClose={close}
       foot={
         <>
-          {/* What went wrong unfolds over the foot's buttons, and comes in
-              again each time it is told, so a press that tells the same
-              thing again shows it did something. */}
-          <Fold open={!!error} class="lc-told-fold">
-            {error && (
-              <div key={told} class={cls('callout lc-told', error.failed ? 'is-failed' : 'is-warn')} role="alert">
-                <Icon name="info" size="sm" />
-                <span class="lc-told-t">{error.text}</span>
-                {madeAt && (
-                  <a class="btn btn-secondary btn-sm" href={hash(madeAt)}>
-                    Open it
-                  </a>
-                )}
-              </div>
-            )}
-          </Fold>
+          {/* What went wrong shows over the foot's buttons, an alert of its
+              own each time it is told, so that the same words told again
+              are said again. */}
+          {error && (
+            <div key={told} class={cls('callout lc-told', error.failed ? 'is-failed' : 'is-warn')} role="alert">
+              <Icon name="info" size="sm" />
+              <span class="lc-told-t">{error.text}</span>
+              {madeAt && (
+                <a class="btn btn-secondary btn-sm" href={hash(madeAt)}>
+                  Open it
+                </a>
+              )}
+            </div>
+          )}
           {desk && (
             <span class="sh-hint" aria-hidden="true">
               <kbd>{mod}</kbd>
@@ -577,9 +571,9 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             <span class="lc-word">{title(c)}</span>
           )}
         </div>
-        <Fold open={open}>
+        {open && (
           <Dirs
-            key={`${instanceOf(c) ?? c.name} ${openings.current}`}
+            key={instanceOf(c) ?? c.name}
             id={ids.dir}
             c={c}
             value={value}
@@ -589,14 +583,14 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             onChoose={() => setSheet((now) => ({ ...now, ...placed(now) }))}
             onClose={() => act({ opened: false })}
           />
-        </Fold>
-        <Fold open={lists && !!agents && !agents.length}>
+        )}
+        {lists && !!agents && !agents.length && (
           <p class="callout is-warn lc-lacks">
             <Icon name="info" size="sm" />
             <span>None of Claude Code, Codex, Pi or oh-my-pi is on the PATH tmag runs with on {title(c)}.</span>
           </p>
-        </Fold>
-        <Fold open={!!who && 'template' in who && !lists}>
+        )}
+        {!!who && 'template' in who && !lists && (
           <label class="fld">
             <span class="fld-l">Template</span>
             <input
@@ -610,8 +604,8 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
               onInput={(e) => act({ template: e.currentTarget.value })}
             />
           </label>
-        </Fold>
-        <Fold open={others.length > 0}>
+        )}
+        {others.length > 0 && (
           <p class={cls('callout lc-beside', !branching && 'is-warn')}>
             <Icon name="info" size="sm" />
             <span>
@@ -621,8 +615,8 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
                 : ': both will edit the same files.'}
             </span>
           </p>
-        </Fold>
-        <Fold open={offered}>
+        )}
+        {offered && (
           <div class="choice" role="radiogroup" aria-label="Where in the repository">
             <Opt
               name={`${form}-tree`}
@@ -659,16 +653,13 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
               </label>
             </Fold>
           </div>
-        </Fold>
-        <Fold open={resumed}>
-          {offer && (
-            <p class="fld-note" id={ids.resume}>
-              {agentName(offer.agent)} lists its conversations on its screen, which opens next: pick one there. A resume
-              takes no first prompt or worktree.
-            </p>
-          )}
-        </Fold>
-        <Fold open={!resumed}>
+        )}
+        {resumed && offer ? (
+          <p class="fld-note" id={ids.resume}>
+            {agentName(offer.agent)} lists its conversations on its screen, which opens next: pick one there. A resume
+            takes no first prompt or worktree.
+          </p>
+        ) : (
           <Prompt
             id={ids.prompt}
             text={text}
@@ -680,7 +671,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
               startEdits.value++
             }}
           />
-        </Fold>
+        )}
       </form>
     </Sheet>
   )

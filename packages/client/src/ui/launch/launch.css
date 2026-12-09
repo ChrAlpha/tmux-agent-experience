@@ -2,20 +2,14 @@
   /* The start sheet: a sentence of tinted words, each of which the person
      may change, what follows from them under it, and Start at its foot. A
      path as long as a phone is wide wraps or ends in an ellipsis: it never
-     widens the sheet. Its parts stand apart by the space above each, which
-     one that folds holds inside it, so that the space grows and goes with
-     what it holds. */
+     widens the sheet. Its parts stand apart by the space above each. */
   .lc-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
   }
-  .lc-form > * + *,
-  .lc-form > .fold > .fold-in > * {
+  .lc-form > * + * {
     margin-top: 16px;
-  }
-  .lc-form > .fold {
-    margin-top: 0;
   }
 
   /* What went wrong, over the foot's buttons, with the space under it. */
@@ -23,19 +17,10 @@
     flex-wrap: wrap;
     row-gap: 0;
   }
-  .lc-told-fold {
-    flex: 1 0 100%;
-  }
   .lc-told {
+    flex: 1 0 100%;
     align-items: center;
     margin-bottom: 10px;
-    animation: told-in var(--d-2) var(--ease);
-  }
-  @keyframes told-in {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
   }
   .lc-told .i {
     flex: none;
@@ -149,10 +134,10 @@
     min-width: 240px;
   }
 
-  /* The directory picker, which unfolds close under the sentence: the
-     path, the way up beside it, the way to use it, the directories the path
-     completes in and the places agents ran. */
-  .lc-form > .fold > .fold-in > .lc-dirs {
+  /* The directory picker, open close under the sentence: the path, the
+     way up beside it, the way to use it, the directories the path completes
+     in and the places agents ran. */
+  .lc-form > .lc-dirs {
     margin-top: 10px;
   }
   .lc-dirs {
@@ -197,9 +182,12 @@
   /* The computer is asked: said once it takes a moment, not at each step. */
   .lc-use > .spin {
     color: var(--text-3);
-    animation:
-      spin 0.7s linear infinite,
-      fade-in var(--d-2) var(--ease) var(--d-2) both;
+    transition: opacity var(--d-2) var(--ease) var(--d-2);
+  }
+  @starting-style {
+    .lc-use > .spin {
+      opacity: 0;
+    }
   }
   .lc-note.is-failed {
     color: var(--failed);
