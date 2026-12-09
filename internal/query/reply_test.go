@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 )
 
@@ -65,4 +66,51 @@ func TestLastReplyWaitsForTheReplyToBeWritten(t *testing.T) {
 			t.Fatalf("a turn without a reply yet was taken as ended after %s", waited)
 		}
 	})
+}
+
+// A turn the main agent ended has its reply, whatever runs on after it: the
+// background work its Stop listed, or a subagent of that work asking the
+// person something. A turn the main agent still runs has none yet.
+func TestLastReplyOnceTheMainAgentEndedItsTurn(t *testing.T) {
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_PANE", "")
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	lines := `{"type":"user","promptId":"t1","origin":{"kind":"human"},"message":{"role":"user","content":"look into it"}}
+{"type":"assistant","message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m1","role":"assistant","content":[{"type":"text","text":"half done; the rest runs in the background"}]}}
+`
+	if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asks := []session.Request{{ID: "r1", Prompt: adapter.Prompt{Agent: "a7", Tool: "Bash"}}}
+	for _, c := range []struct {
+		name  string
+		rec   session.Record
+		state string
+		reply string
+	}{
+		{"background work", session.Record{Main: adapter.Idle, Background: []string{"a7"}}, adapter.Working, "half done; the rest runs in the background"},
+		{"a subagent asks", session.Record{Main: adapter.Idle, Background: []string{"a7"}, Requests: asks}, adapter.Blocked, "half done; the rest runs in the background"},
+		{"the main agent works", session.Record{Main: adapter.Working}, adapter.Working, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store := session.Store{Dir: t.TempDir()}
+			rec := c.rec
+			rec.Agent, rec.ID, rec.Turn, rec.Transcript = "claude", "session-1", "t1", path
+			if err := store.Put(context.Background(), rec); err != nil {
+				t.Fatal(err)
+			}
+			s, r, err := LastReply(context.Background(), store, "session-1")
+			if s.State != c.state {
+				t.Fatalf("state = %s, want %s", s.State, c.state)
+			}
+			var refused *RefusedError
+			switch {
+			case c.reply == "" && (!errors.As(err, &refused) || refused.Reason != RefuseBusy):
+				t.Fatalf("a turn the main agent runs: %+v %v", r, err)
+			case c.reply != "" && (err != nil || r.ID != "t1" || r.Reply != c.reply):
+				t.Fatalf("a turn the main agent ended: %+v %v", r, err)
+			}
+		})
+	}
 }
