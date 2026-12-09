@@ -511,6 +511,31 @@ export const seen = (page: Page, selector: string) =>
     selector,
   )
 
+// paused holds in the page, from now on, what each element selector matches
+// plays, it and what it holds, from the frame it begins, until what it
+// gives lets it all play on: a screen that leaves stays drawn, leaving, for
+// as long as the test acts on what happens meanwhile, however slow the
+// browser is.
+export async function paused(page: Page, selector: string): Promise<() => Promise<void>> {
+  const release = await page.evaluateHandle((selector) => {
+    const held = new Set<Animation>()
+    const watch = new MutationObserver(() => {
+      for (const e of document.querySelectorAll(selector))
+        for (const a of e.getAnimations({ subtree: true })) {
+          if (held.has(a)) continue
+          a.pause()
+          held.add(a)
+        }
+    })
+    watch.observe(document.body, { subtree: true, childList: true, attributeFilter: ['class'] })
+    return () => {
+      watch.disconnect()
+      for (const a of held) a.play()
+    }
+  }, selector)
+  return () => release.evaluate((go) => go())
+}
+
 /** Waits for a sheet to have risen, or come in, whole: what is pressed where it shows then is what the person sees there. */
 export const settled = (page: Page) =>
   page

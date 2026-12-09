@@ -110,38 +110,34 @@
   }
 
   /* ---------------------------------------------------------------- the computers' sheet */
-  .add-comp {
-    justify-self: start;
-  }
   .access,
   .alerts-part {
     display: grid;
     gap: 16px;
     margin-top: 8px;
   }
-  /* Why the devices were not read again, over them, with the space under
-     it inside its fold; the ways to pair another and to see their ids under
-     them. */
-  .devices-part {
+  /* A group of rows: what is said of it over it, with the space under it
+     inside its fold, and under it the way to add to it, the computers' and
+     the devices' alike, which unfolds into the box where it adds and folds
+     back out of it; under the devices, the way to see their ids. */
+  .cpart {
     display: grid;
   }
-  .devices-part > .fold > .fold-in > * {
+  .cpart > .fold > .fold-in > * {
     margin-bottom: 10px;
   }
-  .devices-f {
+  .adds {
+    display: grid;
+    justify-items: start;
     margin-top: 10px;
+  }
+  .adds-box {
+    justify-self: stretch;
   }
   .devices-reading {
     display: flex;
     align-items: center;
     gap: 8px;
-  }
-  .invite {
-    display: grid;
-    justify-items: start;
-  }
-  .invite-box {
-    justify-self: stretch;
   }
   .invite-form {
     display: grid;
@@ -193,44 +189,20 @@
   .ids {
     display: grid;
     justify-items: start;
-  }
-  .disclose {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    height: 28px;
-    margin-left: -8px;
-    padding: 0 8px;
-    border-radius: var(--r-cap);
-    color: var(--text-2);
-    font-size: 12.5px;
-    transition: background-color var(--d-1);
-  }
-  @media (hover: hover) {
-    .disclose:hover {
-      background: var(--row-hover);
-      color: var(--text-1);
-    }
-  }
-  .disclose:active {
-    background: var(--row-sel);
-    color: var(--text-1);
-    transition-duration: 0s;
-  }
-  [data-density="coarse"] .disclose {
-    height: 36px;
-    font-size: 14px;
+    margin-top: 8px;
   }
   .ids-fold {
     justify-self: stretch;
   }
+  /* The ids are terminal text, drawn as the sheet's code is. */
   .ids-list {
     display: grid;
     gap: 6px;
     margin-top: 8px;
-    padding: 10px 12px;
+    padding: 10px 14px;
     border-radius: var(--r-4);
-    background: var(--sunken);
+    background: var(--code-bg);
+    box-shadow: inset 0 0 0 1px var(--line);
     font-size: 12.5px;
   }
   .id-row {
@@ -517,7 +489,8 @@
 
   @media (forced-colors: active) {
     .cgroup,
-    .pairing {
+    .pairing,
+    .ids-list {
       border: 1px solid CanvasText;
     }
     .validity-left {

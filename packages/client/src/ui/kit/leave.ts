@@ -2,7 +2,7 @@ import { createContext, type RefObject } from 'preact'
 import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 /**
- * Whether what holds this is leaving, a phone's page or a sheet: still
+ * Whether what holds this is leaving, a phone's page, a sheet or a fold: still
  * drawn as it goes, but no longer what the person looks at, so it takes no
  * key and sees nothing.
  */
