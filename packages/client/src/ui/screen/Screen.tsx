@@ -14,6 +14,7 @@ import { find, paneOf } from '../../view'
 import { wide } from '../frame'
 import { capturing, typing, useHints, useKeys } from '../keys'
 import { cls } from '../kit/cls'
+import { Fold } from '../kit/Fold'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
@@ -187,7 +188,10 @@ function Device({ s, title: head }: { s: Shown; title: string }) {
 }
 
 // PhoneInk is a screen filling a phone's page, its keys at the page's foot
-// under the line, and what the session asks, if anything, over them.
+// under the line, and what the session asks, if anything, over them: it
+// rises out of the tray as the session asks, the screen moving up with the
+// tray's edge, and folds back into it once answered. The tray takes no room
+// while it holds nothing.
 function PhoneInk({ s, strip }: { s: Shown; strip?: ComponentChildren }) {
   const { c, target, lines, cols, hears, field } = s
   const box = useRef<HTMLDivElement>(null)
@@ -259,17 +263,17 @@ function PhoneInk({ s, strip }: { s: Shown; strip?: ComponentChildren }) {
           {told}
         </span>
       )}
-      {(hears || strip) && (
-        <div class={cls('p-inkbar', s.wait === 'busy' && 'busy')} ref={bar}>
-          {strip && <div class="strip">{strip}</div>}
-          {hears && (
-            <>
-              <KeyLine c={c} target={target} place={s.place} press={s.press} wait={s.wait} field={field} />
-              <PhoneKeys press={s.press} wait={s.wait} typable={c.live.value} line={() => field.current?.focus()} />
-            </>
-          )}
-        </div>
-      )}
+      <div class={cls('p-inkbar', s.wait === 'busy' && 'busy')} ref={bar}>
+        <Fold open={!!strip}>
+          <div class="strip">{strip}</div>
+        </Fold>
+        {hears && (
+          <>
+            <KeyLine c={c} target={target} place={s.place} press={s.press} wait={s.wait} field={field} />
+            <PhoneKeys press={s.press} wait={s.wait} typable={c.live.value} line={() => field.current?.focus()} />
+          </>
+        )}
+      </div>
     </>
   )
 }

@@ -6,11 +6,13 @@ import {
   desktop,
   docs,
   hold,
+  idle,
   infoAs,
   open,
   paired,
   picked,
   quiet,
+  seen,
   silence,
   silent,
   stalled,
@@ -667,6 +669,26 @@ test("plays a key's press and its way back up whole, however short the tap, and 
     await desk.keyboard.press('Escape')
     expect((await typed()).names).toContain('key-down')
   })
+})
+
+test("raises what a session asks out of the tray over a phone's keys, and folds it back into it once answered", async ({
+  page,
+}) => {
+  await paired(page)
+  await open(page, api)
+  await page.getByRole('tab', { name: 'Screen' }).click()
+  await expect(inkOf(page)).toContainText('ready')
+  const rising = seen(page, '.p-inkbar > .fold')
+  person(`tmag send ${api.session} block`)
+  expect((await rising).names).toContain('fold-open')
+  await expect(page.locator('.strip .db-kind')).toHaveText('Bash')
+  let request = ''
+  await expect.poll(() => (request = session(api)?.requests?.[0]?.id ?? '')).not.toBe('')
+  const folding = seen(page, '.p-inkbar > .fold.out')
+  person(`tmag answer ${api.session} ${request} allow`)
+  expect((await folding).names).toContain('fold-close')
+  await expect(page.locator('.strip')).toHaveCount(0)
+  await idle(api)
 })
 
 test('waits to type again until the screen is read again', async ({ page }) => {

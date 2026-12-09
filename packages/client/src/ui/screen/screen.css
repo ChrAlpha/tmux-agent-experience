@@ -373,6 +373,9 @@
     background: var(--ink-2);
     border-top: 1px solid var(--ink-line);
   }
+  .p-inkbar:empty {
+    display: none;
+  }
   .pkeys {
     display: grid;
     grid-template-columns: repeat(8, minmax(0, 1fr));
