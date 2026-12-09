@@ -292,8 +292,8 @@ export function Turns({
     if (moved || now) follow(unit, now)
   })
   // What the transcript holds may lag what tmag reported, and no event
-  // follows: the reply of a turn an idle session ended, which Claude Code
-  // may write after its Stop hook, or a prompt sent that no turn shows yet.
+  // follows: the reply of a turn a session ended, which Claude Code may
+  // write after its Stop hook, or a prompt sent that no turn shows yet.
   // The turns are read again every second, three times for each.
   const lag = useRef({ key: '', left: 0 })
   useEffect(() => {
@@ -324,7 +324,7 @@ export function Turns({
   }
 
   const pending: Pending[] = [
-    ...sent.map((p): Pending => ({ text: p.text, sent: p.state ?? 'idle' })),
+    ...sent.map((p): Pending => ({ text: p.text, sent: p.ended === false ? 'runs' : 'ended' })),
     ...(flying ? [{ text: flying, sent: 'sending' } as const] : []),
   ]
   // The last turn read is the one that runs, or asks, unless tmag names
@@ -564,7 +564,7 @@ function Section({
 /** A prompt the page sent that the turns do not show yet, and how it fares. */
 interface Pending {
   text: string
-  sent: Session['state'] | 'sending'
+  sent: 'ended' | 'runs' | 'sending'
 }
 
 // Prompts are what a turn was given, in the order it was given them, and
@@ -682,8 +682,8 @@ function Said({
   s: Session | undefined
   p: Prompt
   mid?: boolean
-  /** How a prompt the page sent fares: on its way, or sent to a session in this state. */
-  sent?: Session['state'] | 'sending'
+  /** How a prompt the page sent fares: on its way, or sent to a session whose turn had ended, or ran. */
+  sent?: 'ended' | 'runs' | 'sending'
 }) {
   const [open, setOpen] = useState(false)
   const a = useArrival()
@@ -695,7 +695,7 @@ function Said({
     sent === 'sending'
       ? 'sending…'
       : sent
-        ? `sent, ${sent === 'idle' ? 'it starts a turn with this' : 'it reads this at its next step'}`
+        ? `sent, ${sent === 'ended' ? 'it starts a turn with this' : 'it reads this at its next step'}`
         : reply
           ? 'reply'
           : mid
@@ -1055,10 +1055,11 @@ function elapsed(since: string | undefined, at: number): string {
   return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
 }
 
-// Progress is what a session does in the turn it works on, in a row: what
-// it says it works on, as its pane's title says, the call it runs, and for
-// how long; where a pane shows it, the row opens its screen; and the way to
-// stop the turn. Where tmag has heard nothing from it for long, with no
+// Progress is what a working session does, in the turn it works on or in
+// the background tasks a turn left running as it ended, in a row: what it
+// says it works on, as its pane's title says, the call it runs, and for how
+// long; where a pane shows it, the row opens its screen; and the way to stop
+// a turn that runs. Where tmag has heard nothing from it for long, with no
 // tool running, it says so, as the guess it is.
 function Progress({ c, id, s, screen }: { c: Computer; id: string; s: Session; screen: (() => void) | undefined }) {
   const a = useArrival()

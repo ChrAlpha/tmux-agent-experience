@@ -8,7 +8,7 @@ import { tilde, type Where } from '../../places'
 import { words } from '../../requests'
 import type { View } from '../../route'
 import { computers, glyph, go, now, reviewing, title, waits, whereIs } from '../../store'
-import { agentName, ago, asOf, find, paneOf, run, shared, status, ties } from '../../view'
+import { agentName, ago, asOf, ended, find, paneOf, run, shared, status, ties } from '../../view'
 import { ChangesLens } from '../changes/Changes'
 import { wide } from '../frame'
 import { mod, useHints, useKeys } from '../keys'
@@ -240,9 +240,10 @@ function Meta({ c, s, w, phone = false }: { c: Computer; s: Session; w: Where | 
 // agent's own quit command in the line over its keys, which the person
 // sends once they see what the agent's prompt holds, as they would at the
 // computer: the page types nothing for them. The command quits only at an
-// idle prompt, so End waits while the session works or asks something, and
-// while its computer does not answer, when what the page shows of it may be
-// out of date.
+// idle prompt, so End waits while the session works in a turn or asks
+// something, not once the turn ended, whatever it runs in the background,
+// and while its computer does not answer, when what the page shows of it may
+// be out of date.
 function More({ c, s, toScreen }: { c: Computer; s: Session; toScreen: () => void }) {
   const v = c.view.value
   const pane = paneOf(v, s)
@@ -254,7 +255,7 @@ function More({ c, s, toScreen }: { c: Computer; s: Session; toScreen: () => voi
   const line = c.lineOf(s.id).text
   const unless = !c.live.value
     ? 'The computer does not answer'
-    : s.state === 'working'
+    : s.state === 'working' && !ended(s)
       ? 'Stop its turn first'
       : s.state === 'blocked'
         ? 'Answer what it asks first'

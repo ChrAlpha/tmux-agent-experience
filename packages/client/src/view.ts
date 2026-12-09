@@ -106,23 +106,28 @@ export function paneOf(view: View, s: Session): Pane | undefined {
 // can says whether tmag can carry a control verb to the session.
 export const can = (s: Session, verb: 'send' | 'interrupt' | 'answer') => s.capabilities.includes(verb)
 
+// ended says whether the turn tmag names for a session ended: it is idle,
+// or works only on background tasks, which a turn left running as it ended
+// with its reply.
+export const ended = (s: Session) => s.state === 'idle' || (s.state === 'working' && s.kind === 'background')
+
 // stoppable says whether the session runs a turn an interrupt can stop: tmag
-// interrupts a session that waits on a prompt, or whose main agent works, not
-// one that runs only background tasks.
+// interrupts a session that works or waits on a prompt in a turn that has
+// not ended.
 export const stoppable = (s: Session) =>
-  can(s, 'interrupt') && (s.state === 'blocked' || (s.state === 'working' && s.kind !== 'background'))
+  can(s, 'interrupt') && (s.state === 'working' || s.state === 'blocked') && !ended(s)
 
 /**
  * A prompt the page sent, until the session's turns show it: how many of
- * their prompts had its text, and the session's state and when it began, as
- * it was sent.
+ * their prompts had its text, and whether the session's turn had ended and
+ * when its state began, as it was sent.
  */
 export interface Sent {
   /** Which of the prompts the page sent it is. */
   id: number
   text: string
   seen: number
-  state: Session['state'] | undefined
+  ended: boolean | undefined
   since: string | undefined
 }
 
@@ -135,18 +140,18 @@ export const told = (turns: readonly Turn[], text: string) =>
   turns.reduce((n, t) => n + t.prompts.filter((p) => p.text.trim() === text).length, 0)
 
 // unread is what was sent to a session that its turns do not show yet. A
-// prompt leaves once they show it, or once the session has gone idle since
-// it was sent: its turns are written by then, in words the page may not
-// recognize.
+// prompt leaves once they show it, or once the turn the session ran has
+// ended since it was sent: its turns are written by then, in words the page
+// may not recognize.
 export const unread = (sent: readonly Sent[], turns: readonly Turn[], s: Session | undefined): Sent[] =>
-  sent.filter((p) => told(turns, p.text) <= p.seen && !(s?.state === 'idle' && s.since !== p.since))
+  sent.filter((p) => told(turns, p.text) <= p.seen && !(s && ended(s) && s.since !== p.since))
 
-// unwritten says whether the turn an idle session last ended has no reply in
-// its turns yet: an agent may write the reply after the hook that reported
-// the end, as Claude Code may after its Stop hook.
+// unwritten says whether the turn a session last ended has no reply in its
+// turns yet: an agent may write the reply after the hook that reported the
+// end, as Claude Code may after its Stop hook.
 export function unwritten(s: Session | undefined, turns: readonly Turn[]): boolean {
   const last = turns[turns.length - 1]
-  return !!s?.turn && s.state === 'idle' && last?.id === s.turn && !last.reply
+  return !!s?.turn && ended(s) && last?.id === s.turn && !last.reply
 }
 
 // lags says whether a session's last turn, as read, lags what tmag reports
@@ -230,19 +235,19 @@ export type Seen = Readonly<Record<string, string>>
 export const done = (s: Session, seen: Seen) => s.state === 'idle' && !!s.turn && seen[s.id] !== s.turn
 
 // look is what the person has seen once they look at a session: the turn it
-// ended, if it is idle. A turn that runs while they look is seen once it
-// ends with them still looking.
+// last ended, if the turn tmag names has ended. A turn that runs while they
+// look is seen once it ends with them still looking.
 export function look(seen: Seen, s: Session): Seen {
-  if (s.state !== 'idle' || !s.turn || seen[s.id] === s.turn) return seen
+  if (!ended(s) || !s.turn || seen[s.id] === s.turn) return seen
   return { ...seen, [s.id]: s.turn }
 }
 
 // firstSeen is what the person is taken to have seen of a computer the page
-// has never shown: the turns its idle sessions ended. What runs then is done
+// has never shown: the turns its sessions last ended. What runs then is done
 // once it ends.
 export function firstSeen(view: View): Seen {
   const seen: Record<string, string> = {}
-  for (const s of view.sessions.values()) if (s.state === 'idle' && s.turn) seen[s.id] = s.turn
+  for (const s of view.sessions.values()) if (ended(s) && s.turn) seen[s.id] = s.turn
   return seen
 }
 

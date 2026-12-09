@@ -4,6 +4,7 @@
 // reply: the updates its agent wrote, and how long it took.
 
 import type { Session, Turn, TurnsDoc, Update } from './contract'
+import { ended } from './view'
 
 /** The turns a session shows before those its last read gave, oldest first. */
 export interface Earlier {
@@ -51,9 +52,11 @@ export function paged(e: Earlier, last: readonly Turn[], before: string, doc: Tu
   return { turns: [...doc.turns, ...e.turns], more: doc.earlier === true }
 }
 
-/** The turn a session runs, of those read: the last, where the session works or asks and tmag reports it in that turn, or names none. */
+/** The turn a session runs, of those read: the last, where the session works or asks in a turn that has not ended, and tmag reports it in that turn, or names none. */
 export const running = (s: Session | undefined, last: Turn | null | undefined): Turn | undefined =>
-  s && (s.state === 'working' || s.state === 'blocked') && last && (!s.turn || s.turn === last.id) ? last : undefined
+  s && (s.state === 'working' || s.state === 'blocked') && !ended(s) && last && (!s.turn || s.turn === last.id)
+    ? last
+    : undefined
 
 /** What a working session's row says its agent wrote last in the turn it runs. */
 export const lastWord = (s: Session, last: Turn | null | undefined): Update | undefined =>

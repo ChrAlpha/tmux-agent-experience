@@ -3,7 +3,7 @@ import { Computer } from '../../computer'
 import type { Session } from '../../contract'
 import { outcome } from '../../explain'
 import { holding, instanceOf } from '../../store'
-import { agentName, can, follows } from '../../view'
+import { agentName, can, ended, follows } from '../../view'
 import { wide } from '../frame'
 import { useKeys } from '../keys'
 import { Button } from '../kit/Button'
@@ -124,7 +124,7 @@ export function Composer({
   const agent = s ? agentName(s.agent) : 'it'
   const placeholder = !turns
     ? 'Review note…'
-    : s?.state === 'working'
+    : s?.state === 'working' && !ended(s)
       ? wide.value
         ? `Message ${agent}; it reads this at its next step`
         : `Message ${agent}…`

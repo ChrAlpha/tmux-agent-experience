@@ -6,6 +6,7 @@ import {
   cut,
   done,
   empty,
+  ended,
   find,
   firstSeen,
   follows,
@@ -114,13 +115,27 @@ describe('helpers', () => {
   })
 })
 
+describe('ended', () => {
+  it('says the turn tmag names ended where the session is idle or runs only background tasks', () => {
+    const s = (state: Session['state'], kind?: string) =>
+      ({ ...session('a', state, { kind }), requests: [] }) as Session
+    expect(ended(s('idle'))).toBe(true)
+    expect(ended(s('idle', 'error'))).toBe(true)
+    expect(ended(s('working', 'background')), 'its turn ended with its reply').toBe(true)
+    expect(ended(s('working'))).toBe(false)
+    expect(ended(s('working', 'compacting'))).toBe(false)
+    expect(ended(s('blocked', 'permission'))).toBe(false)
+    expect(ended(s('unknown'))).toBe(false)
+  })
+})
+
 describe('stoppable', () => {
   it("offers Stop where tmag's gate would carry an interrupt", () => {
     const s = (state: Session['state'], kind?: string, capabilities = ['interrupt']) =>
       ({ ...session('a', state, { kind, capabilities }), requests: [] }) as Session
     expect(stoppable(s('working'))).toBe(true)
     expect(stoppable(s('blocked', 'permission'))).toBe(true)
-    expect(stoppable(s('working', 'background')), 'only background tasks run').toBe(false)
+    expect(stoppable(s('working', 'background')), 'its turn ended, only background tasks run').toBe(false)
     expect(stoppable(s('idle'))).toBe(false)
     expect(stoppable(s('working', undefined, ['send'])), 'no channel carries an interrupt').toBe(false)
   })
@@ -128,9 +143,9 @@ describe('stoppable', () => {
 
 describe('unread', () => {
   const turn = (...prompts: string[]): Turn => ({ id: 't', prompts: prompts.map((text) => ({ text })), reply: '' })
-  const at = (state: Session['state'], since: string) =>
-    ({ ...session('a', state, { since }), requests: [] }) as Session
-  const sent: Sent = { id: 1, text: 'yes', seen: 1, state: 'working', since: '2026-11-13T10:00:00Z' }
+  const at = (state: Session['state'], since: string, kind?: string) =>
+    ({ ...session('a', state, { since, kind }), requests: [] }) as Session
+  const sent: Sent = { id: 1, text: 'yes', seen: 1, ended: false, since: '2026-11-13T10:00:00Z' }
 
   it('keeps a prompt until the turns show it once more than when it was sent', () => {
     const before = [turn('yes'), turn('go on')]
@@ -144,6 +159,15 @@ describe('unread', () => {
     expect(unread([sent], [], at('idle', '2026-11-13T10:02:00Z')), 'the turn it started has ended').toEqual([])
     expect(unread([sent], [], undefined), 'a session that ended shows as such').toEqual([sent])
   })
+
+  it('lets a prompt go once a turn ended since it was sent, background tasks running on', () => {
+    expect(unread([sent], [], at('working', '2026-11-13T10:02:00Z', 'background'))).toEqual([])
+    const after = { ...sent, ended: true, since: '2026-11-13T10:02:00Z' }
+    expect(
+      unread([after], [], at('working', '2026-11-13T10:02:00Z', 'background')),
+      'sent after that turn ended',
+    ).toEqual([after])
+  })
 })
 
 describe('follows', () => {
@@ -154,15 +178,16 @@ describe('follows', () => {
 })
 
 describe('unwritten', () => {
-  it('says when the turn an idle session ended has no reply yet', () => {
-    const at = (state: Session['state'], turn?: string) =>
-      ({ ...session('a', state, { turn }), requests: [] }) as Session
+  it('says when the turn a session last ended has no reply yet', () => {
+    const at = (state: Session['state'], turn?: string, kind?: string) =>
+      ({ ...session('a', state, { turn, kind }), requests: [] }) as Session
     const turns: Turn[] = [
       { id: 't1', prompts: [], reply: 'done' },
       { id: 't2', prompts: [], reply: '' },
     ]
     expect(unwritten(at('idle', 't2'), turns)).toBe(true)
     expect(unwritten(at('working', 't2'), turns), 'a running turn writes on').toBe(false)
+    expect(unwritten(at('working', 't2', 'background'), turns), 'it ended, background tasks running on').toBe(true)
     expect(unwritten(at('idle', 't3'), turns), 'its turns do not hold it yet').toBe(false)
     expect(unwritten(at('idle', 't1'), turns.slice(0, 1))).toBe(false)
     expect(unwritten(at('idle'), turns)).toBe(false)
@@ -206,7 +231,7 @@ describe('ago', () => {
 
 // What the person saw is the turn a session last ended while they looked: a
 // turn that ends unseen is done, and a computer seen for the first time
-// counts what its idle sessions ended as seen.
+// counts what its sessions last ended as seen.
 describe('seen', () => {
   const view = (...ss: Partial<Session>[]) => apply(empty, { type: 'snapshot', seq: 1, sessions: ss })
   it('is done when a turn ends unseen', () => {
@@ -222,6 +247,15 @@ describe('seen', () => {
     const looked = look(seen, b)
     expect(done(b, looked)).toBe(false)
     expect(look(looked, b), 'nothing new').toBe(looked)
+  })
+  it('is seen, once it ended, while background tasks it left run on', () => {
+    const v = view(session('a', 'working', { turn: 't1', kind: 'background' }), session('b', 'working', { turn: 't2' }))
+    const seen = firstSeen(v)
+    expect(seen, 'the turn a ended').toEqual({ a: 't1' })
+    const looked = look({}, find(v, 'a') as Session)
+    expect(looked).toEqual({ a: 't1' })
+    const after = apply(v, event(2, 'SubagentStop', 'a', { state: 'idle', turn: 't1' }))
+    expect(done(find(after, 'a') as Session, looked), 'seen as the background work ran').toBe(false)
   })
   it('keeps only the sessions a view shows', () => {
     const v = view(session('a', 'idle', { turn: 't1' }))

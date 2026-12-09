@@ -20,6 +20,7 @@ import {
   prompt,
   refuseWhole,
   room,
+  row,
   runsAs,
   seen,
   shownAt,
@@ -1008,6 +1009,53 @@ test("opens a running turn's one update, which shows in part, whole from the lin
     await expect(live.locator('.tl .up-text')).toHaveText([long])
   } finally {
     if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
+  }
+})
+
+test('shows a turn that ended while background tasks run on as ended, its reply and all, and as seen once they end', async ({
+  page,
+}) => {
+  test.skip(!fakes('background'), 'the fake agent ends a turn while its subagent runs on after 0.11.0')
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
+  const text = 'background reading the parser'
+  await prompt(page, text)
+  const pane = paneOf(api).id
+  const background = () => {
+    const s = session(api)
+    return s?.state === 'working' && s.kind === 'background'
+  }
+  try {
+    await expect.poll(background).toBe(true)
+    // Its turn ended with its reply, and says how it went.
+    const turn = turnOf(page, text).last()
+    await expect(turn.locator('.reply')).toHaveText(`answered: ${text}`)
+    await expect(turn.locator('.course-line')).toHaveText(/^\d+s · 1 update$/)
+    await expect(page.locator('.doc .updates.is-live')).toHaveCount(0)
+    // What runs on is the session's, after its turns, with no turn to stop.
+    await expect(page.locator('.progress .pr-tool')).toHaveText('background tasks')
+    await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveAttribute('placeholder', 'Reply to Claude Code…')
+    // Its prompt is idle: End puts the quit command in the line.
+    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await expect(page.getByRole('menuitem', { name: 'End Claude Code', exact: true })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
+    await page.keyboard.press('Escape')
+    // Its row names it by the turn it read, and says nothing that turn wrote on its way.
+    await back(page)
+    await unfold(page)
+    await expect(row(page, api).locator('.row-title')).toHaveText(text)
+    await expect(row(page, api).locator('.row-word')).toHaveCount(0)
+    // The person saw the turn it ended: once the background tasks end, it
+    // does not wait on them.
+    tmux('send-keys', '-t', pane, '/done', 'Enter')
+    await idle(api)
+    await expect(row(page, api)).toHaveAttribute('data-glyph', 'idle')
+  } finally {
+    if (background()) tmux('send-keys', '-t', pane, '/done', 'Enter')
   }
 })
 

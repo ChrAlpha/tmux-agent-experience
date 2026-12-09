@@ -40,6 +40,7 @@ import { carry, cursor, type Earlier, none, paged } from './turns'
 import {
   apply,
   empty,
+  ended,
   find,
   firstSeen,
   follows,
@@ -1150,7 +1151,7 @@ export class Computer {
       const into = this.sentTo(action.target)
       into.value = [
         ...into.value,
-        { id: ++this.#sends, text, seen: told(shown, text), state: was?.state, since: was?.since },
+        { id: ++this.#sends, text, seen: told(shown, text), ended: was && ended(was), since: was?.since },
       ]
       this.#settle(action.target, this.turnsOf(action.target).value.value ?? [])
     }

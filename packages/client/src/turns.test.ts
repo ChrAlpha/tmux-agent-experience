@@ -125,13 +125,14 @@ describe('paged', () => {
 })
 
 describe('running', () => {
-  it('is the last turn read while the session works or asks in it, or tmag names none', () => {
+  it('is the last turn read while the session works or asks in it, or tmag names none, until it ends', () => {
     const last = turn(9)
     expect(running(session(), last)).toBe(last)
     expect(running(session({ state: 'blocked' }), last)).toBe(last)
     expect(running(session({ turn: undefined }), last)).toBe(last)
     expect(running(session({ turn: 't10' }), last), 'a turn the transcript does not show yet').toBeUndefined()
     expect(running(session({ state: 'idle' }), last)).toBeUndefined()
+    expect(running(session({ kind: 'background' }), last), 'it ended, background tasks running on').toBeUndefined()
     expect(running(undefined, last)).toBeUndefined()
     expect(running(session(), null)).toBeUndefined()
   })
@@ -144,6 +145,7 @@ describe('lastWord', () => {
     expect(lastWord(session(), last)).toEqual(updates[1])
     expect(lastWord(session({ state: 'blocked' }), last), 'what it asks says more').toBeUndefined()
     expect(lastWord(session({ turn: 't10' }), last), "another turn's").toBeUndefined()
+    expect(lastWord(session({ kind: 'background' }), last), 'a turn that ended says its reply').toBeUndefined()
     expect(lastWord(session(), turn(9))).toBeUndefined()
     expect(lastWord(session(), turn(9, { updates: [] }))).toBeUndefined()
   })

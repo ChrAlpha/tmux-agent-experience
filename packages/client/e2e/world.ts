@@ -161,9 +161,11 @@ export function attach(at: At = ''): () => void {
 /**
  * Whether the fake agent asks to approve a plan ("plan"), about two calls at
  * once ("block2"), holds a turn on sleep ("sleep"), writes another update on
- * /say while it holds one ("say"), or quits on /quit ("quit").
+ * /say while it holds one ("say"), quits on /quit ("quit"), or, as Claude
+ * Code, ends a turn on background while the subagent it started runs on,
+ * until /done ends that ("background").
  */
-export const fakes = (what: 'plan' | 'block2' | 'sleep' | 'say' | 'quit') =>
+export const fakes = (what: 'plan' | 'block2' | 'sleep' | 'say' | 'quit' | 'background') =>
   (process.env.TMAG_E2E_FAKE ?? '').split(',').includes(what)
 
 /** What an agent was given and how its dialogs were answered, line by line. */
@@ -362,7 +364,8 @@ export default async function setup() {
   // What the fake agent built from that source does that an older one did
   // not: ask to approve a plan, ask about two calls at once, hold a turn
   // that sleep starts until it is ended, write another update in it on
-  // /say, and quit on /quit.
+  // /say, quit on /quit, and end a turn that background starts while its
+  // subagent runs on.
   const fake = readFileSync(join(src, 'internal', 'e2e', 'fakeagent', 'main.go'), 'utf8')
   process.env.TMAG_E2E_FAKE = [
     fake.includes('ExitPlanMode') && 'plan',
@@ -370,6 +373,7 @@ export default async function setup() {
     fake.includes('"sleep"') && 'sleep',
     fake.includes('"/say ') && 'say',
     fake.includes('"/quit"') && 'quit',
+    fake.includes('"background"') && 'background',
   ]
     .filter(Boolean)
     .join(',')
