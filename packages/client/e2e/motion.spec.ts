@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { api, copies, desktop, open, paired, row, startIn, tap, test, tint } from './helpers'
+import { api, copies, desktop, open, paired, row, seen, settled, startIn, tap, test, tint } from './helpers'
 import { addTurn } from './world'
 
 // How what the person touches moves: as it is pressed, and from what they
@@ -9,47 +9,6 @@ import { addTurn } from './world'
 /** The start sheet, a dialog over the page that showed. */
 const sheet = (page: Page) => page.getByRole('dialog', { name: /^(Start|Resume) an agent$/ })
 
-interface Seen {
-  height: number
-  inert: boolean
-  names: string[]
-  pages: number[]
-  x: number
-}
-
-// seen waits in the page for the first frame selector matches, and gives
-// what it was some 60 ms later, or on the last frame it showed if it went
-// sooner: its height, the heights of the pages in it, how far it had moved
-// across, the animations it and what it holds played, and whether it took
-// any press. It is what moves, which shows only as it does.
-const seen = (page: Page, selector: string) =>
-  page.evaluate(
-    (selector) =>
-      new Promise<Seen>((done) => {
-        let from = 0
-        let last: Seen | undefined
-        const look = (now: number) => {
-          const e = document.querySelector<HTMLElement>(selector)
-          if (!e && last) return done(last)
-          if (e) {
-            from ||= now
-            const r = e.getBoundingClientRect()
-            last = {
-              height: r.height,
-              inert: e.inert,
-              names: e.getAnimations({ subtree: true }).map((a) => (a as CSSAnimation).animationName ?? ''),
-              pages: [...e.querySelectorAll('.p-page')].map((p) => p.getBoundingClientRect().height),
-              x: r.left,
-            }
-            if (now - from >= 60) return done(last)
-          }
-          requestAnimationFrame(look)
-        }
-        requestAnimationFrame(look)
-      }),
-    selector,
-  )
-
 // rests unfolds the sessions that rest, which the list folds at first,
 // and gives the way to read how far its chevron turned.
 async function rests(page: Page) {
@@ -58,13 +17,6 @@ async function rests(page: Page) {
   await expect(fold).toHaveAttribute('aria-expanded', 'true')
   return () => fold.locator('svg.i').evaluate((e) => getComputedStyle(e).rotate)
 }
-
-// settled waits for a sheet to have risen, or come in, whole: what is
-// pressed where it shows then is what the person sees there.
-const settled = (page: Page) =>
-  page
-    .locator('.ov')
-    .evaluate((e) => Promise.all(e.getAnimations({ subtree: true }).map((a) => a.finished)).then(() => undefined))
 
 /** How tall the screen the pages fill is. */
 const screen = (page: Page) => page.locator('.p-root').evaluate((e) => e.getBoundingClientRect().height)

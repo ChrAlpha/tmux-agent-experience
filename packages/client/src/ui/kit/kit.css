@@ -388,6 +388,16 @@
       inset 0 0 0 1px var(--accent),
       0 0 0 3px var(--accent-ring);
   }
+  /* A field a failure names says so, in the colour of what failed. */
+  .field[aria-invalid="true"] {
+    box-shadow: inset 0 0 0 1px var(--failed);
+  }
+  .field[aria-invalid="true"]:focus,
+  .field[aria-invalid="true"]:focus-visible {
+    box-shadow:
+      inset 0 0 0 1px var(--failed),
+      0 0 0 3px var(--failed-tint);
+  }
   .field-pill {
     border-radius: calc(var(--h-ctl) / 2);
     padding: 8px 16px;

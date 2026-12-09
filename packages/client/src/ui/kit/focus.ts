@@ -3,8 +3,12 @@
 // place.
 
 // nowhere says whether the focus fell out of what the page shows, as it
-// does when what held it goes.
-export const nowhere = () => !document.activeElement || document.activeElement === document.body
+// does when what held it goes, or is going: a part that leaves turns inert
+// at once, and the browser takes the focus out of it only a frame later.
+export const nowhere = () => {
+  const at = document.activeElement
+  return !at || at === document.body || !!at.closest('[inert]')
+}
 
 // focusOn gives the focus to what shows, where it is on the screen.
 export const focusOn = (el: Element | null | undefined) =>
