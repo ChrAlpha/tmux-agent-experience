@@ -53,8 +53,10 @@
   .turn-c + .turn:not(.turn-c) {
     margin-top: 24px;
   }
-  .turn-c:hover {
-    background: var(--row-hover);
+  @media (hover: hover) {
+    .turn-c:hover {
+      background: var(--row-hover);
+    }
   }
   .tc-1 {
     display: flex;
@@ -203,8 +205,10 @@
     margin-top: 8px;
     padding: 0 var(--spine);
   }
-  .md a:hover {
-    text-decoration: underline;
+  @media (hover: hover) {
+    .md a:hover {
+      text-decoration: underline;
+    }
   }
   .md:not(.copies) .code-copy {
     display: none;
@@ -296,8 +300,10 @@
     min-height: 34px;
     color: inherit;
   }
-  a.pr-line:hover .pr-tool {
-    text-decoration: underline;
+  @media (hover: hover) {
+    a.pr-line:hover .pr-tool {
+      text-decoration: underline;
+    }
   }
   .pr-text {
     display: flex;
@@ -374,10 +380,12 @@
   .ask:not(.is-sel) {
     cursor: pointer;
   }
-  .ask:not(.is-sel):hover {
-    box-shadow:
-      inset 0 0 0 1px var(--faint),
-      var(--shadow-1);
+  @media (hover: hover) {
+    .ask:not(.is-sel):hover {
+      box-shadow:
+        inset 0 0 0 1px var(--faint),
+        var(--shadow-1);
+    }
   }
   .ask-tag {
     display: flex;
@@ -486,8 +494,10 @@
     font-size: 12.5px;
     color: var(--text-2);
   }
-  .ask-full:hover {
-    color: var(--text-1);
+  @media (hover: hover) {
+    .ask-full:hover {
+      color: var(--text-1);
+    }
   }
   .diff-mini {
     border-radius: var(--r-3);
@@ -542,8 +552,10 @@
     text-align: left;
     transition: background-color var(--d-1);
   }
-  button.db-label:hover {
-    background: var(--glass-hover);
+  @media (hover: hover) {
+    button.db-label:hover {
+      background: var(--glass-hover);
+    }
   }
   .db-kind {
     flex: none;

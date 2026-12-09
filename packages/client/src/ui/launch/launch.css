@@ -58,9 +58,13 @@
     vertical-align: baseline;
     transition: box-shadow var(--d-1);
   }
-  .sentence .tok:hover,
   .sentence .tok[aria-expanded="true"] {
     box-shadow: inset 0 0 0 1px var(--accent-ring);
+  }
+  @media (hover: hover) {
+    .sentence .tok:hover {
+      box-shadow: inset 0 0 0 1px var(--accent-ring);
+    }
   }
   .sentence .tok .i {
     color: var(--accent);
@@ -204,8 +208,10 @@
     font-size: 13.5px;
     text-align: left;
   }
-  .lc-row:hover {
-    background: var(--row-hover);
+  @media (hover: hover) {
+    .lc-row:hover {
+      background: var(--row-hover);
+    }
   }
   [data-density="coarse"] .lc-row {
     min-height: 44px;

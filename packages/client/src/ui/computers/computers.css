@@ -196,9 +196,11 @@
     font-size: 12.5px;
     transition: background-color var(--d-1);
   }
-  .disclose:hover {
-    background: var(--row-hover);
-    color: var(--text-1);
+  @media (hover: hover) {
+    .disclose:hover {
+      background: var(--row-hover);
+      color: var(--text-1);
+    }
   }
   .disclose .i {
     transition: rotate var(--d-2) var(--ease);

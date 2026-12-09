@@ -195,9 +195,11 @@
     font-size: 12px;
     font-weight: 600;
   }
-  .toc-h:hover,
-  .toc-row:hover {
-    background: var(--row-hover);
+  @media (hover: hover) {
+    .toc-h:hover,
+    .toc-row:hover {
+      background: var(--row-hover);
+    }
   }
   .toc-row {
     display: flex;
