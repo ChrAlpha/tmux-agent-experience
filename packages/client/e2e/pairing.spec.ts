@@ -868,6 +868,24 @@ test('goes on to what a link names once the computer it names is added', async (
   await expect(adding).toHaveCount(0)
 })
 
+test('has the keyboard on the sheet that adds a computer as it shows, before anything is typed', async ({ page }) => {
+  await paired(page)
+  await page.goto('/')
+  // Where the focus is as the sheet is put on the page, before the browser
+  // paints it, which is as soon as anything could be typed into it.
+  await page.evaluate(() => {
+    const w = window as unknown as { shown?: string }
+    new MutationObserver((_, watching) => {
+      const it = document.querySelector('[role="dialog"]')
+      if (!it) return
+      w.shown = it.contains(document.activeElement) ? 'sheet' : (document.activeElement?.tagName ?? 'nothing')
+      watching.disconnect()
+    }).observe(document.body, { subtree: true, childList: true })
+  })
+  await page.goto('/#/add')
+  await expect.poll(() => page.evaluate(() => (window as unknown as { shown?: string }).shown)).toBe('sheet')
+})
+
 test('keeps the pairing a page made before it worked with several computers', async ({ page }) => {
   const c = await credential()
   await page.addInitScript((c) => {

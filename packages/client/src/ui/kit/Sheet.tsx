@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact'
-import { useEffect, useId, useRef, useState } from 'preact/hooks'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { wide } from '../frame'
 import { IconButton } from './Button'
 import { cls } from './cls'
@@ -31,9 +31,15 @@ export function Sheet({
   // What had the focus, read as the sheet first draws, before the page it
   // covers turns inert and gives the focus up.
   const [opener] = useState(() => document.activeElement)
-  useEffect(() => {
+  // It takes the focus as it is put on the page, before it paints, so
+  // nothing typed into it as it shows goes elsewhere.
+  useLayoutEffect(() => {
     const el = box.current
     ;(el?.querySelector<HTMLElement>('[autofocus]') ?? el)?.focus({ preventScroll: true })
+  }, [])
+  // It gives the focus back after it is gone, once the page it covered is
+  // no longer inert: a layout effect's cleanup runs before that.
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       e.preventDefault()
