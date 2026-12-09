@@ -50,6 +50,20 @@
   .turn + .doc-note {
     margin-top: 16px;
   }
+  /* What comes in as the person reads the turns fades in as it rises a
+     little into place (arrive.tsx). */
+  .doc .is-in {
+    animation: arrive var(--d-2) var(--ease);
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+  .turn {
+    transition: margin-top var(--d-2) var(--ease);
+  }
   .turn-c {
     display: grid;
     gap: 1px;
@@ -62,10 +76,10 @@
   .turn + .turn {
     margin-top: 30px;
   }
-  .turn-c + .turn-c {
+  .turn.is-folded + .turn.is-folded {
     margin-top: 2px;
   }
-  .turn-c + .turn:not(.turn-c) {
+  .turn.is-folded + .turn:not(.is-folded) {
     margin-top: 24px;
   }
   @media (hover: hover) {
@@ -502,7 +516,7 @@
   .course {
     margin-top: 10px;
   }
-  .course > .updates {
+  .course .updates {
     margin-top: 6px;
   }
   [data-density="coarse"] .updates {
@@ -512,11 +526,13 @@
     font-size: 13.5px;
   }
 
-  /* Ask: a request as content */
+  /* Ask: a request as content. Each folds away as it is answered, the
+     room above it with it. */
   .asks {
-    display: grid;
-    gap: 12px;
     margin-top: 16px;
+  }
+  .asks > * + * .ask {
+    margin-top: 12px;
   }
   .asks > .doc-note {
     padding: 0 var(--spine);
@@ -705,7 +721,7 @@
     font-size: 0.95em;
   }
   .other-field {
-    margin-top: 2px;
+    margin-top: 10px;
   }
 
   /* ---- Decision bar and composer */
@@ -868,13 +884,29 @@
     color: var(--ink-demand);
   }
 
-  /* The way back to the end of the turns, over the island */
+  /* The way back to the end of the turns, over the island, which comes
+     as the person reads away from the end and goes as they come back. */
   .to-end {
     position: absolute;
     right: max(var(--gutter), calc(50% - var(--col) / 2 - 52px));
     bottom: calc(16px + var(--island-h, var(--h-island)) + 12px);
     z-index: 4;
-    color: var(--text-2);
+    opacity: 0;
+    scale: 0.9;
+    visibility: hidden;
+    transition:
+      opacity var(--d-2) var(--ease),
+      scale var(--d-2) var(--ease),
+      visibility 0s var(--d-2);
+  }
+  .to-end.is-away {
+    opacity: 1;
+    scale: 1;
+    visibility: visible;
+    transition:
+      opacity var(--d-2) var(--ease),
+      scale var(--d-2) var(--ease-spring),
+      visibility 0s;
   }
   .p-page > .to-end {
     right: 16px;

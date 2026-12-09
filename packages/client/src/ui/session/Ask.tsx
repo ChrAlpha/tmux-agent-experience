@@ -20,9 +20,11 @@ import {
 } from '../../requests'
 import { workingFor } from '../../view'
 import { cls } from '../kit/cls'
+import { Fold } from '../kit/Fold'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Called } from '../naming'
+import { Arrive, In, useArrival } from './arrive'
 import type { Decisions } from './Decision'
 import { Markdown } from './Markdown'
 
@@ -35,8 +37,9 @@ function kindOf(r: Request, questions: number) {
 
 // Ask is a request the session waits on, as what it asks in its turn: the
 // plan as the agent wrote it, its questions with their options to pick, or
-// what a tool would run or change, where, and who waits on it. The one the
-// bar decides is marked; another becomes it once the person reaches for it.
+// what a tool would run or change, where, and who waits on it, which comes
+// in once it is read. The one the bar decides is marked; another becomes it
+// once the person reaches for it.
 export function Ask({
   c,
   s,
@@ -59,6 +62,7 @@ export function Ask({
   // does of a computer that does not answer.
   const unread = !stranded && c.live.value && doc.error
   const choose = () => selected || d.choose(r.id)
+  const a = useArrival()
   let body = null
   if (r.kind === 'plan') {
     const p = plan(input)
@@ -78,7 +82,7 @@ export function Ask({
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: its eyebrow's button takes the keys
     <section
-      class={cls('ask', selected && 'is-sel')}
+      class={cls('ask', selected && 'is-sel', a.fresh && 'is-in')}
       data-request={r.id}
       aria-label={`What it asks${d.open.length > 1 ? `, ${at + 1} of ${d.open.length}` : ''}`}
       onClick={selected ? undefined : choose}
@@ -98,7 +102,9 @@ export function Ask({
         </span>
       </p>
       {unread && <p class="ask-cap is-error">{explain(unread)}</p>}
-      {body}
+      <Arrive.Provider value={a.within}>
+        <In key={body.type === Reading ? 'reading' : 'read'}>{body}</In>
+      </Arrive.Provider>
     </section>
   )
 }
@@ -163,7 +169,9 @@ function Permission({ c, s, input }: { c: Computer; s: Session; input: Record<st
         Full input
         <Icon name="chev-d" size="sm" />
       </button>
-      {full && <pre class="ask-json">{JSON.stringify(input, null, 2)}</pre>}
+      <Fold open={full}>
+        <pre class="ask-json">{JSON.stringify(input, null, 2)}</pre>
+      </Fold>
     </>
   )
 }
@@ -266,8 +274,10 @@ function Questions({
                   <span class="opt-desc">Answer in your own words</span>
                 </span>
               </button>
-              {a.other !== null && <Other value={a.other} set={(other) => set(i, { ...a, other })} />}
             </div>
+            <Fold open={a.other !== null}>
+              <Other value={a.other ?? ''} set={(other) => set(i, { ...a, other })} />
+            </Fold>
           </fieldset>
         )
       })}
