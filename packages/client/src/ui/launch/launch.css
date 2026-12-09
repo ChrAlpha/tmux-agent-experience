@@ -2,22 +2,40 @@
   /* The start sheet: a sentence of tinted words, each of which the person
      may change, what follows from them under it, and Start at its foot. A
      path as long as a phone is wide wraps or ends in an ellipsis: it never
-     widens the sheet. */
+     widens the sheet. Its parts stand apart by the space above each, which
+     one that folds holds inside it, so that the space grows and goes with
+     what it holds. */
   .lc-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
     overflow-wrap: anywhere;
   }
+  .lc-form > * + *,
+  .lc-form > .fold > .fold-in > * {
+    margin-top: 16px;
+  }
+  .lc-form > .fold {
+    margin-top: 0;
+  }
 
-  /* What went wrong, over the foot's buttons. */
+  /* What went wrong, over the foot's buttons, with the space under it. */
   .launch .sh-foot {
     flex-wrap: wrap;
-    row-gap: 10px;
+    row-gap: 0;
+  }
+  .lc-told-fold {
+    flex: 1 0 100%;
   }
   .lc-told {
-    flex: 1 0 100%;
     align-items: center;
+    margin-bottom: 10px;
+    animation: told-in var(--d-2) var(--ease);
+  }
+  @keyframes told-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
   }
   .lc-told .i {
     flex: none;
@@ -56,18 +74,21 @@
     font-size: 17px;
     font-weight: 560;
     vertical-align: baseline;
-    transition: box-shadow var(--d-1);
+    transition:
+      box-shadow var(--d-1),
+      transform var(--d-1) var(--ease);
   }
   .sentence .tok[aria-expanded="true"] {
     box-shadow: inset 0 0 0 1px var(--accent-ring);
   }
   @media (hover: hover) {
-    .sentence .tok:hover {
+    .sentence .tok:hover:not(:disabled) {
       box-shadow: inset 0 0 0 1px var(--accent-ring);
     }
   }
-  .sentence .tok:active {
+  .sentence .tok:active:not(:disabled) {
     box-shadow: inset 0 0 0 1px var(--accent-ring);
+    transform: scale(0.97);
     transition-duration: 0s;
   }
   .sentence .tok .i {
@@ -128,21 +149,22 @@
     min-width: 240px;
   }
 
-  /* The directory picker, open under the sentence: the path, the way up
-     beside it, the way to use it, the directories the path completes in and
-     the places agents ran. */
+  /* The directory picker, which unfolds close under the sentence: the
+     path, the way up beside it, the way to use it, the directories the path
+     completes in and the places agents ran. */
+  .lc-form > .fold > .fold-in > .lc-dirs {
+    margin-top: 10px;
+  }
   .lc-dirs {
     display: grid;
     gap: 8px;
     min-inline-size: 0;
-    margin: -6px 0 0;
+    margin: 0;
     padding: 10px;
     border: 0;
     border-radius: var(--r-5);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line-strong);
-    animation: pop-in var(--d-2) var(--ease);
-    transform-origin: top;
   }
   .lc-path {
     display: flex;
@@ -172,6 +194,13 @@
     min-width: 0;
     text-wrap: balance;
   }
+  /* The computer is asked: said once it takes a moment, not at each step. */
+  .lc-use > .spin {
+    color: var(--text-3);
+    animation:
+      spin 0.7s linear infinite,
+      fade-in var(--d-2) var(--ease) var(--d-2) both;
+  }
   .lc-note.is-failed {
     color: var(--failed);
   }
@@ -199,6 +228,11 @@
     padding: 0;
     overflow: auto;
     list-style: none;
+    transition: opacity var(--d-1);
+  }
+  .lc-list[aria-busy="true"] {
+    opacity: 0.5;
+    transition-delay: var(--d-1);
   }
   .lc-row {
     display: flex;
@@ -318,7 +352,18 @@
   }
 
   /* The choice of where in the repository: a cell each, its radio read and
-     not seen, its ring where the keyboard is. */
+     not seen, its ring where the keyboard is, and the branch of a worktree
+     unfolding under them, the space above it inside it. */
+  .launch .choice {
+    gap: 0;
+  }
+  .launch .choice > * + *,
+  .launch .choice > .fold > .fold-in > * {
+    margin-top: 8px;
+  }
+  .launch .choice > .fold {
+    margin-top: 0;
+  }
   .launch .opt {
     cursor: pointer;
   }

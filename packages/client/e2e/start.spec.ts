@@ -4,15 +4,19 @@ import { expect, type Page } from '@playwright/test'
 import type { Startable } from '../src/contract'
 import {
   api,
+  back,
   desktop,
   docs,
   hold,
+  inbox,
   notices,
   ops,
   paired,
   picked,
   placesAs,
   repository,
+  seen,
+  settled,
   stalled,
   startFailed,
   startIn,
@@ -197,6 +201,45 @@ test('starts an agent from the page, and opens it', async ({ page }) => {
   }
 })
 
+test('raises what it started in place of the sheet, which goes the way it came, and goes back where the sheet was opened', async ({
+  page,
+}) => {
+  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
+  await paired(page)
+  // tmag starts it, and names the session it shows.
+  await page.route(
+    (url) => url.pathname === '/v2/act',
+    (route) =>
+      route.fulfill({
+        json: {
+          schema: 'tmag/v2',
+          seq: 1,
+          pane: paneOf(api),
+          session: { id: api.session, agent: 'claude' },
+          dir: session(api)?.cwd,
+        },
+      }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start an agent', exact: true }).click()
+  await expect(sheet(page)).toBeVisible()
+  await expect(startButton(page)).toBeEnabled()
+  await settled(page)
+  const rising = seen(page, '.p-layer.in-up')
+  const going = seen(page, '.ov.out')
+  await startButton(page).click()
+  // The session rises in place of the page the sheet covered, as the sheet
+  // goes down the way it came.
+  expect((await rising).names).toContain('up-in')
+  expect((await going).names).toEqual(expect.arrayContaining(['fade-out', 'sheet-out-p']))
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+  await expect(page.locator('.ov')).toHaveCount(0)
+  // Back goes where the sheet was opened from, not to the sheet.
+  await back(page)
+  await expect(page).toHaveURL(inbox)
+  await expect(sheet(page)).toHaveCount(0)
+})
+
 test('leaves the person where they went while a start they left ends', async ({ page }) => {
   test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
@@ -316,6 +359,7 @@ test('chooses where to start from where agents ran and the directories a path co
   await box.fill(`${work}/d`)
   await expect(listed).toHaveText(['docs'])
   await expect(use).toBeDisabled()
+  await settled(page)
   const aimed = await listed.first().boundingBox()
   const said = page.waitForResponse((r) => new URL(r.url()).searchParams.get('dir') === `${work}/d`)
   check.go()
@@ -796,6 +840,57 @@ test('starts in a worktree of its own where an agent already runs, unless the pe
     await page.getByRole('textbox', { name: 'Directory' }).fill(dir)
     await page.getByRole('button', { name: 'Use this directory' }).click()
     await expect(beside).toBeChecked()
+  })
+})
+
+test('unfolds the branch of a worktree as it is chosen and folds it away, and tells again, at its field, what is still to mend', async ({
+  page,
+}) => {
+  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
+  await paired(page)
+  await repository(api, async () => {
+    await startIn(page, api)
+    const branch = page.getByRole('textbox', { name: 'Branch' })
+    await expect(page.getByRole('radio', { name: 'New worktree' })).toBeChecked()
+    await expect(branch).toBeVisible()
+    await settled(page)
+    const fold = page.locator('.choice .fold')
+    const full = await fold.evaluate((e) => e.getBoundingClientRect().height)
+    // Beside it, the branch folds away from its height to none, and what is
+    // under it moves up with it.
+    const closing = seen(page, '.choice .fold.out')
+    await opt(page, 'Run beside it')
+    const shut = await closing
+    expect(shut.names).toContain('fold-close')
+    expect(shut.height).toBeLessThan(full)
+    await expect(branch).toHaveCount(0)
+    // In a worktree again, it unfolds from none.
+    const opening = seen(page, '.choice .fold')
+    await opt(page, 'New worktree')
+    const grown = await opening
+    expect(grown.names).toContain('fold-open')
+    expect(grown.height).toBeLessThan(full)
+    await expect(branch).toBeVisible()
+    // What is still to mend unfolds over the foot, and marks its field.
+    const telling = seen(page, '.lc-told-fold')
+    await startButton(page).click()
+    expect((await telling).names).toEqual(expect.arrayContaining(['fold-open', 'told-in']))
+    const alert = sheet(page).getByRole('alert')
+    await expect(alert).toHaveText('Name the branch its worktree is for.')
+    await expect(branch).toHaveAttribute('aria-invalid', 'true')
+    await expect(branch).toBeFocused()
+    // Told again, the same words come in again.
+    await alert.evaluate((e) => {
+      e.dataset.before = ''
+    })
+    const again = seen(page, '.lc-told:not([data-before])')
+    await startButton(page).click()
+    expect((await again).names).toContain('told-in')
+    await expect(alert).toHaveText('Name the branch its worktree is for.')
+    // Mending it takes the mark and the words away.
+    await branch.fill('feat/fold')
+    await expect(branch).not.toHaveAttribute('aria-invalid')
+    await expect(alert).toHaveCount(0)
   })
 })
 
