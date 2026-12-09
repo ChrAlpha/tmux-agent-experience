@@ -485,9 +485,14 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
           void start()
         }}
       >
+        {/* Each word the person may change is keyed: the verb becomes a
+            choice once the computer offers an agent that resumes, and the
+            words after it stay the controls they were, a menu open on one
+            included. */}
         <div class="sentence">
           {offer?.resume ? (
             <Token
+              key="verb"
               label={resumed ? 'Resume a conversation it had, change it' : 'Start a new conversation, change it'}
               menu="Start or resume"
               shows={verb}
@@ -503,6 +508,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             <span class="lc-word">{verb}</span>
           )}{' '}
           <Token
+            key="agent"
             label={who ? `Agent ${whoName}, change it` : agents ? 'Agent, choose one' : 'Agent, not known yet'}
             menu="Agents"
             shows={whoName || 'a template'}
@@ -553,7 +559,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
           </button>{' '}
           on{' '}
           {several ? (
-            <Token label={`Computer ${title(c)}, change it`} menu="Computers" shows={title(c)}>
+            <Token key="computer" label={`Computer ${title(c)}, change it`} menu="Computers" shows={title(c)}>
               {able.map((x) => {
                 const off = !x.live.value && !!x.problem.value
                 return (

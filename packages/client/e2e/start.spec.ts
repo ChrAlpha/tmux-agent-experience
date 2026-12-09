@@ -309,12 +309,32 @@ test('leaves the person on the start sheet of another computer while a start the
 
 test('starts on the computer its link names, once that computer says it starts agents', async ({ page }) => {
   test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
+  // Where its agents may start comes when the test lets it.
+  const places = hold()
+  await page.route(
+    (url) => url.pathname === '/two/v2/dirs' && !url.searchParams.has('dir'),
+    async (route) => {
+      await places.held
+      await route.continue()
+    },
+  )
   await paired(page, '', 'two')
   await page.goto('/#/two/start')
   await expect(computerToken(page)).toHaveAccessibleName('Computer two, change it')
+  await expect(agentToken(page)).toHaveAccessibleName('Agent, not known yet')
   // The computers the page works with are the computer's menu, each with its tmag.
   await computerToken(page).click()
-  await expect(page.getByRole('menuitemradio')).toHaveText([/^localhost\s*tmag /, /^two\s*tmag /])
+  const computers = page.getByRole('menu', { name: 'Computers' })
+  await expect(computers.getByRole('menuitemradio')).toHaveText([/^localhost\s*tmag /, /^two\s*tmag /])
+  // The agents it offers, one that resumes among them, turn the sentence's
+  // verb into a choice; every other word stays the control it was, the
+  // menu open on it included.
+  places.go()
+  await expect(verbToken(page)).toBeVisible()
+  await expect(computerToken(page)).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('menu')).toHaveCount(1)
+  await expect(computers.getByRole('menuitemradio')).toHaveText([/^localhost\s*tmag /, /^two\s*tmag /])
+  await expect(computers.getByRole('menuitemradio', { name: /^localhost/ })).toBeFocused()
 })
 
 test('says when a started agent did not get its prompt, and keeps the prompt for it', async ({ page }) => {
