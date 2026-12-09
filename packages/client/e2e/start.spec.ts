@@ -52,6 +52,33 @@ const firstPrompt = (page: Page) => page.getByRole('textbox', { name: 'First pro
 const opt = (page: Page, name: string) =>
   page.locator('label.opt', { has: page.getByRole('radio', { name, exact: true }) }).click()
 
+// atOnce watches what selector matches as the person does what act does,
+// until it shows or goes and a few frames more, and says whether it came,
+// or went, in one frame, with nothing between it and its sheet moving or
+// leaving: what shows by itself, rather than by a press that unfolds it, is
+// simply there, and simply gone. What it holds may change meanwhile, as a
+// read it shows arrives.
+async function atOnce(page: Page, selector: string, act: () => Promise<unknown>) {
+  const watch = await page.evaluateHandle((selector) => {
+    const was = !!document.querySelector(selector)
+    let after = 0
+    return {
+      done: new Promise<boolean>((done) => {
+        const look = () => {
+          const e = document.querySelector<HTMLElement>(selector)
+          for (let a = e; a && !a.matches('.sheet'); a = a.parentElement)
+            if (a.matches('.out, [inert]') || a.getAnimations().length) return done(false)
+          if ((!!e !== was || after) && ++after > 10) return done(true)
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }),
+    }
+  }, selector)
+  await act()
+  return watch.evaluate((w) => w.done)
+}
+
 /** Picks an agent or a template from the sentence's agent. */
 async function agentPick(page: Page, name: string) {
   await agentToken(page).click()
@@ -59,8 +86,9 @@ async function agentPick(page: Page, name: string) {
   await expect(page.getByRole('menu')).toHaveCount(0)
 }
 
-/** Closes the menu a token opened, and leaves the sheet open. */
+/** Closes the menu a token opened, once its first choice has the keyboard, and leaves the sheet open. */
 async function dismiss(page: Page) {
+  await expect(page.getByRole('menu').locator('[role^=menuitem]').first()).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(sheet(page)).toBeVisible()
@@ -133,8 +161,10 @@ test('draws the sheet over the list as a sentence of tokens, and starts with the
   const start = await startButton(page).boundingBox()
   expect(Math.abs((start?.x ?? 0) + (start?.width ?? 0) - ((box?.x ?? 0) + (box?.width ?? 0) - 14))).toBeLessThan(1)
   await expect(sheet(page).locator('.sh-hint')).toContainText(/to start$/)
-  // Cmd or Ctrl with Enter starts, from the prompt too.
+  // Cmd or Ctrl with Enter starts, from the prompt too, once the sheet may
+  // start, as Start does.
   await firstPrompt(page).fill('with the keyboard')
+  await expect(startButton(page)).toBeEnabled()
   await firstPrompt(page).press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter')
   await expect(page.getByRole('alert')).toContainText('not now')
   expect(asked).toEqual([expect.objectContaining({ verb: 'start', text: 'with the keyboard' })])
@@ -230,8 +260,8 @@ test('raises what it started in place of the sheet, which goes the way it came, 
   await startButton(page).click()
   // The session rises in place of the page the sheet covered, as the sheet
   // goes down the way it came.
-  expect((await rising).names).toContain('up-in')
-  expect((await going).names).toEqual(expect.arrayContaining(['fade-out', 'sheet-out-p']))
+  expect((await rising).names).toContain('page-up-in')
+  expect((await going).names).toEqual(expect.arrayContaining(['opacity', 'transform']))
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await expect(page.locator('.ov')).toHaveCount(0)
   // Back goes where the sheet was opened from, not to the sheet.
@@ -279,12 +309,32 @@ test('leaves the person on the start sheet of another computer while a start the
 
 test('starts on the computer its link names, once that computer says it starts agents', async ({ page }) => {
   test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
+  // Where its agents may start comes when the test lets it.
+  const places = hold()
+  await page.route(
+    (url) => url.pathname === '/two/v2/dirs' && !url.searchParams.has('dir'),
+    async (route) => {
+      await places.held
+      await route.continue()
+    },
+  )
   await paired(page, '', 'two')
   await page.goto('/#/two/start')
   await expect(computerToken(page)).toHaveAccessibleName('Computer two, change it')
+  await expect(agentToken(page)).toHaveAccessibleName('Agent, not known yet')
   // The computers the page works with are the computer's menu, each with its tmag.
   await computerToken(page).click()
-  await expect(page.getByRole('menuitemradio')).toHaveText([/^localhost\s*tmag /, /^two\s*tmag /])
+  const computers = page.getByRole('menu', { name: 'Computers' })
+  await expect(computers.getByRole('menuitemradio')).toHaveText([/^localhost\s*tmag /, /^two\s*tmag /])
+  // The agents it offers, one that resumes among them, turn the sentence's
+  // verb into a choice; every other word stays the control it was, the
+  // menu open on it included.
+  places.go()
+  await expect(verbToken(page)).toBeVisible()
+  await expect(computerToken(page)).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('menu')).toHaveCount(1)
+  await expect(computers.getByRole('menuitemradio')).toHaveText([/^localhost\s*tmag /, /^two\s*tmag /])
+  await expect(computers.getByRole('menuitemradio', { name: /^localhost/ })).toBeFocused()
 })
 
 test('says when a started agent did not get its prompt, and keeps the prompt for it', async ({ page }) => {
@@ -338,9 +388,10 @@ test('chooses where to start from where agents ran and the directories a path co
     },
   )
   await startIn(page, api)
-  // Opened from the keyboard, the picker takes what is typed next.
+  // Opened from the keyboard, the picker is there whole at once, as a
+  // list a field completes is, and takes what is typed next.
   await picked(page).focus()
-  await page.keyboard.press('Enter')
+  expect(await atOnce(page, '.lc-dirs', () => page.keyboard.press('Enter'))).toBe(true)
   await expect(picked(page)).toHaveAttribute('aria-expanded', 'true')
   const box = page.getByRole('textbox', { name: 'Directory' })
   await expect(box).toBeFocused()
@@ -380,10 +431,10 @@ test('chooses where to start from where agents ran and the directories a path co
   await expect(picked(page)).toHaveAttribute('aria-expanded', 'false')
   await expect(picked(page)).toBeFocused()
   await expect(sheet(page)).toBeVisible()
-  // Escape closes the picker, not the sheet.
+  // Escape closes the picker, at once, and not the sheet.
   await picked(page).press('Enter')
   await expect(box).toBeFocused()
-  await box.press('Escape')
+  expect(await atOnce(page, '.lc-dirs', () => box.press('Escape'))).toBe(true)
   await expect(box).toHaveCount(0)
   await expect(picked(page)).toBeFocused()
   await expect(sheet(page)).toBeVisible()
@@ -681,8 +732,9 @@ test('resumes a conversation of an agent on its own screen, where the person pic
   await expect(verbToken(page)).toBeVisible()
   await agentPick(page, 'review Claude Code')
   await expect(verbToken(page)).toBeVisible()
-  // Asked for, it takes no prompt and no worktree, and says why.
-  await verbPick(page, 'Resume')
+  // Asked for, it takes no prompt and no worktree, and says why in their
+  // place at once.
+  expect(await atOnce(page, '.lc-form .fld-note', () => verbPick(page, 'Resume'))).toBe(true)
   await expect(verbToken(page)).toHaveAccessibleName('Resume a conversation it had, change it')
   await expect(page.getByRole('heading', { name: 'Resume an agent' })).toBeVisible()
   await expect(firstPrompt(page)).toHaveCount(0)
@@ -694,8 +746,8 @@ test('resumes a conversation of an agent on its own screen, where the person pic
   await startButton(page, 'Resume').click()
   await expect(page.getByRole('alert')).toHaveText('Not started: claude is not on the PATH tmag runs with')
   expect(asked[0]).toEqual({ verb: 'start', template: 'review', dir: cwd, resume: true })
-  // Back to Start, what the person wrote is all there still.
-  await verbPick(page, 'Start')
+  // Back to Start, at once, what the person wrote is all there still.
+  expect(await atOnce(page, '.lc-form textarea', () => verbPick(page, 'Start'))).toBe(true)
   await expect(firstPrompt(page)).toHaveValue('for a new conversation')
   await expect(branch).toHaveValue('feat/resume')
   await verbPick(page, 'Resume')
@@ -836,8 +888,11 @@ test('starts in a worktree of its own where an agent already runs, unless the pe
     await page.getByRole('textbox', { name: 'Directory' }).fill(session(docs)?.cwd ?? '')
     await page.getByRole('button', { name: 'Use this directory' }).click()
     await expect(page.getByRole('radio')).toHaveCount(0)
+    // Back in the repository, the choice is there again at once, as what
+    // follows the directory is.
     await picked(page).click()
-    await page.getByRole('textbox', { name: 'Directory' }).fill(dir)
+    const path = page.getByRole('textbox', { name: 'Directory' })
+    expect(await atOnce(page, '.choice', () => path.fill(dir))).toBe(true)
     await page.getByRole('button', { name: 'Use this directory' }).click()
     await expect(beside).toBeChecked()
   })
@@ -861,34 +916,33 @@ test('unfolds the branch of a worktree as it is chosen and folds it away, and te
     const closing = seen(page, '.choice .fold.out')
     await opt(page, 'Run beside it')
     const shut = await closing
-    expect(shut.names).toContain('fold-close')
+    expect(shut.names).toContain('grid-template-rows')
     expect(shut.height).toBeLessThan(full)
     await expect(branch).toHaveCount(0)
     // In a worktree again, it unfolds from none.
     const opening = seen(page, '.choice .fold')
     await opt(page, 'New worktree')
     const grown = await opening
-    expect(grown.names).toContain('fold-open')
+    expect(grown.names).toContain('grid-template-rows')
     expect(grown.height).toBeLessThan(full)
     await expect(branch).toBeVisible()
-    // What is still to mend unfolds over the foot, and marks its field.
-    const telling = seen(page, '.lc-told-fold')
-    await startButton(page).click()
-    expect((await telling).names).toEqual(expect.arrayContaining(['fold-open', 'told-in']))
+    // What is still to mend shows over the foot at once, and marks its field.
+    expect(await atOnce(page, '.lc-told', () => startButton(page).click())).toBe(true)
     const alert = sheet(page).getByRole('alert')
     await expect(alert).toHaveText('Name the branch its worktree is for.')
     await expect(branch).toHaveAttribute('aria-invalid', 'true')
     await expect(branch).toBeFocused()
-    // Told again, the same words come in again.
+    // Told again, the same words are an alert of their own, which moves no
+    // more than the first.
     await alert.evaluate((e) => {
       e.dataset.before = ''
     })
     const again = seen(page, '.lc-told:not([data-before])')
     await startButton(page).click()
-    expect((await again).names).toContain('told-in')
+    expect((await again).names).toEqual([])
     await expect(alert).toHaveText('Name the branch its worktree is for.')
-    // Mending it takes the mark and the words away.
-    await branch.fill('feat/fold')
+    // Mending it takes the mark and the words away, at once.
+    expect(await atOnce(page, '.lc-told', () => branch.fill('feat/fold'))).toBe(true)
     await expect(branch).not.toHaveAttribute('aria-invalid')
     await expect(alert).toHaveCount(0)
   })

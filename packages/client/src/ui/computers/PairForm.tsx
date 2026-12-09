@@ -33,8 +33,8 @@ export type Begun = 'first' | 'sheet' | 'inline'
 // serves it. A first pairing shows what the address names once it is
 // paired; the address that adds one goes back where the person came from,
 // or on to the link that named it; among the computers, the form closes
-// on the computer it added. What went wrong unfolds under the code, which
-// it marks where the computer refused the code.
+// on the computer it added. What went wrong shows under the code, which it
+// marks where the computer refused the code.
 export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () => void; done?: (c: Computer) => void }) {
   const adding = begun !== 'first'
   const r = route.value
@@ -196,13 +196,11 @@ export function PairForm({ begun, cancel, done }: { begun: Begun; cancel?: () =>
               onInput={(e) => setCode(e.currentTarget.value)}
             />
           </div>
-          <Fold open={!!error}>
-            {error && (
-              <p class="callout is-failed" role="alert">
-                {error.text}
-              </p>
-            )}
-          </Fold>
+          {error && (
+            <p class="callout is-failed" role="alert">
+              {error.text}
+            </p>
+          )}
         </div>
       </div>
       <div class="pair-f">

@@ -54,32 +54,22 @@ function acts(page: Page): string[][] {
   return sent
 }
 
-/** What a key's cap played once pressed: the animations it played as it took is-down, and how long it kept it. */
-interface Pressed {
-  names: string[]
-  held: number
+/** What a key's cap played: the keyframes it ran, and the properties its transitions moved. */
+interface Played {
+  keyframes: string[]
+  transitions: string[]
 }
 
-// pressing watches a key's cap, from before it is pressed, and gives the
-// way to read what it played once it was.
-async function pressing(cap: Locator): Promise<() => Promise<Pressed>> {
-  await cap.evaluate((e: Element & { pressed?: Promise<Pressed> }) => {
-    e.pressed = new Promise((done) => {
-      let from = 0
-      let names: string[] = []
-      const look = new MutationObserver(() => {
-        if (e.classList.contains('is-down')) {
-          from ||= performance.now()
-          names = e.getAnimations().map((a) => (a as CSSAnimation).animationName)
-        } else if (from) {
-          look.disconnect()
-          done({ names, held: performance.now() - from })
-        }
-      })
-      look.observe(e, { attributeFilter: ['class'] })
-    })
+// playing watches a key's cap, from before it is pressed, and gives the
+// way to read what it played since.
+async function playing(cap: Locator): Promise<() => Promise<Played>> {
+  await cap.evaluate((e: HTMLElement & { played?: Played }) => {
+    const played: Played = { keyframes: [], transitions: [] }
+    e.played = played
+    e.addEventListener('animationstart', (a) => played.keyframes.push(a.animationName))
+    e.addEventListener('transitionrun', (t) => played.transitions.push(t.propertyName))
   })
-  return () => cap.evaluate((e: Element & { pressed?: Promise<Pressed> }) => e.pressed as Promise<Pressed>)
+  return () => cap.evaluate((e: HTMLElement & { played?: Played }) => e.played as Played)
 }
 
 // onDesk runs what a test does on a desk's page, 1280 by 800 with a mouse,
@@ -634,7 +624,7 @@ test('types into what a session shows, on the screen the person reads', async ({
   await expect(lineOf(page)).toHaveValue('')
 })
 
-test("plays a key's press and its way back up whole, however short the tap, and presses the key a keyboard types on a desk's screen", async ({
+test("presses a key's cap as any control gives way under a press, and leaves the cap of a key a keyboard types on a desk's screen still", async ({
   page,
   browser,
 }) => {
@@ -643,50 +633,63 @@ test("plays a key's press and its way back up whole, however short the tap, and 
   await open(page, api)
   await page.getByRole('tab', { name: 'Screen' }).click()
   await expect(inkOf(page)).toContainText('ready')
+  // A tap types its key, and plays no keyframes on its cap: the press is
+  // the control's own.
+  const sent = acts(page)
   const esc = keyOf(page, 'Escape')
-  const tapped = await pressing(esc)
+  const tapped = await playing(esc)
   await esc.tap()
-  // It goes down and comes back up over the 240 ms it plays, however soon
-  // the finger left it, and lets it go once played.
-  const { names, held } = await tapped()
-  expect(names).toContain('key-down')
-  expect(held).toBeGreaterThan(200)
-  await expect(esc).not.toHaveClass(/\bis-down\b/)
-  // Where the person asks for less motion, it still takes it, and lets it go at once.
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect(esc).toBeEnabled()
-  const still = await pressing(esc)
-  await esc.tap()
-  expect((await still()).held).toBeLessThan(200)
-  await page.emulateMedia({ reducedMotion: null })
+  await expect.poll(() => sent.flat()).toEqual(['Escape'])
+  expect((await tapped()).keyframes).toEqual([])
   await onDesk(browser, async (desk) => {
     await open(desk, api)
     await desk.getByRole('tab', { name: 'Screen' }).click()
     await expect(inkOf(desk)).toContainText('ready')
-    await expect(keyOf(desk, 'Escape')).toBeEnabled()
+    const cap = keyOf(desk, 'Escape')
+    await expect(cap).toBeEnabled()
+    const sent = acts(desk)
+    // Under the pointer, its cap gives way at once, and its key goes as it
+    // is let go.
+    const at = await cap.boundingBox()
+    if (!at) throw new Error('no cap for Escape')
+    await desk.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await desk.mouse.down()
+    expect(
+      await cap.evaluate((e) => {
+        const s = getComputedStyle(e)
+        return { translate: s.translate, duration: s.transitionDuration.split(',')[0] }
+      }),
+    ).toEqual({ translate: '0px 1px', duration: '0s' })
+    await desk.mouse.up()
+    await expect.poll(() => sent.flat()).toEqual(['Escape'])
+    // A key the keyboard types goes as that key, and its cap does not move,
+    // once the pointer that left it let it go.
     await inkOf(desk).click()
-    const typed = await pressing(keyOf(desk, 'Escape'))
+    await expect(cap).toBeEnabled()
+    const still = (e: Element) =>
+      new Promise<number>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(e.getAnimations().length))))
+    await expect.poll(() => cap.evaluate(still)).toBe(0)
+    const typed = await playing(cap)
     await desk.keyboard.press('Escape')
-    expect((await typed()).names).toContain('key-down')
+    await expect.poll(() => sent.flat()).toEqual(['Escape', 'Escape'])
+    expect(await typed()).toEqual({ keyframes: [], transitions: [] })
   })
 })
 
-test("raises what a session asks out of the tray over a phone's keys, and folds it back into it once answered", async ({
+test("shows what a session asks over a phone's keys while it asks, there at once, and gone at once once answered", async ({
   page,
 }) => {
   await paired(page)
   await open(page, api)
   await page.getByRole('tab', { name: 'Screen' }).click()
   await expect(inkOf(page)).toContainText('ready')
-  const rising = seen(page, '.p-inkbar > .fold')
+  const arriving = seen(page, '.p-inkbar > .strip')
   person(`tmag send ${api.session} block`)
-  expect((await rising).names).toContain('fold-open')
+  expect((await arriving).names).toEqual([])
   await expect(page.locator('.strip .db-kind')).toHaveText('Bash')
   let request = ''
   await expect.poll(() => (request = session(api)?.requests?.[0]?.id ?? '')).not.toBe('')
-  const folding = seen(page, '.p-inkbar > .fold.out')
   person(`tmag answer ${api.session} ${request} allow`)
-  expect((await folding).names).toContain('fold-close')
   await expect(page.locator('.strip')).toHaveCount(0)
   await idle(api)
 })

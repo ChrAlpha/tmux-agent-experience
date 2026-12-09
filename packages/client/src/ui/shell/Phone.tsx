@@ -3,9 +3,6 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { going } from '../../store'
 import { Leaving } from '../kit/leave'
 
-/** How long a page takes to come in, and the one it covers to go. */
-const moveMs = 420
-
 interface Shown {
   key: string
   node: VNode
@@ -21,10 +18,11 @@ interface Moving {
 // from over it, and what waits next rises in place of the one they decided.
 // A page that changes in place, as another lens, changes without moving.
 // The page that leaves stays the page it was, where the person left it,
-// until it is gone, out of reach of the keyboard and of assistive
+// until the layers have moved, out of reach of the keyboard and of assistive
 // technology, and knows it is leaving (`Leaving`). A sheet over the pages
 // leaves them inert.
 export function Phone({ page, pageKey, covered }: { page: VNode; pageKey: string; covered: boolean }) {
+  const root = useRef<HTMLDivElement>(null)
   const last = useRef<Shown | null>(null)
   const moving = useRef<Moving | null>(null)
   const [, settle] = useState(0)
@@ -38,15 +36,19 @@ export function Phone({ page, pageKey, covered }: { page: VNode; pageKey: string
   const m = moving.current && moving.current.was.key !== pageKey ? moving.current : null
   useEffect(() => {
     if (!m) return
-    const t = setTimeout(() => {
-      if (moving.current !== m) return
+    let live = true
+    const moves = [...(root.current?.children ?? [])].flatMap((layer) => layer.getAnimations())
+    void Promise.all(moves.map((a) => a.finished.catch(() => undefined))).then(() => {
+      if (!live || moving.current !== m) return
       moving.current = null
       settle((n) => n + 1)
-    }, moveMs)
-    return () => clearTimeout(t)
+    })
+    return () => {
+      live = false
+    }
   }, [m])
   return (
-    <div class="p-root" inert={covered || undefined}>
+    <div class="p-root" ref={root} inert={covered || undefined}>
       {m && (
         <div key={m.was.key} class={`p-layer p-old out-${m.way}`} inert aria-hidden="true">
           <Leaving.Provider value={true}>{m.was.node}</Leaving.Provider>

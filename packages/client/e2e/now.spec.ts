@@ -83,35 +83,35 @@ const place = (page: Page, dir: string, at = '') =>
     has: page.locator(`a.row-link[href="#/${at ? `${at}/` : ''}d/${encodeURIComponent(dir)}"]`),
   })
 
-// watch records in the page, from now on, the rows it moves by Web
-// Animations, by the sessions their links open, and how many times a frame
-// found an animation of more than a millisecond.
-const watch = (page: Page) =>
-  page.evaluate(() => {
-    const w = window as unknown as { moved: string[]; long: number }
-    w.moved = []
-    w.long = 0
+// moves records in the phone's list, once what moves there has ended, what
+// it moves from then on, on every frame the browser draws however few:
+// each animation and transition that ends, by its keyframes or the
+// property it moves, and what it moves; not what loops while something
+// waits, as a working agent's mark turns. It gives the way to read them.
+async function moves(page: Page) {
+  await page.locator('.p-now').evaluate(async (list) => {
+    const ends = (a: Animation) => Number.isFinite(a.effect?.getComputedTiming().endTime)
+    await Promise.all(
+      list
+        .getAnimations({ subtree: true })
+        .filter(ends)
+        .map((a) => a.finished.catch(() => undefined)),
+    )
+    const w = window as unknown as { moves: string[] }
+    w.moves = []
     const look = () => {
-      for (const a of document.getAnimations()) {
-        if (Number(a.effect?.getComputedTiming().duration) > 1) w.long++
-        const fx = a.effect instanceof KeyframeEffect ? a.effect : null
-        const el = fx?.target
-        if (!(el instanceof HTMLElement) || !el.matches('li.row')) continue
-        if (!fx?.getKeyframes().some((k) => 'transform' in k)) continue
-        const href = el.querySelector('a.row-link')?.getAttribute('href') ?? ''
-        if (!w.moved.includes(href)) w.moved.push(href)
+      for (const a of list.getAnimations({ subtree: true }).filter(ends)) {
+        const what = (a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty ?? 'a script'
+        const on = (a.effect as KeyframeEffect | null)?.target
+        const it = `${what} on ${on?.getAttribute('class') ?? on?.tagName}`
+        if (!w.moves.includes(it)) w.moves.push(it)
       }
       requestAnimationFrame(look)
     }
     requestAnimationFrame(look)
   })
-
-/** What watch recorded. */
-const watched = (page: Page) =>
-  page.evaluate(() => {
-    const w = window as unknown as { moved: string[]; long: number }
-    return { moved: w.moved, long: w.long }
-  })
+  return () => page.evaluate(() => (window as unknown as { moves: string[] }).moves)
+}
 
 // drift follows an agent's row in the page for a while, frame by frame as
 // each was drawn, wherever the list puts it, and gives how far its top
@@ -710,7 +710,7 @@ test('folds the sessions that rest under their count, until the person shows the
   // They unfold from nothing, and fold back to it, over frames.
   const opens = seen(page, 'section[aria-label="Idle"] .fold')
   await fold.click()
-  expect((await opens).names).toContain('fold-open')
+  expect((await opens).names).toContain('grid-template-rows')
   await expect(rest.locator('li.row')).toHaveCount(3)
   await expect(rest.getByRole('heading').getByRole('button', { expanded: true })).toHaveText(/^Idle\s*3$/)
   expect([await head.boundingBox(), await name.boundingBox()]).toEqual(folded)
@@ -727,14 +727,14 @@ test('folds the sessions that rest under their count, until the person shows the
   const folds = seen(page, 'section[aria-label="Idle"] .fold.out')
   await rest.getByRole('button', { expanded: true }).click()
   const folding = await folds
-  expect(folding.names).toContain('fold-close')
+  expect(folding.names).toContain('grid-template-rows')
   expect(folding.height).toBeGreaterThan(0)
   expect(folding.inert).toBe(true)
   await expect(rest.locator('li.row')).toHaveCount(0)
   await expect(fold).toBeVisible()
 })
 
-test('carries a row to the section its session goes to, from where it was, as a section grows in and folds away', async ({
+test('shows a row at once in the section its session goes to, and moves nothing in the list as it changes', async ({
   page,
 }) => {
   await paired(page)
@@ -742,43 +742,17 @@ test('carries a row to the section its session goes to, from where it was, as a 
   await unfold(page)
   const rest = region(page, 'Idle')
   await expect(rest.locator(row(page, docs))).toHaveCount(1)
-  await watch(page)
-  // Working grows in from nothing as its first row comes, which goes there
-  // from where it was among what rests.
-  const grows = seen(page, '.fold:has(> .fold-in > section[aria-label="Working"])')
-  await page.evaluate(() => 0)
-  person(`tmag send ${docs.session} 'sleep for a while'`)
-  expect((await grows).names).toContain('fold-open')
-  const working = region(page, 'Working')
-  await expect(working.locator(row(page, docs))).toHaveCount(1, { timeout: 15_000 })
-  expect((await watched(page)).moved).toContain(`#/s/${docs.session}`)
-  // Its last row gone, to what waits on the person as its turn ends unseen,
-  // it folds away over frames, taking nothing as it goes.
-  const goes = seen(page, '.fold.out:has(> .fold-in > section[aria-label="Working"])')
-  await page.evaluate(() => 0)
-  tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
-  const gone = await goes
-  expect(gone.names).toContain('fold-close')
-  expect(gone.inert).toBe(true)
-  await expect(region(page, 'Needs you').locator(row(page, docs))).toHaveCount(1, { timeout: 15_000 })
-  await expect(page.locator('section[aria-label="Working"]')).toHaveCount(0)
-  await idle(docs)
-})
-
-test('moves no row where the person asks for less motion, and still shows each where it goes', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await paired(page)
-  await page.goto('/')
-  await unfold(page)
-  const rest = region(page, 'Idle')
-  await expect(rest.locator(row(page, docs))).toHaveCount(1)
-  await watch(page)
+  const moved = await moves(page)
+  // Working shows with its first row, which leaves what rests; and goes
+  // with its last, to what waits on the person as its turn ends unseen.
   person(`tmag send ${docs.session} 'sleep for a while'`)
   await expect(region(page, 'Working').locator(row(page, docs))).toHaveCount(1, { timeout: 15_000 })
+  await expect(rest.locator(row(page, docs))).toHaveCount(0)
   tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
   await expect(region(page, 'Needs you').locator(row(page, docs))).toHaveCount(1, { timeout: 15_000 })
+  await expect(region(page, 'Working')).toHaveCount(0)
+  expect(await moved()).toEqual([])
   await idle(docs)
-  expect(await watched(page)).toEqual({ moved: [], long: 0 })
 })
 
 test('keeps the row of a session opened beside the list where it was, under its folded section, as it stops waiting', async ({
@@ -945,7 +919,7 @@ test('offers a new agent and the places agents ran in where none runs', async ({
   await expect(page).toHaveURL(/#\/start$/)
 })
 
-test('folds the places agents left past the first five under the way to show them, which unfolds them from nothing', async ({
+test('folds the places agents left past the first five under the way to show them, which goes as they unfold from nothing', async ({
   page,
 }) => {
   test.skip(!serves('dirs') || !serves('start'), 'tmag lists directories after 0.8.0')
@@ -958,13 +932,24 @@ test('folds the places agents left past the first five under the way to show the
   await page.goto('/')
   const left = region(page, 'Left behind')
   await expect(left.locator('li.row-place')).toHaveCount(5)
-  // The rest grow in from nothing as the way to them folds away.
+  // The rest grow in from nothing, and the way to them is gone in the
+  // first frame they show.
   const opens = seen(page, 'section[aria-label="Left behind"] .fold:has(li.row-place)')
-  const goes = seen(page, 'section[aria-label="Left behind"] .fold.out:has(.row-more)')
+  const both = page.evaluate(
+    () =>
+      new Promise<boolean>((done) => {
+        const look = () => {
+          const left = document.querySelector('section[aria-label="Left behind"]')
+          if (left?.querySelector('.fold li.row-place')) return done(!!left.querySelector('.row-more'))
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      }),
+  )
   await page.evaluate(() => 0)
   await left.getByRole('button', { name: '2 more' }).click()
-  expect((await opens).names).toContain('fold-open')
-  expect((await goes).names).toContain('fold-close')
+  expect((await opens).names).toContain('grid-template-rows')
+  expect(await both).toBe(false)
   await expect(left.locator('li.row-place')).toHaveCount(7)
   await expect(left.getByRole('button', { name: '2 more' })).toHaveCount(0)
 })

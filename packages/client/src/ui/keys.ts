@@ -19,8 +19,9 @@ import { Leaving } from './kit/leave'
 // pane's screen while it has the keyboard.
 const fields = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .terminal'
 
-// What hears keys of its own while it is open: a menu, a dialog.
-const open = '[role=menu], [role=dialog]'
+// What hears keys of its own while it is open: a popover, which is in the
+// page shut too, and a sheet.
+const open = ':popover-open, [role=dialog]:not([popover])'
 
 /** What of a key press the page reads. */
 export type Press = Pick<
@@ -36,7 +37,7 @@ const steps = new Set(['j', 'k'])
 // pressed is the key a press gives the page, where it is the page's to hear:
 // not once something else took it, nor with a modifier, the browser's or
 // the system's, nor while the person types or composes a character, nor
-// while a menu or a dialog is open, nor again while it is held, but for a
+// while a popover or a sheet is open, nor again while it is held, but for a
 // step along a list.
 export function pressed(e: Press): string | undefined {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return undefined
@@ -66,7 +67,7 @@ export type Chord = 'mod+Enter' | 'mod+Backspace' | 'mod+shift+Backspace'
 
 // chorded is the chord a press gives the page: Cmd on Apple's keyboards,
 // Ctrl on others, with Enter, or Backspace, with Shift or not; never while
-// a pane's screen has the keyboard, nor while a menu or a dialog is open,
+// a pane's screen has the keyboard, nor while a popover or a sheet is open,
 // nor again while it is held: a decision is pressed for each request.
 // Backspace edits text in a field, where it is the field's.
 export function chorded(e: Press & Pick<KeyboardEvent, 'shiftKey'>): Chord | undefined {

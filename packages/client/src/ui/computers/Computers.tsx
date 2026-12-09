@@ -56,7 +56,7 @@ export function ComputersSheet() {
           ))}
         </ul>
         <div class="adds">
-          <Fold open={!adding}>
+          {!adding && (
             <Button
               size="sm"
               icon="plus"
@@ -68,7 +68,7 @@ export function ComputersSheet() {
             >
               Add computer
             </Button>
-          </Fold>
+          )}
           <Fold open={adding} class="adds-box">
             <PairForm
               key={opened}
@@ -330,25 +330,17 @@ function Devices({ c }: { c: Computer }) {
   const live = c.live.value
   if (!all) {
     // A computer that does not answer says why above, and is read once it does.
-    // Why a read failed takes the place of the note that it reads, in one
-    // part of the section, so that neither brings the space between parts.
+    // Why a read failed takes the place of the note that it reads.
     if (!live) return null
-    return (
-      <div>
-        <Fold open={!!read.error}>
-          {read.error && (
-            <p class="callout is-failed" role="status">
-              {explain(read.error)}
-            </p>
-          )}
-        </Fold>
-        <Fold open={!read.error}>
-          <p class="fld-note devices-reading" aria-busy="true">
-            <span class="spin" aria-hidden="true" />
-            Reading the devices it admits…
-          </p>
-        </Fold>
-      </div>
+    return read.error ? (
+      <p class="callout is-failed" role="status">
+        {explain(read.error)}
+      </p>
+    ) : (
+      <p class="fld-note devices-reading" aria-busy="true">
+        <span class="spin" aria-hidden="true" />
+        Reading the devices it admits…
+      </p>
     )
   }
 
@@ -389,27 +381,25 @@ function Devices({ c }: { c: Computer }) {
   }
 
   const rows = ordered(all, mine)
-  const revocable = rows.filter((d) => d.id !== mine && !gone.has(d.id))
+  const listed = rows.filter((d) => !gone.has(d.id))
+  const revocable = listed.filter((d) => d.id !== mine)
   const goes = asking ? paired(all, asking.id) : []
   const known = !!asking && fresh(read, asking.after)
   return (
     <div class="cpart" ref={part}>
-      <Fold open={!!read.error}>
-        {read.error && (
-          <p class="callout is-failed" role="status">
-            Not read again: {explain(read.error)}
-          </p>
-        )}
-      </Fold>
+      {read.error && (
+        <p class="callout is-failed" role="status">
+          Not read again: {explain(read.error)}
+        </p>
+      )}
       <ul class={cls('cgroup devices', !live && 'stale')} aria-label={`Devices ${title(c)} admits`}>
-        {rows.map((d) => (
+        {listed.map((d) => (
           <DeviceRow
             key={d.id}
             d={d}
             all={all}
             mine={mine}
             live={live}
-            gone={gone.has(d.id)}
             ask={() => {
               setAsking({ id: d.id, after: c.begun })
               c.loadDevices()
@@ -441,13 +431,11 @@ function Devices({ c }: { c: Computer }) {
 // DeviceRow is a device a computer admits: its label, this device marked;
 // when it was paired and by which; and for another device the way to
 // revoke it, whose confirmation shows in its row while the person asks.
-// One that is gone folds away as it was, its confirmation with it.
 function DeviceRow({
   d,
   all,
   mine,
   live,
-  gone,
   ask,
   confirm,
 }: {
@@ -455,39 +443,34 @@ function DeviceRow({
   all: readonly Device[]
   mine: string
   live: boolean
-  gone: boolean
   ask: () => void
   confirm: ComponentChildren
 }) {
-  const row = useRef<HTMLDivElement>(null)
+  const row = useRef<HTMLLIElement>(null)
   useRefocus(!!confirm, row, '.revoke')
   return (
-    <li class="device" data-id={d.id}>
-      <Fold open={!gone}>
-        <div class="crow" ref={row}>
-          <span class="crow-main">
-            <span class="crow-t">
-              <span class="label">{d.label}</span>
-              {d.id === mine && <span class="pill">this device</span>}
-            </span>
-            <span class="crow-s">{about(d, all, now.value)}</span>
-          </span>
-          {d.id !== mine && (
-            <Button
-              size="sm"
-              class="revoke"
-              aria-label={`Revoke ${d.label}`}
-              hidden={!!confirm}
-              disabled={!live}
-              onClick={ask}
-            >
-              Revoke…
-            </Button>
-          )}
-          <Fold open={!!confirm} class="crow-fold">
-            {confirm}
-          </Fold>
-        </div>
+    <li class="crow device" ref={row} data-id={d.id}>
+      <span class="crow-main">
+        <span class="crow-t">
+          <span class="label">{d.label}</span>
+          {d.id === mine && <span class="pill">this device</span>}
+        </span>
+        <span class="crow-s">{about(d, all, now.value)}</span>
+      </span>
+      {d.id !== mine && (
+        <Button
+          size="sm"
+          class="revoke"
+          aria-label={`Revoke ${d.label}`}
+          hidden={!!confirm}
+          disabled={!live}
+          onClick={ask}
+        >
+          Revoke…
+        </Button>
+      )}
+      <Fold open={!!confirm} class="crow-fold">
+        {confirm}
       </Fold>
     </li>
   )
@@ -528,8 +511,9 @@ function Ids({ rows, mine }: { rows: readonly Device[]; mine: string }) {
 // long it lasts. While the code shows, the devices are read every two
 // seconds, until the device that used it shows. A code that expired says
 // so, and the devices are still read, since a phone may have slept through
-// its use. The box it does this in unfolds as the way to pair another
-// folds away, and folds back into it.
+// its use. The box it does this in unfolds as the way to pair another is
+// pressed, which it takes the place of, and folds away as the person is
+// done.
 function Invite({ c }: { c: Computer }) {
   const [open, setOpen] = useState(false)
   const [label, setLabel] = useState('')
@@ -584,11 +568,11 @@ function Invite({ c }: { c: Computer }) {
   const until = made && new Date(made.expires).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   return (
     <div class="invite adds">
-      <Fold open={step === 'closed'}>
+      {step === 'closed' && (
         <Button ref={opener} size="sm" icon="plus" data-lead disabled={!c.live.value} onClick={() => setOpen(true)}>
           Pair another device
         </Button>
-      </Fold>
+      )}
       <Fold open={step !== 'closed'} class="adds-box">
         <div class="pairing" ref={box}>
           {used ? (
@@ -655,11 +639,11 @@ function Invite({ c }: { c: Computer }) {
                   A new code cancels any unused one, also one made with <span class="mono">tmag auth pair</span>.
                 </p>
               </div>
-              <Fold open={!!error}>
+              {error && (
                 <p class="callout is-failed" role="alert">
                   {error}
                 </p>
-              </Fold>
+              )}
               <div class="pair-f">
                 {busy && <span class="spin" aria-hidden="true" />}
                 <Button kind="plain" onClick={done}>

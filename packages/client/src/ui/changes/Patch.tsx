@@ -247,8 +247,10 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
           })}
         </div>
       )}
+      {/* Keyed, the comment being written stays the box it was as the
+          patch's lines come or go. */}
       {(moved.length > 0 || (mine && editing < 0)) && (
-        <div class="ch-moved">
+        <div key="moved" class="ch-moved">
           <p class="ch-moved-h">Said of lines that changed since</p>
           {moved.map((x, j) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: comments only grow at their end

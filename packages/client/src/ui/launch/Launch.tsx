@@ -190,10 +190,6 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
   const [grab, setGrab] = useState(false)
   const open = d ? (s.opened ?? !d.value) : false
   const was = useRef(open)
-  // Each opening is a picker of its own, which takes the keyboard as the
-  // person opened it, though the last one still folds away.
-  const openings = useRef(0)
-  if (open && !was.current) openings.current++
   useLayoutEffect(() => {
     if (was.current && !open && nowhere()) token.current?.focus({ preventScroll: true })
     was.current = open
@@ -207,7 +203,8 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
     const press = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing) return
       if (apple ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return
-      if (!(e.target as Element | null)?.closest?.('.launch') || document.querySelector('[role=menu]')) return
+      if (!(e.target as Element | null)?.closest?.('.launch') || document.querySelector('[role=menu]:popover-open'))
+        return
       e.preventDefault()
       submit.current()
     }
@@ -450,22 +447,20 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
       onClose={close}
       foot={
         <>
-          {/* What went wrong unfolds over the foot's buttons, and comes in
-              again each time it is told, so a press that tells the same
-              thing again shows it did something. */}
-          <Fold open={!!error} class="lc-told-fold">
-            {error && (
-              <div key={told} class={cls('callout lc-told', error.failed ? 'is-failed' : 'is-warn')} role="alert">
-                <Icon name="info" size="sm" />
-                <span class="lc-told-t">{error.text}</span>
-                {madeAt && (
-                  <a class="btn btn-secondary btn-sm" href={hash(madeAt)}>
-                    Open it
-                  </a>
-                )}
-              </div>
-            )}
-          </Fold>
+          {/* What went wrong shows over the foot's buttons, an alert of its
+              own each time it is told, so that the same words told again
+              are said again. */}
+          {error && (
+            <div key={told} class={cls('callout lc-told', error.failed ? 'is-failed' : 'is-warn')} role="alert">
+              <Icon name="info" size="sm" />
+              <span class="lc-told-t">{error.text}</span>
+              {madeAt && (
+                <a class="btn btn-secondary btn-sm" href={hash(madeAt)}>
+                  Open it
+                </a>
+              )}
+            </div>
+          )}
           {desk && (
             <span class="sh-hint" aria-hidden="true">
               <kbd>{mod}</kbd>
@@ -490,9 +485,14 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
           void start()
         }}
       >
+        {/* Each word the person may change is keyed: the verb becomes a
+            choice once the computer offers an agent that resumes, and the
+            words after it stay the controls they were, a menu open on one
+            included. */}
         <div class="sentence">
           {offer?.resume ? (
             <Token
+              key="verb"
               label={resumed ? 'Resume a conversation it had, change it' : 'Start a new conversation, change it'}
               menu="Start or resume"
               shows={verb}
@@ -508,6 +508,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             <span class="lc-word">{verb}</span>
           )}{' '}
           <Token
+            key="agent"
             label={who ? `Agent ${whoName}, change it` : agents ? 'Agent, choose one' : 'Agent, not known yet'}
             menu="Agents"
             shows={whoName || 'a template'}
@@ -558,7 +559,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
           </button>{' '}
           on{' '}
           {several ? (
-            <Token label={`Computer ${title(c)}, change it`} menu="Computers" shows={title(c)}>
+            <Token key="computer" label={`Computer ${title(c)}, change it`} menu="Computers" shows={title(c)}>
               {able.map((x) => {
                 const off = !x.live.value && !!x.problem.value
                 return (
@@ -576,9 +577,9 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             <span class="lc-word">{title(c)}</span>
           )}
         </div>
-        <Fold open={open}>
+        {open && (
           <Dirs
-            key={`${instanceOf(c) ?? c.name} ${openings.current}`}
+            key={instanceOf(c) ?? c.name}
             id={ids.dir}
             c={c}
             value={value}
@@ -588,14 +589,14 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             onChoose={() => setSheet((now) => ({ ...now, ...placed(now) }))}
             onClose={() => act({ opened: false })}
           />
-        </Fold>
-        <Fold open={lists && !!agents && !agents.length}>
+        )}
+        {lists && !!agents && !agents.length && (
           <p class="callout is-warn lc-lacks">
             <Icon name="info" size="sm" />
             <span>None of Claude Code, Codex, Pi or oh-my-pi is on the PATH tmag runs with on {title(c)}.</span>
           </p>
-        </Fold>
-        <Fold open={!!who && 'template' in who && !lists}>
+        )}
+        {!!who && 'template' in who && !lists && (
           <label class="fld">
             <span class="fld-l">Template</span>
             <input
@@ -609,8 +610,8 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
               onInput={(e) => act({ template: e.currentTarget.value })}
             />
           </label>
-        </Fold>
-        <Fold open={others.length > 0}>
+        )}
+        {others.length > 0 && (
           <p class={cls('callout lc-beside', !branching && 'is-warn')}>
             <Icon name="info" size="sm" />
             <span>
@@ -620,8 +621,8 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
                 : ': both will edit the same files.'}
             </span>
           </p>
-        </Fold>
-        <Fold open={offered}>
+        )}
+        {offered && (
           <div class="choice" role="radiogroup" aria-label="Where in the repository">
             <Opt
               name={`${form}-tree`}
@@ -658,16 +659,13 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
               </label>
             </Fold>
           </div>
-        </Fold>
-        <Fold open={resumed}>
-          {offer && (
-            <p class="fld-note" id={ids.resume}>
-              {agentName(offer.agent)} lists its conversations on its screen, which opens next: pick one there. A resume
-              takes no first prompt or worktree.
-            </p>
-          )}
-        </Fold>
-        <Fold open={!resumed}>
+        )}
+        {resumed && offer ? (
+          <p class="fld-note" id={ids.resume}>
+            {agentName(offer.agent)} lists its conversations on its screen, which opens next: pick one there. A resume
+            takes no first prompt or worktree.
+          </p>
+        ) : (
           <Prompt
             id={ids.prompt}
             text={text}
@@ -679,7 +677,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
               startEdits.value++
             }}
           />
-        </Fold>
+        )}
       </form>
     </Sheet>
   )
@@ -694,8 +692,7 @@ function checkingOf(c: Computer, dir: string): boolean {
 }
 
 // Token is a word of the sentence the person may change: a tinted capsule
-// that opens a menu under it, at its left, or at its right where the sheet
-// has no room past it.
+// that opens a menu under it.
 function Token({
   label,
   menu,
@@ -711,11 +708,9 @@ function Token({
   mono?: boolean
   children: ComponentChildren
 }) {
-  const [align, setAlign] = useState<'left' | 'right'>('left')
   return (
     <Pop
       class="tokpop"
-      align={align}
       label={menu}
       anchor={(a) => (
         <button
@@ -726,28 +721,17 @@ function Token({
           aria-expanded={a['aria-expanded']}
           aria-haspopup={a['aria-haspopup']}
           disabled={disabled}
-          onClick={(e) => {
-            const box = e.currentTarget.getBoundingClientRect()
-            const room = e.currentTarget.closest('.sh-body')?.getBoundingClientRect()
-            setAlign(room && box.left + 280 > room.right ? 'right' : 'left')
-            a.toggle()
-          }}
+          popovertarget={a.popovertarget}
         >
           <span class="tok-t">{shows ?? label}</span>
           <Icon name="chev-d" size="sm" />
         </button>
       )}
     >
-      <div ref={reveal} class="tokpop-in">
-        {children}
-      </div>
+      <div class="tokpop-in">{children}</div>
     </Pop>
   )
 }
-
-// reveal scrolls the sheet just enough to show a menu that opened past its
-// end.
-const reveal = (el: HTMLElement | null) => el?.closest('.pop')?.scrollIntoView({ block: 'nearest' })
 
 // Opt is one of the few ways a choice may go, as a cell with its words
 // under its name: a radio to assistive technology.

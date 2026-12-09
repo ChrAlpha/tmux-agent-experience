@@ -67,8 +67,10 @@ export function Stage({
       </header>
       <div class={cls('d-stage-body', !!island && 'has-island')} data-lens={lens} ref={body}>
         {children}
+        {/* Keyed, the island stays the one it was, its guard included,
+            whatever the lens above it shows. */}
         {island && (
-          <div class="island-slot" ref={bar}>
+          <div key="island" class="island-slot" ref={bar}>
             {island}
           </div>
         )}
@@ -139,8 +141,9 @@ export function Page({
         {lens && <div class="p-lensrow">{lens}</div>}
         <Notices />
       </header>
+      {/* Keyed, as a stage's island is. */}
       {bottom && (
-        <div class="p-bottom" ref={foot}>
+        <div key="bottom" class="p-bottom" ref={foot}>
           {bottom}
         </div>
       )}

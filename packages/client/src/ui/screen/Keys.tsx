@@ -5,7 +5,6 @@ import type { Key } from '../../contract'
 import { apple } from '../keys'
 import { Kbd } from '../kit/Button'
 import { cls } from '../kit/cls'
-import { play } from '../kit/motion'
 
 /** Why keys wait, if they do: on the computer or its screen, or on keys on their way. */
 export type Wait = 'stale' | 'busy' | undefined
@@ -69,17 +68,6 @@ const thumb: (Cap | 'line')[] = [
 // has the keyboard, or in the line, whose keyboard stays up on a phone.
 const keep = (e: MouseEvent) => e.preventDefault()
 
-// down plays a cap's press and its way back up whole, however short the
-// press was: is-down, from the frame after it, once what the press changed
-// is drawn, the capture key's look among it.
-function down(cap: Element | null | undefined) {
-  if (cap) requestAnimationFrame(() => play(cap, 'is-down'))
-}
-
-/** A key a screen took from a keyboard, which presses its cap in the keys under it, where there is one. */
-export const echo = (device: Element | null, key: string) =>
-  down(device?.querySelector(`.keybar .key[data-key="${CSS.escape(key)}"]`))
-
 function KeyCap({ k, press, wait }: { k: Cap; press: (key: Key) => void; wait: Wait }) {
   return (
     <button
@@ -90,10 +78,7 @@ function KeyCap({ k, press, wait }: { k: Cap; press: (key: Key) => void; wait: W
       title={k.name}
       disabled={!!wait}
       onMouseDown={keep}
-      onClick={(e) => {
-        down(e.currentTarget)
-        press(k.key)
-      }}
+      onClick={() => press(k.key)}
     >
       {k.label}
     </button>
@@ -123,10 +108,7 @@ export function DeskKeys({
           class={cls('key key-cap', capture.on && 'is-on')}
           title={capture.on ? 'Take the keyboard back (Ctrl+])' : 'Give the screen the keyboard (i)'}
           onMouseDown={keep}
-          onClick={(e) => {
-            down(e.currentTarget)
-            capture.toggle()
-          }}
+          onClick={capture.toggle}
         >
           <Kbd>{capture.on ? `${ctrl}]` : 'i'}</Kbd>
           <span class="kc-w">{capture.on ? 'Release' : 'Capture'}</span>
@@ -161,10 +143,7 @@ export function PhoneKeys({
             title="Type a line"
             disabled={!typable}
             onMouseDown={keep}
-            onClick={(e) => {
-              down(e.currentTarget)
-              line()
-            }}
+            onClick={line}
           >
             Aa
           </button>
@@ -218,7 +197,6 @@ export function KeyLine({
       class="keyline"
       onSubmit={(e) => {
         e.preventDefault()
-        down(e.submitter)
         press('Enter')
       }}
     >

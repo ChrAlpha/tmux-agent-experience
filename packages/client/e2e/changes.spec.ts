@@ -177,7 +177,7 @@ test('shows what a branch changed since main and its commits, which unfold and f
     const made = page.getByRole('button', { name: '1 commit' })
     const opening = seen(page, '.fold:has(.commits)')
     await made.click()
-    expect((await opening).names).toContain('fold-open')
+    expect((await opening).names).toContain('grid-template-rows')
     await expect(made).toHaveAttribute('aria-expanded', 'true')
     await expect.poll(() => made.locator('svg.i-chev-d').evaluate((e) => getComputedStyle(e).rotate)).toBe('180deg')
     await expect(page.locator('.commits .c-msg')).toHaveText(['feat: lex, without Old'])
@@ -185,7 +185,7 @@ test('shows what a branch changed since main and its commits, which unfold and f
     await expect(page.locator('.commits .c-at')).toHaveText([/^(now|\d+m)$/])
     const closing = seen(page, '.fold.out:has(.commits)')
     await made.click()
-    expect((await closing).names).toContain('fold-close')
+    expect((await closing).names).toContain('grid-template-rows')
     await expect(page.locator('.commits')).toHaveCount(0)
     // What HEAD committed, and what it has not; how each changed, in words too.
     await expect(listed(page)).toHaveText(['lex.go', 'old.go', 'parse.go'])
@@ -837,12 +837,12 @@ test("keeps a file's head where it was as its patch folds from where it sticks, 
     // The table folds shut and open again.
     const shutting = seen(page, '.toc > .fold.out')
     await toc.locator('.toc-h').click()
-    expect((await shutting).names).toContain('fold-close')
+    expect((await shutting).names).toContain('grid-template-rows')
     await expect(toc.locator('.toc-row')).toHaveCount(0)
     await expect.poll(turned(toc.locator('.toc-h'))).toBe('none')
     const opening = seen(page, '.toc > .fold')
     await toc.locator('.toc-h').click()
-    expect((await opening).names).toContain('fold-open')
+    expect((await opening).names).toContain('grid-template-rows')
     // It takes the person to a file, whose head is marked as they land.
     await toc.locator('.toc-row', { hasText: 'a.go' }).click()
     await expect(a).toHaveClass(/\bis-flash\b/)
@@ -879,7 +879,7 @@ test("keeps a file's head where it was as its patch folds from where it sticks, 
     await expect(line(page, 'func A0() {}')).not.toBeInViewport()
     const folding = seen(page, '.dfile > .fold.out')
     await a.click()
-    expect((await folding).names).toContain('fold-close')
+    expect((await folding).names).toContain('grid-template-rows')
     await expect(line(page, 'func A40() {}')).toHaveCount(0)
     expect(await top()).toBe(0)
     await expect.poll(turned(a)).toBe('none')
@@ -889,19 +889,19 @@ test("keeps a file's head where it was as its patch folds from where it sticks, 
     // Unfolded, its patch grows back under it.
     const unfolding = seen(page, '.dfile:has(> [data-file="a.go"]) > .fold')
     await a.click()
-    expect((await unfolding).names).toContain('fold-open')
+    expect((await unfolding).names).toContain('grid-template-rows')
     await expect(line(page, 'func A0() {}')).toBeVisible()
     // The box a comment is written in grows out of its line; added, the
     // comment lands marked, as the box folds back into the line.
     const growing = seen(page, '.diff .fold')
     await begin(page, 'func A1() {}').click()
-    expect((await growing).names).toContain('fold-open')
+    expect((await growing).names).toContain('grid-template-rows')
     const field = page.getByRole('textbox', { name: 'Comment' })
     await expect(field).toBeFocused()
     await field.fill('name it')
     const closing = seen(page, '.diff .fold.out')
     await field.press('Enter')
-    expect((await closing).names).toContain('fold-close')
+    expect((await closing).names).toContain('grid-template-rows')
     const note = page.locator('.cnote')
     await expect(note).toHaveClass(/\bis-flash\b/)
     await expect(note).not.toHaveClass(/\bis-flash\b/)
@@ -912,59 +912,35 @@ test("keeps a file's head where it was as its patch folds from where it sticks, 
   })
 })
 
-test("slides a phone's file in from the side the person moves to, as a page, and in place where the person asks for less motion", async ({
-  page,
-}) => {
+test("swaps a phone's file, the files beside it and the list in place, with nothing moving", async ({ page }) => {
   test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     writeFileSync(join(dir, 'lex.go'), 'package parse\n\nfunc Lex() {}\n')
     await paired(page)
     await changes(page)
     await expect(listed(page)).toHaveText(['parse.go', 'lex.go'])
-    // A file opened from the list comes in from the right, and so does the
-    // next; the file before, and the list, from the left. What moves past
-    // the column's edge scrolls nothing sideways.
-    const rest = await page.locator('.ch-phone').evaluate((e) => e.getBoundingClientRect().left)
-    const move = async (go: () => Promise<void>) => {
-      const moving = seen(page, '.ch-phone.is-moving')
-      const spill = page.evaluate(
-        () =>
-          new Promise<number>((done) => {
-            const look = () => {
-              const body = document.querySelector('.ch-phone.is-moving')?.closest('.p-body')
-              if (body) done(body.scrollWidth - body.clientWidth)
-              else requestAnimationFrame(look)
-            }
-            requestAnimationFrame(look)
-          }),
-      )
-      await go()
-      const m = await moving
-      expect(m.names).toContain('from-side')
-      expect(await spill).toBeLessThanOrEqual(0)
-      await expect(page.locator('.ch-phone')).not.toHaveClass(/\bis-moving\b/)
-      return m.x - rest
-    }
-    expect(await move(() => row(page, 'parse.go').click())).toBeGreaterThan(0)
-    await expect(page.locator('.fs-name')).toHaveText('parse.go1/2')
-    expect(await move(() => page.getByRole('button', { name: 'Next file' }).click())).toBeGreaterThan(0)
-    await expect(page.locator('.fs-name')).toHaveText('lex.go2/2')
-    expect(await move(() => page.getByRole('button', { name: 'Previous file' }).click())).toBeLessThan(0)
-    expect(await move(() => page.getByRole('button', { name: '2 files' }).click())).toBeLessThan(0)
-    await expect(listed(page)).toHaveText(['parse.go', 'lex.go'])
-    // Where the person asks for less motion, it comes in place.
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    const ran = page.evaluate(
-      () =>
-        new Promise<number>((done) =>
-          document.addEventListener('animationend', (e) => {
-            if ((e.target as Element).classList.contains('ch-phone')) done(e.elapsedTime)
-          }),
-        ),
-    )
+    // A file opened from the list, the next and the one before, and the
+    // list again, each shows at once in place of the last: nothing moves.
+    await page.evaluate(() => {
+      const played: string[] = []
+      const mark = (e: AnimationEvent | TransitionEvent) => {
+        if ((e.target as Element).classList.contains('ch-phone'))
+          played.push('animationName' in e ? e.animationName : e.propertyName)
+      }
+      document.addEventListener('animationstart', mark, true)
+      document.addEventListener('transitionrun', mark, true)
+      Object.assign(window, { played })
+    })
+    const played = () => page.evaluate(() => (window as unknown as { played: string[] }).played)
     await row(page, 'parse.go').click()
-    expect(await ran).toBeLessThan(0.001)
     await expect(page.locator('.fs-name')).toHaveText('parse.go1/2')
+    await page.getByRole('button', { name: 'Next file' }).click()
+    await expect(page.locator('.fs-name')).toHaveText('lex.go2/2')
+    await page.getByRole('button', { name: 'Previous file' }).click()
+    await expect(page.locator('.fs-name')).toHaveText('parse.go1/2')
+    await page.getByRole('button', { name: '2 files' }).click()
+    await expect(listed(page)).toHaveText(['parse.go', 'lex.go'])
+    expect(await played()).toEqual([])
   })
 })
 

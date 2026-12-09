@@ -1,27 +1,31 @@
 import { type ComponentChildren, createContext, type Ref } from 'preact'
-import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useCallback, useContext, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { cls } from './cls'
 import { Icon } from './Icon'
-import { useLeaving } from './leave'
 
 /** Closes the popover that holds what reads it. */
 const Close = createContext<() => void>(() => {})
 
-/** What a popover's anchor is given: whether it is open, the way to open or close it, and its element. */
+/** What a popover's anchor is given: whether it is open, the way to open or close it, and what its control carries. */
 export interface Anchor {
   open: boolean
   toggle: () => void
   ref: Ref<HTMLButtonElement>
+  popovertarget: string
   'aria-expanded': boolean
   'aria-haspopup': 'menu' | 'dialog'
 }
 
-// Pop is a popover under the control that opens it, solid, so it never
+const focusable = '[role^=menuitem], input:not(:disabled), button:not(:disabled)'
+
+// Pop is a popover beside the control that opens it, solid, so it never
 // lays glass on glass: a menu of what may be done, or what the control
-// says more of. It grows out of its control and goes back into it. A press
-// outside it, Escape, or a choice in its menu closes it, and the last two
-// give the focus back to its control. It takes the keys and the focus
-// before it paints, so no key pressed as it shows reaches what holds it.
+// says more of. It is the browser's popover, over everything in the top
+// layer and placed by its anchor, flipped where the window has no room:
+// its control opens and closes it, and a press outside it or Escape closes
+// it too. It grows out of its control's corner and is gone at once when it
+// closes, as a menu goes. A choice in its menu closes it, and that and
+// Escape give the focus back to its control.
 export function Pop({
   anchor,
   children,
@@ -39,71 +43,79 @@ export function Pop({
   class?: string
   label?: string
 }) {
+  const id = useId()
   const [open, setOpen] = useState(false)
-  const box = useRef<HTMLSpanElement>(null)
   const control = useRef<HTMLButtonElement>(null)
   const pop = useRef<HTMLDivElement>(null)
   const close = useCallback(() => {
-    setOpen(false)
+    if (pop.current?.matches(':popover-open')) pop.current.hidePopover()
     control.current?.focus()
   }, [])
+  // The popover says whether it shows, whoever opens or closes it: what it
+  // holds is drawn as it is about to show, before it does, and only while
+  // it shows; once it shows, its first choice, or field, takes the focus,
+  // unless the focus went into it meanwhile.
+  const toggling = (e: { newState: string }) => setOpen(e.newState === 'open')
+  const toggled = (e: { newState: string }) => {
+    const el = pop.current
+    if (e.newState !== 'open' || !el || el.contains(document.activeElement)) return
+    el.querySelector<HTMLElement>(focusable)?.focus({ preventScroll: true })
+  }
+  // Escape closes the popover while it shows, wherever the focus is, and
+  // nothing under it: a sheet it opened on stays.
   useLayoutEffect(() => {
     if (!open) return
-    const first = pop.current?.querySelector<HTMLElement>(
-      '[role^=menuitem], input:not(:disabled), button:not(:disabled)',
-    )
-    first?.focus({ preventScroll: true })
-    const outside = (e: PointerEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        close()
-        return
-      }
-      if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
-      const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]') ?? [])]
-      if (!items.length) return
+    const dismiss = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
       e.preventDefault()
-      const at = items.indexOf(document.activeElement as HTMLElement)
-      const by = e.key === 'ArrowDown' ? 1 : -1
-      items[(at + by + items.length) % items.length]?.focus()
+      e.stopPropagation()
+      close()
     }
-    document.addEventListener('pointerdown', outside, true)
-    document.addEventListener('keydown', key, true)
-    return () => {
-      document.removeEventListener('pointerdown', outside, true)
-      document.removeEventListener('keydown', key, true)
-    }
-  }, [open, menu, close])
-  const { shown, leaving } = useLeaving(open || null, pop)
+    document.addEventListener('keydown', dismiss, true)
+    return () => document.removeEventListener('keydown', dismiss, true)
+  }, [open, close])
+  // Arrows move between a menu's choices.
+  const keys = (e: KeyboardEvent) => {
+    if (!menu || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
+    const items = [...(pop.current?.querySelectorAll<HTMLElement>('[role^=menuitem]') ?? [])]
+    if (!items.length) return
+    e.preventDefault()
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const by = e.key === 'ArrowDown' ? 1 : -1
+    items[(at + by + items.length) % items.length]?.focus()
+  }
   const kind = {
     ref: pop,
-    class: cls('pop', `pop-${align}`, up && 'pop-up', leaving && 'out', name),
-    inert: leaving || undefined,
+    id,
+    popover: 'auto' as const,
+    class: cls('pop', `pop-${align}`, up && 'pop-up', name),
     'aria-label': label,
+    onBeforeToggle: toggling,
+    onToggle: toggled,
+    onKeyDown: keys,
   }
+  const body = open && (
+    <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
+  )
   return (
-    <span class="pop-anchor" ref={box}>
+    <span class="pop-anchor" style={{ '--anchor': `--${id}` }}>
       {anchor({
         open,
-        toggle: () => setOpen((o) => !o),
+        toggle: () => pop.current?.togglePopover(),
         ref: control,
+        popovertarget: id,
         'aria-expanded': open,
         'aria-haspopup': menu ? 'menu' : 'dialog',
       })}
-      {shown &&
-        (menu ? (
-          <div {...kind} role="menu">
-            <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
-          </div>
-        ) : (
-          <div {...kind} role="dialog">
-            <Close.Provider value={close}>{typeof children === 'function' ? children(close) : children}</Close.Provider>
-          </div>
-        ))}
+      {menu ? (
+        <div {...kind} role="menu">
+          {body}
+        </div>
+      ) : (
+        <div {...kind} role="dialog">
+          {body}
+        </div>
+      )}
     </span>
   )
 }

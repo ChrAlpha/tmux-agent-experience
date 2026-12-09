@@ -479,22 +479,37 @@ export interface Seen {
 // what it was some 60 ms later, or on the last frame it showed if it went
 // sooner: its height, the heights of the pages in it, how far it had moved
 // across, the animations it and what it holds played on any of those
-// frames, however few the browser drew, and whether it took any press. It
-// is what moves, which shows only as it does.
+// frames, however few the browser drew (a keyframes' name, or the property
+// a transition moves), and whether it took any press. It is what moves,
+// which shows only as it does. What starts to move while it matches counts
+// too as it starts: a transition a slow frame ran through whole has left
+// its animations by the next frame drawn.
 export const seen = (page: Page, selector: string) =>
   page.evaluate(
     (selector) =>
-      new Promise<Seen>((done) => {
+      new Promise<Seen>((resolve) => {
         let from = 0
         let last: Seen | undefined
         const names = new Set<string>()
+        const starts = (a: Event) => {
+          if (!document.querySelector(selector)?.contains(a.target as Node)) return
+          names.add(a instanceof TransitionEvent ? a.propertyName : (a as AnimationEvent).animationName)
+        }
+        document.addEventListener('transitionrun', starts, true)
+        document.addEventListener('animationstart', starts, true)
+        const done = (s: Seen) => {
+          document.removeEventListener('transitionrun', starts, true)
+          document.removeEventListener('animationstart', starts, true)
+          resolve({ ...s, names: [...names] })
+        }
         const look = (now: number) => {
           const e = document.querySelector<HTMLElement>(selector)
           if (!e && last) return done(last)
           if (e) {
             from ||= now
             const r = e.getBoundingClientRect()
-            for (const a of e.getAnimations({ subtree: true })) names.add((a as CSSAnimation).animationName ?? '')
+            for (const a of e.getAnimations({ subtree: true }))
+              names.add((a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty ?? '')
             last = {
               height: r.height,
               inert: e.inert,

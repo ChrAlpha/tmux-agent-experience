@@ -50,24 +50,6 @@
   .turn + .doc-note {
     margin-top: 16px;
   }
-  /* What comes in as the person reads the turns fades in as it rises a
-     little into place (arrive.tsx). */
-  .doc .is-in {
-    animation: arrive var(--d-2) var(--ease);
-  }
-  @keyframes arrive {
-    from {
-      opacity: 0;
-      translate: 0 6px;
-    }
-  }
-  /* The room around a turn the person opens moves with its folds; room
-     that changes as turns come above another is there at once, so a place
-     kept stays kept. */
-  .turn:has(> .fold.out),
-  .turn:has(> .fold.out) + .turn {
-    transition: margin-top var(--d-2) var(--ease);
-  }
   .turn-c {
     display: grid;
     gap: 1px;
@@ -216,7 +198,6 @@
     color: var(--text-1);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    transition: color var(--d-2) var(--ease);
   }
   .p.is-sent .p-text {
     color: var(--text-2);
@@ -530,12 +511,11 @@
     font-size: 13.5px;
   }
 
-  /* Ask: a request as content. Each folds away as it is answered, the
-     room above it with it. */
+  /* Ask: a request as content, until it is answered. */
   .asks {
     margin-top: 16px;
   }
-  .asks > * + * .ask {
+  .asks > * + .ask {
     margin-top: 12px;
   }
   .asks > .doc-note {
@@ -909,7 +889,7 @@
     visibility: visible;
     transition:
       opacity var(--d-2) var(--ease),
-      scale var(--d-2) var(--ease-spring),
+      scale var(--d-2) var(--ease),
       visibility 0s;
   }
   .p-page > .to-end {

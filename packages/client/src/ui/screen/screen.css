@@ -488,12 +488,4 @@
     pointer-events: none;
     animation: keys-on-their-way 1.1s var(--ease) infinite;
   }
-  @keyframes keys-on-their-way {
-    from {
-      background-position: -40% 0;
-    }
-    to {
-      background-position: 140% 0;
-    }
-  }
 }

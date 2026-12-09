@@ -1,6 +1,6 @@
 import './now.css'
 import { type Signal, signal } from '@preact/signals'
-import type { ComponentChildren, FunctionComponent, VNode } from 'preact'
+import type { ComponentChildren, VNode } from 'preact'
 import { useLayoutEffect, useRef } from 'preact/hooks'
 import type { Computer } from '../../computer'
 import { aparts, tilde } from '../../places'
@@ -26,7 +26,6 @@ import { along, useKeys } from '../keys'
 import { Button, IconButton } from '../kit/Button'
 import { cls } from '../kit/cls'
 import { Fold } from '../kit/Fold'
-import { useFlip } from '../kit/flip'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
@@ -214,7 +213,7 @@ function Grouped() {
           aria-label={`Group by ${label}`}
           aria-expanded={a['aria-expanded']}
           aria-haspopup={a['aria-haspopup']}
-          onClick={a.toggle}
+          popovertarget={a.popovertarget}
         >
           {label}
           <Icon name="chev-d" size={desk ? 'sm' : 'xs'} />
@@ -254,11 +253,9 @@ function Reach() {
 // many rows it holds, its rows, and what follows them; where the person
 // folds it, whether they show, which its whole head toggles, its chevron the
 // one thing that changes there, and the rows that still show folded, under
-// the head. Its head and its count move with the list (useFlip), by its tag,
-// its name unless two sections may share one.
+// the head.
 function Sec({
   label,
-  tag = label,
   name,
   extra,
   count,
@@ -268,7 +265,6 @@ function Sec({
   children,
 }: {
   label: string
-  tag?: string
   name?: ComponentChildren
   extra?: ComponentChildren
   count: number
@@ -284,14 +280,12 @@ function Sec({
       <span class="sec-l">{name ?? label}</span>
       {shows && <Icon name="chev-r" size="sm" class="i-dim" />}
       {extra}
-      <span class="sec-n num" data-face="count">
-        {count}
-      </span>
+      <span class="sec-n num">{count}</span>
     </>
   )
   return (
     <section class="sec" aria-label={label}>
-      <H class={cls('sec-h', shows && 'is-fold')} data-flip={`sec:${tag}`}>
+      <H class={cls('sec-h', shows && 'is-fold')}>
         {shows ? (
           <button type="button" class="sec-t" aria-expanded={open} onClick={() => (shows.value = !open)}>
             {head}
@@ -315,33 +309,10 @@ function Sec({
   )
 }
 
-// Part is a section the list shows while it has rows: it grows in with its
-// first and folds away once its last has gone. The section lists its rows
-// itself, so one that goes leaves it at once, for the list to carry where it
-// goes, while only its head folds away.
-function Part({ shows, of: Of }: { shows: boolean; of: FunctionComponent }) {
-  return (
-    <Fold open={shows}>
-      <Of />
-    </Fold>
-  )
-}
-
-// Lists is what the list shows, in the box its rows move in.
-function Lists() {
-  const box = useRef<HTMLDivElement>(null)
-  useFlip(box)
-  return (
-    <div class="now-list" ref={box}>
-      <Listed />
-    </div>
-  )
-}
-
-// Listed is what the list shows, as it groups it: until any computer
+// Lists is what the list shows, as it groups it: until any computer
 // answers, rows still to come; with none answering, why it shows nothing;
 // with no agent running, that, and where the person may start one again.
-function Listed() {
+function Lists() {
   const k = known()
   if (!k.any) {
     if (k.coming) return <Skeleton />
@@ -389,7 +360,7 @@ function Empty({ starts }: { starts: boolean }) {
   const desk = wide.value
   const places = recent.value.length > 0
   return (
-    <div class="empty" data-flip="empty">
+    <div class="empty">
       <p class="empty-t">Nothing running.</p>
       <p class="empty-s">
         {places
@@ -417,11 +388,8 @@ const paneKey = (b: { c: Computer; p: { server: string; id: string } }) => `${b.
 
 /** What waits on the person, in the order tmag jump goes to it. */
 function NeedsYou() {
-  return <Part shows={waits.value.length > 0} of={Waiting} />
-}
-
-function Waiting() {
   const all = waits.value
+  if (!all.length) return null
   return (
     <Sec label="Needs you" count={all.length}>
       {all.map((e) => (
@@ -437,55 +405,39 @@ const rest = () => {
   return { rows: ps.flatMap((p) => p.rows.map((r) => r.e)), panes: ps.flatMap((p) => p.panes) }
 }
 
-/** What does not wait on the person by state, and the panes of agents that show no session yet. */
-const states = () => {
-  const { rows, panes } = rest()
-  return { ...byState(rows, glyph), panes }
-}
-
 // ByState lists what works, quiet and starting agents among it, then what
 // rests, folded until the person shows it; in each, a session right after
-// the session that started it, set in.
+// the session that started it, set in. Folded, what rests still shows the
+// session the person opened, under its head: a turn that ended unseen comes
+// there as they open it, and stays where they look.
 function ByState() {
-  const { working, idle, panes } = states()
+  const { rows, panes } = rest()
+  const { working, idle } = byState(rows, glyph)
   return (
     <>
-      <Part shows={working.length + panes.length > 0} of={Working} />
-      <Part shows={idle.length > 0} of={Resting} />
+      {working.length + panes.length > 0 && (
+        <Sec label="Working" count={working.length + panes.length}>
+          {working.map(({ e, inset }) => (
+            <SessionRow key={key(e)} e={e} inset={inset} />
+          ))}
+          {panes.map((b) => (
+            <PaneRow key={paneKey(b)} b={b} />
+          ))}
+        </Sec>
+      )}
+      {idle.length > 0 && (
+        <Sec
+          label="Idle"
+          count={idle.length}
+          shows={idleShown}
+          kept={idle.filter(({ e }) => opened(e)).map(({ e }) => <SessionRow key={key(e)} e={e} />)}
+        >
+          {idle.map(({ e, inset }) => (
+            <SessionRow key={key(e)} e={e} inset={inset} />
+          ))}
+        </Sec>
+      )}
     </>
-  )
-}
-
-function Working() {
-  const { working, panes } = states()
-  return (
-    <Sec label="Working" count={working.length + panes.length}>
-      {working.map(({ e, inset }) => (
-        <SessionRow key={key(e)} e={e} inset={inset} />
-      ))}
-      {panes.map((b) => (
-        <PaneRow key={paneKey(b)} b={b} />
-      ))}
-    </Sec>
-  )
-}
-
-// Resting is what rests. Folded, it still shows the session the person
-// opened, under its head: a turn that ended unseen comes here as they open
-// it, and stays where they look.
-function Resting() {
-  const { idle } = states()
-  return (
-    <Sec
-      label="Idle"
-      count={idle.length}
-      shows={idleShown}
-      kept={idle.filter(({ e }) => opened(e)).map(({ e }) => <SessionRow key={key(e)} e={e} />)}
-    >
-      {idle.map(({ e, inset }) => (
-        <SessionRow key={key(e)} e={e} inset={inset} />
-      ))}
-    </Sec>
   )
 }
 
@@ -501,7 +453,6 @@ function ByProject() {
         <Sec
           key={p.key}
           label={p.where.name}
-          tag={`p:${p.key}`}
           count={p.rows.length + p.panes.length}
           extra={
             <>
@@ -536,47 +487,32 @@ function StartIn({ p }: { p: Project }) {
   )
 }
 
-/** What does not wait on the person in teams and on its own, and the panes of agents that show no session yet. */
-const teamed = () => {
-  const { rows, panes } = rest()
-  return { ...byTeam(rows), panes }
-}
-
 // ByTeam lists each session that started others with them right after it,
 // set in, and after one another; then the sessions on their own, with the
 // panes of agents that show no session yet.
 function ByTeam() {
-  const { teams, alone, panes } = teamed()
+  const { rows, panes } = rest()
+  const { teams, alone } = byTeam(rows)
   return (
     <>
-      <Part shows={teams.length > 0} of={Teams} />
-      <Part shows={alone.length + panes.length > 0} of={Alone} />
+      {teams.length > 0 && (
+        <Sec label="Teams" count={teams.length}>
+          {teams.flat().map(({ e, inset }) => (
+            <SessionRow key={key(e)} e={e} inset={inset} />
+          ))}
+        </Sec>
+      )}
+      {alone.length + panes.length > 0 && (
+        <Sec label="On their own" count={alone.length + panes.length}>
+          {alone.map((e) => (
+            <SessionRow key={key(e)} e={e} />
+          ))}
+          {panes.map((b) => (
+            <PaneRow key={paneKey(b)} b={b} />
+          ))}
+        </Sec>
+      )}
     </>
-  )
-}
-
-function Teams() {
-  const { teams } = teamed()
-  return (
-    <Sec label="Teams" count={teams.length}>
-      {teams.flat().map(({ e, inset }) => (
-        <SessionRow key={key(e)} e={e} inset={inset} />
-      ))}
-    </Sec>
-  )
-}
-
-function Alone() {
-  const { alone, panes } = teamed()
-  return (
-    <Sec label="On their own" count={alone.length + panes.length}>
-      {alone.map((e) => (
-        <SessionRow key={key(e)} e={e} />
-      ))}
-      {panes.map((b) => (
-        <PaneRow key={paneKey(b)} b={b} />
-      ))}
-    </Sec>
   )
 }
 
@@ -602,7 +538,6 @@ function ByComputer() {
           <Sec
             key={c.name}
             label={title(c)}
-            tag={`c:${c.name}`}
             name={
               <>
                 <span class={cls('hdot', off && 'is-off')} aria-hidden="true" />
@@ -625,17 +560,13 @@ function ByComputer() {
   )
 }
 
-/** The places agents ran in lately where none runs now. */
+// LeftBehind is the places agents ran in lately where none runs now, one
+// per work tree, latest first, the first few shown and the rest folded
+// until the person shows them; where places name alike, each shows the
+// part of its path that tells it apart.
 function LeftBehind() {
-  return <Part shows={recent.value.length > 0} of={Places} />
-}
-
-// Places is the places agents ran in lately where none runs now, one per
-// work tree, latest first, the first few shown and the rest folded until
-// the person shows them; where places name alike, each shows the part of
-// its path that tells it apart.
-function Places() {
   const all = recent.value
+  if (!all.length) return null
   const paths = all.map(({ c, place }) => tilde(place.dir, c.places.value.value?.home))
   const ends = aparts(all.map(({ w }, i) => ({ name: w.name, path: paths[i] ?? '' })))
   const rows = all.map((l, i) => <PlaceRow key={`${l.c.name}/${l.place.dir}`} l={l} apart={ends.get(i)} />)
@@ -650,9 +581,9 @@ function Places() {
             <Fold open={leftShown.value}>
               <ul class="rows">{rows.slice(shownLeft)}</ul>
             </Fold>
-            <Fold open={!leftShown.value}>
+            {!leftShown.value && (
               <ul class="rows">
-                <li class="row-more-item" data-flip="more">
+                <li class="row-more-item">
                   <button type="button" class="row-link row-more" onClick={() => (leftShown.value = true)}>
                     <span class="row-g" />
                     <span class="row-title">{all.length - shownLeft} more</span>
@@ -660,7 +591,7 @@ function Places() {
                   </button>
                 </li>
               </ul>
-            </Fold>
+            )}
           </>
         )
       }

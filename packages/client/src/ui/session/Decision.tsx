@@ -323,7 +323,7 @@ export function DecisionBar({
       </Button>
     )
     return (
-      <Island class="decision is-out" kind={`${r.id}\u0000out`} label="Decide what it asks">
+      <Island class="decision is-out" label="Decide what it asks">
         {phone ? (
           <>
             <div class="db-r1">
@@ -374,7 +374,7 @@ export function DecisionBar({
       </Button>
     )
     return (
-      <Island class="decision is-note" kind={kind} arming={arming} label="Decide what it asks">
+      <Island class="decision is-note" arming={arming} label="Decide what it asks">
         {phone ? (
           <>
             <div class="db-r1">{input}</div>
@@ -412,7 +412,7 @@ export function DecisionBar({
     </Button>
   )
   return (
-    <Island class="decision" kind={kind} arming={arming} label="Decide what it asks">
+    <Island class="decision" arming={arming} label="Decide what it asks">
       {phone ? (
         <>
           <div class="db-r1">
