@@ -285,17 +285,20 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   turn, and oh-my-pi's extension refuses it as unsupported. Like the agents
   it turns on bracketed paste, so a pasted prompt is one prompt, and ends
   each turn with the reply `answered: LINE` written to the transcript its
-  hooks name, in the agent's format. A prompt `tmag ARGS`, or one whose
-  last line is, typed or through its inbox, or a `{"tool":[…]}` line given
-  to the daemon, runs tmag as the agent's tool, so tmag sees an agent
-  calling, a peer's prompt under tmag's first line included; `/pretool`
-  runs one PreToolUse event, for hook-cost tests, `sleep`, alone or
-  followed by words (or on a peer prompt's last line), starts a turn that
-  only `/end` or an interrupt ends
-  before a minute is up, for tests that act while a turn runs, and `/quit`
-  ends an idle agent and its session, as the agents' own does. The same
-  binary answers `--version` and `plugin …` as a fake host CLI. Plugin
-  tests lay out a TPM directory and serve a local release over `file://`.
+  hooks name, in the agent's format, each line with its time. A prompt
+  `tmag ARGS`, or one whose last line is, typed or through its inbox, or a
+  `{"tool":[…]}` line given to the daemon, runs tmag as the agent's tool,
+  so tmag sees an agent calling, a peer's prompt under tmag's first line
+  included; `/pretool` runs one PreToolUse event, for hook-cost tests,
+  `sleep`, alone or followed by words (or on a peer prompt's last line),
+  starts a turn that only `/end` or an interrupt ends before a minute is
+  up, for tests that act while a turn runs, the words written as it starts
+  as an update, a message on its way that calls a tool (a declared agent
+  holds it with its turn), `/say WORDS` typed while a turn runs writes
+  another, and `/quit` ends an idle agent and its session, as the agents'
+  own does. The same binary answers `--version` and `plugin …` as a fake
+  host CLI. Plugin tests lay out a TPM directory and serve a local release
+  over `file://`.
 - `TestExtensionsReport` runs Pi's and oh-my-pi's extensions on Node.js 22.6
   or later, which strips TypeScript types (skipped without it), through each
   host's events against a fake host, and reads what they ran `tmag hook`
