@@ -207,7 +207,8 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
     const press = (e: KeyboardEvent) => {
       if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing) return
       if (apple ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) return
-      if (!(e.target as Element | null)?.closest?.('.launch') || document.querySelector('[role=menu]')) return
+      if (!(e.target as Element | null)?.closest?.('.launch') || document.querySelector('[role=menu]:popover-open'))
+        return
       e.preventDefault()
       submit.current()
     }

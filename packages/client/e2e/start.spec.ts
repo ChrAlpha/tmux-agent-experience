@@ -133,8 +133,10 @@ test('draws the sheet over the list as a sentence of tokens, and starts with the
   const start = await startButton(page).boundingBox()
   expect(Math.abs((start?.x ?? 0) + (start?.width ?? 0) - ((box?.x ?? 0) + (box?.width ?? 0) - 14))).toBeLessThan(1)
   await expect(sheet(page).locator('.sh-hint')).toContainText(/to start$/)
-  // Cmd or Ctrl with Enter starts, from the prompt too.
+  // Cmd or Ctrl with Enter starts, from the prompt too, once the sheet may
+  // start, as Start does.
   await firstPrompt(page).fill('with the keyboard')
+  await expect(startButton(page)).toBeEnabled()
   await firstPrompt(page).press(process.platform === 'darwin' ? 'Meta+Enter' : 'Control+Enter')
   await expect(page.getByRole('alert')).toContainText('not now')
   expect(asked).toEqual([expect.objectContaining({ verb: 'start', text: 'with the keyboard' })])
