@@ -63,7 +63,8 @@ type Turn struct {
 	Until time.Time `json:"until,omitzero"`
 	// Updates are what the agent wrote in the turn on its way, oldest
 	// first: the text of each of its messages but the one that gives the
-	// reply. EarlierUpdates counts those before them that a read left out.
+	// reply, and the narration Claude Code shows as text. EarlierUpdates
+	// counts those before them that a read left out.
 	Updates        []Update `json:"updates,omitempty"`
 	EarlierUpdates int      `json:"earlier_updates,omitempty"`
 }

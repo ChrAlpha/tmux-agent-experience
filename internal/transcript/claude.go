@@ -1,6 +1,8 @@
 package transcript
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -44,14 +46,15 @@ type claudeOrigin struct {
 // user entries that name the same prompt, as the hooks name it, whatever
 // they hold, with the assistant entries after each, those of subagents
 // (sidechains) aside. Its reply is the text of its last assistant message,
-// once that message ends the turn (claudeMessage), and its updates are the
-// text of each of its other messages. Its prompts are its user entries with
-// an origin, a peer's message (a meta entry), and the queued_command
-// attachments of prompts that arrived while it ran. Tool results,
-// interruption notes, compaction summaries, local commands, scheduled tasks'
-// prompts and other meta entries are no prompts; a run the agent did not
-// answer and no prompt started, such as a local command's, is no turn. It
-// lasts from its first user entry to its last user or assistant entry.
+// once that message ends the turn (claudeMessage), and its updates are what
+// each of its messages narrated (narration) and the text of each but the one
+// that gives the reply. Its prompts are its user entries with an origin, a
+// peer's message (a meta entry), and the queued_command attachments of
+// prompts that arrived while it ran. Tool results, interruption notes,
+// compaction summaries, local commands, scheduled tasks' prompts and other
+// meta entries are no prompts; a run the agent did not answer and no prompt
+// started, such as a local command's, is no turn. It lasts from its first
+// user entry to its last user or assistant entry.
 type claudeTurns struct {
 	turn Turn           // the turn being read, its prompts last first; no ID yet before its last user entry
 	msgs claudeMessages // its messages
@@ -107,7 +110,8 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 func (c *claudeTurns) end() (Turn, bool) { return c.finish() }
 
 // finish gives the turn read, unless it is no turn: its last message gives
-// the reply, when it ends the turn with one, and its others the updates.
+// the reply, when it ends the turn with one, and each message, oldest first,
+// an update of its narration, then one of its text unless that is the reply.
 func (c *claudeTurns) finish() (Turn, bool) {
 	t, msgs := c.turn, c.msgs.list
 	if t.ID == "" || (len(t.Prompts) == 0 && len(msgs) == 0) {
@@ -115,13 +119,17 @@ func (c *claudeTurns) finish() (Turn, bool) {
 	}
 	t.Prompts = reversed(t.Prompts)
 	if len(msgs) > 0 {
-		if t.Reply = msgs[0].reply(); t.Reply != "" {
-			msgs = msgs[1:]
-		}
+		t.Reply = msgs[0].reply()
 	}
-	for _, m := range slices.Backward(msgs) {
-		if text := m.words(); text != "" && m.model != "<synthetic>" {
-			t.Updates = append(t.Updates, Update{Text: text, At: m.at})
+	for i, m := range slices.Backward(msgs) {
+		if m.model == "<synthetic>" {
+			continue
+		}
+		if said := m.narration.words(); said != "" {
+			t.Updates = append(t.Updates, Update{Text: said, At: m.narration.at})
+		}
+		if text := m.text.words(); text != "" && (i > 0 || t.Reply == "") {
+			t.Updates = append(t.Updates, Update{Text: text, At: m.text.at})
 		}
 	}
 	return t, true
@@ -137,26 +145,38 @@ type claudeMessages struct {
 
 // claudeMessage is an assistant message as far as tmag reads it.
 type claudeMessage struct {
-	id    string
-	model string    // the model that wrote it
-	stop  string    // why it stopped
-	text  []string  // its text blocks, last first
-	at    time.Time // when it wrote its first text
+	id        string
+	model     string       // the model that wrote it
+	stop      string       // why it stopped
+	text      claudeBlocks // its text blocks
+	narration claudeBlocks // its thinking blocks that are narration, each trimmed
+}
+
+// claudeBlocks are the text of a message's blocks of one kind, last first,
+// and when it wrote the first of them.
+type claudeBlocks struct {
+	list []string
+	at   time.Time
 }
 
 // add takes an assistant entry, read at, into its message.
 func (ms *claudeMessages) add(e claudeEntry, at time.Time) {
 	var blocks []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type      string `json:"type"`
+		Text      string `json:"text"`
+		Thinking  string `json:"thinking"`
+		Signature string `json:"signature"`
 	}
 	if json.Unmarshal(e.Message.Content, &blocks) != nil {
 		return
 	}
 	m := claudeMessage{id: e.Message.ID, model: e.Message.Model, stop: e.Message.StopReason}
 	for _, b := range slices.Backward(blocks) {
-		if b.Type == "text" && b.Text != "" {
-			m.text, m.at = append(m.text, b.Text), at
+		switch {
+		case b.Type == "text" && b.Text != "":
+			m.text.join(claudeBlocks{[]string{b.Text}, at})
+		case b.Type == "thinking" && narration(b.Thinking, b.Signature):
+			m.narration.join(claudeBlocks{[]string{strings.TrimSpace(b.Thinking)}, at})
 		}
 	}
 	ms.put(m)
@@ -173,9 +193,9 @@ func (ms *claudeMessages) merge(earlier claudeMessages) {
 // holds join it.
 func (ms *claudeMessages) put(m claudeMessage) {
 	if i, ok := ms.ids[m.id]; ok {
-		if held := &ms.list[i]; len(m.text) > 0 {
-			held.text, held.at = append(held.text, m.text...), m.at
-		}
+		held := &ms.list[i]
+		held.text.join(m.text)
+		held.narration.join(m.narration)
 		return
 	}
 	if m.id != "" {
@@ -187,9 +207,16 @@ func (ms *claudeMessages) put(m claudeMessage) {
 	ms.list = append(ms.list, m)
 }
 
-// words is the message's text, its blocks in the order they were written.
-func (m claudeMessage) words() string {
-	parts := slices.Clone(m.text)
+// join takes blocks written before those b holds.
+func (b *claudeBlocks) join(earlier claudeBlocks) {
+	if len(earlier.list) > 0 {
+		b.list, b.at = append(b.list, earlier.list...), earlier.at
+	}
+}
+
+// words is the blocks' text in the order they were written.
+func (b claudeBlocks) words() string {
+	parts := slices.Clone(b.list)
 	slices.Reverse(parts)
 	return strings.Join(parts, "\n\n")
 }
@@ -204,7 +231,68 @@ func (m claudeMessage) reply() string {
 	if m.model == "<synthetic>" || m.stop == "" || m.stop == "tool_use" {
 		return ""
 	}
-	return m.words()
+	return m.text.words()
+}
+
+// narration says whether a thinking block is the model's narration, what it
+// says to the person on its way, which Claude Code shows as it shows text,
+// rather than its reasoning, which comes back empty, or a summary of it,
+// which Claude Code shows folded. As Claude Code 2.1.337 tells them apart, a
+// block is narration when its thinking is not blank and its signature, in
+// standard base64, is a protocol buffer message whose field 2 holds a message
+// whose field 1 holds a message whose field 8 is "narration".
+func narration(thinking, signature string) bool {
+	if strings.TrimSpace(thinking) == "" {
+		return false
+	}
+	b, err := base64.StdEncoding.DecodeString(signature)
+	if err != nil {
+		return false
+	}
+	return string(field(field(field(b, 2), 1), 8)) == "narration"
+}
+
+// field is the value of the last length-delimited field numbered n in the
+// protocol buffer message b, read as Claude Code 2.1.337 reads one: nil when
+// b holds no such field, or does not read whole as fields of the wire types
+// it knows (varint, 64-bit, length-delimited and 32-bit). A nil message holds
+// no field, so a field of a field is nil when either is.
+func field(b []byte, n uint64) []byte {
+	var value []byte
+	for len(b) > 0 {
+		key, k := binary.Uvarint(b)
+		if k <= 0 {
+			return nil
+		}
+		b = b[k:]
+		var size uint64 // bytes of the field's value
+		switch key & 7 {
+		case 0:
+			if _, k = binary.Uvarint(b); k <= 0 {
+				return nil
+			}
+			size = uint64(k)
+		case 1:
+			size = 8
+		case 2:
+			if size, k = binary.Uvarint(b); k <= 0 {
+				return nil
+			}
+			b = b[k:]
+		case 5:
+			size = 4
+		default:
+			return nil
+		}
+		if size > uint64(len(b)) {
+			return nil
+		}
+		if key&7 == 2 && key>>3 == n {
+			value = b[:size]
+		}
+		b = b[size:]
+	}
+	return value
 }
 
 // prompt is a prompt from this origin. A peer's message names its sender,

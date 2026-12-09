@@ -395,8 +395,10 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   line per content block, each with its time and its message's `id`,
   `model` and `stop_reason`, a tool's result at times between two blocks of
   one message; the reply the text of a turn's last message when the model
-  ended the turn with it, and the turn's updates the text of each of its
-  other messages, a subagent's (`isSidechain`) and Claude Code's own
+  ended the turn with it, and the turn's updates the model's narration, a
+  `thinking` block whose `signature` names it narration, which Claude Code
+  shows as it shows text, and the text of each of its messages but the
+  reply's, a subagent's (`isSidechain`) and Claude Code's own
   (`<synthetic>`) aside; every user entry, whatever it holds, belongs to
   the turn its `promptId`, the hooks' `prompt_id`, names; a prompt is a
   user entry with an `origin`, a peer message a meta entry whose

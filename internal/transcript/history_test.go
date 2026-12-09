@@ -1,7 +1,11 @@
 package transcript
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -34,7 +38,7 @@ const (
 	ccAPIError = `{"type":"assistant","isSidechain":false,"isApiErrorMessage":true,"timestamp":"2026-12-09T10:01:50.000Z","message":{"model":"<synthetic>","stop_reason":"stop_sequence","id":"0b8b4f9e-2d1c-4c3f-9a51-6f0e1f9d7a10","role":"assistant","content":[{"type":"text","text":"API Error: 529 Overloaded"}]}}`
 )
 
-// A Claude Code turn's updates are the text of each of its messages but the
+// A Claude Code turn's updates hold the text of each of its messages but the
 // reply's, oldest first, each when it wrote its first text: a message whose
 // blocks a tool's result split is one, and no subagent's message, nor one
 // Claude Code wrote itself, is one. The turn lasts from its prompt to its
@@ -59,6 +63,157 @@ func TestClaudeUpdates(t *testing.T) {
 		turn("", "2026-12-09T10:01:50.000Z", say1, say2))
 	same(t, "a turn of its prompt alone", turnsOf(t, ClaudeJSONL, 5, ccPrompt),
 		turn("", "2026-12-09T10:00:00.000Z"))
+}
+
+// pb is a protocol buffer message, built a field at a time.
+type pb []byte
+
+func (b pb) varint(n, v uint64) pb { return binary.AppendUvarint(binary.AppendUvarint(b, n<<3), v) }
+
+func (b pb) bytes(n uint64, v []byte) pb {
+	return append(binary.AppendUvarint(binary.AppendUvarint(b, n<<3|2), uint64(len(v))), v...)
+}
+
+// signature is a thinking block's signature as Claude Code 2.1.337 writes
+// it: a message whose field 2 holds one whose field 1 holds kind, a message
+// whose field 8 names the block's kind, among other fields of the API's.
+func signature(kind pb) pb {
+	opaque := func(n int) []byte { return bytes.Repeat([]byte{0xa5}, n) }
+	inner := pb{}.bytes(1, kind).bytes(2, opaque(12)).bytes(3, opaque(12)).bytes(4, opaque(48)).bytes(5, opaque(64))
+	return pb{}.varint(1, 4).bytes(2, inner).varint(3, 1)
+}
+
+// kind is the message in a signature that names its block's kind.
+func kind(name string) pb {
+	return pb{}.varint(1, 20).varint(3, 2).varint(7, 1).bytes(8, []byte(name))
+}
+
+// signed is a signature as a transcript holds it, in standard base64.
+func signed(b pb) string { return base64.StdEncoding.EncodeToString(b) }
+
+// ccBlock is a line of block, a block of message id written at at, as
+// Claude Code 2.1.337 writes an assistant message's blocks.
+func ccBlock(id, at, stop, block string) string {
+	return `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T` + at + `Z","thinkingDisplay":"updates","message":{"model":"claude-opus-5-5","stop_reason":"` +
+		stop + `","id":"` + id + `","role":"assistant","content":[` + block + `]}}`
+}
+
+func ccThinking(thinking, sig string) string {
+	b, _ := json.Marshal(map[string]string{"type": "thinking", "thinking": thinking, "signature": sig})
+	return string(b)
+}
+
+func ccText(text string) string {
+	b, _ := json.Marshal(map[string]string{"type": "text", "text": text})
+	return string(b)
+}
+
+// A thinking block Claude Code shows as text, the model's narration, is an
+// update of its message, before the message's text, at the time of its first
+// narration block; the blocks of one message join whatever comes between
+// them. The narration of the message that ends the turn is an update too,
+// and no part of the reply. A thinking block that is no narration is
+// nothing: reasoning, which comes back empty, and the thinking of a model
+// whose signature names no narration, such as a summary or a gateway's.
+func TestClaudeNarration(t *testing.T) {
+	narrated := signed(signature(kind("narration")))
+	result := func(id, at string) string {
+		return `{"type":"user","promptId":"q1","isSidechain":false,"timestamp":"2026-12-09T` + at + `Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `","content":"ok"}]}}`
+	}
+	tool := func(id string) string { return `{"type":"tool_use","id":"` + id + `","name":"Read","input":{}}` }
+	head := []string{
+		ccPrompt,
+		ccBlock("m1", "10:00:04.000", "tool_use", ccThinking("  I will read parse.go first.\n\n", narrated)),
+		ccBlock("m1", "10:00:05.000", "tool_use", ccThinking("", signed(signature(kind("thinking"))))),
+		ccBlock("m1", "10:00:05.500", "tool_use", ccThinking(" \n", narrated)),
+		ccBlock("m1", "10:00:06.000", "tool_use", ccText("Reading it.")),
+		ccBlock("m1", "10:00:07.000", "tool_use", tool("u1")),
+		result("u1", "10:00:08.000"),
+		ccBlock("m1", "10:00:09.000", "tool_use", ccThinking("And its test.", narrated)),
+		ccBlock("m1", "10:00:09.500", "tool_use", tool("u2")),
+		result("u2", "10:00:10.000"),
+		ccBlock("m2", "10:01:00.000", "tool_use", ccThinking("Summing up.", signed(signature(kind("summary"))))),
+		ccBlock("m2", "10:01:00.100", "tool_use", `{"type":"thinking","thinking":"Reasoning of a gateway's model."}`),
+		ccBlock("m2", "10:01:00.200", "tool_use", ccThinking("Reasoning of another.", "not base64!")),
+		ccBlock("m2", "10:01:00.300", "tool_use", ccThinking("Cut short.", signed(signature(kind("narration"))[:20]))),
+		ccBlock("m2", "10:01:01.000", "tool_use", ccText("The off-by-one is in the loop:")),
+		ccBlock("m2", "10:01:02.000", "tool_use", tool("u3")),
+		result("u3", "10:01:30.000"),
+	}
+	end := []string{
+		ccBlock("m3", "10:01:59.000", "end_turn", ccThinking("The tests pass.", narrated)),
+		ccBlock("m3", "10:02:00.000", "end_turn", ccText("Fixed it.")),
+	}
+	updates := []Update{
+		{Text: "I will read parse.go first.\n\nAnd its test.", At: at("2026-12-09T10:00:04.000Z")},
+		{Text: "Reading it.", At: at("2026-12-09T10:00:06.000Z")},
+		{Text: "The off-by-one is in the loop:", At: at("2026-12-09T10:01:01.000Z")},
+	}
+	turn := func(reply, until string, updates ...Update) []Turn {
+		return []Turn{{ID: "q1", Prompts: []Prompt{{Text: "fix the parser"}}, Reply: reply,
+			Since: at("2026-12-09T10:00:00.000Z"), Until: at(until), Updates: updates}}
+	}
+	same(t, "a running turn", turnsOf(t, ClaudeJSONL, 5, head...), turn("", "2026-12-09T10:01:30.000Z", updates...))
+	same(t, "an ended turn", turnsOf(t, ClaudeJSONL, 5, append(head, end...)...),
+		turn("Fixed it.", "2026-12-09T10:02:00.000Z", append(updates, Update{Text: "The tests pass.", At: at("2026-12-09T10:01:59.000Z")})...))
+	if got := last(t, ClaudeJSONL, append(head, end...)...); got != (reply{"q1", "Fixed it."}) {
+		t.Errorf("Last gives %+v", got)
+	}
+
+	alone := []string{
+		ccPrompt,
+		ccBlock("m1", "10:00:04.000", "tool_use", ccThinking("Looking at parse.go.", narrated)),
+		ccBlock("m1", "10:00:05.000", "tool_use", tool("u1")),
+		result("u1", "10:00:06.000"),
+		ccBlock("m2", "10:00:30.000", "end_turn", ccText("Fixed it.")),
+	}
+	same(t, "a turn whose only words on its way are narration", turnsOf(t, ClaudeJSONL, 5, alone...),
+		turn("Fixed it.", "2026-12-09T10:00:30.000Z", Update{Text: "Looking at parse.go.", At: at("2026-12-09T10:00:04.000Z")}))
+}
+
+// A thinking block is narration as Claude Code 2.1.337 tells: its thinking
+// is not blank, and its signature, in standard base64, reads whole as a
+// message whose last length-delimited field 2 reads whole as one whose last
+// length-delimited field 1 reads whole as one whose last length-delimited
+// field 8 is "narration". Fields of every other wire type it knows are
+// skipped; any other wire type, or a value cut short, reads as no message.
+func TestNarration(t *testing.T) {
+	sig := signature(kind("narration"))
+	inner := func(name string) []byte {
+		return pb{}.bytes(1, kind(name))
+	}
+	with := func(b pb, more ...byte) string { return signed(append(bytes.Clone(b), more...)) }
+	for _, c := range []struct {
+		name, thinking, signature string
+		want                      bool
+	}{
+		{"narration", "On it.", signed(sig), true},
+		{"blank narration", " \n\t", signed(sig), false},
+		{"reasoning", "On it.", signed(signature(kind("thinking"))), false},
+		{"a summary", "On it.", signed(signature(kind("summary"))), false},
+		{"no signature", "On it.", "", false},
+		{"not base64", "On it.", "not base64!", false},
+		{"fields of 64 and 32 bits", "On it.", with(sig, 0x49, 1, 2, 3, 4, 5, 6, 7, 8, 0x55, 1, 2, 3, 4), true},
+		{"the last field 2 is narration", "On it.", signed(pb{}.bytes(2, inner("summary")).bytes(2, inner("narration"))), true},
+		{"the last field 2 is not", "On it.", signed(pb{}.bytes(2, inner("narration")).bytes(2, inner("summary"))), false},
+		{"a field 2 that is a varint", "On it.", signed(pb{}.bytes(2, inner("narration")).varint(2, 7)), true},
+		{"the kind in another field", "On it.", signed(pb{}.bytes(2, pb{}.bytes(1, pb{}.bytes(9, []byte("narration"))))), false},
+		{"a group", "On it.", with(sig, 0x0b, 0x0c), false},
+		{"wire type 6", "On it.", with(sig, 0x0e), false},
+		{"wire type 7", "On it.", with(sig, 0x0f), false},
+		{"a length past the end", "On it.", with(sig, 0x12, 0x05, 'a'), false},
+		{"a key with no value", "On it.", with(sig, 0x08), false},
+		{"a key cut short", "On it.", with(sig, 0x80), false},
+		{"a varint too long", "On it.", with(sig, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01), false},
+		{"64 bits cut short", "On it.", with(sig, 0x09, 1, 2, 3), false},
+		{"32 bits cut short", "On it.", with(sig, 0x0d, 1), false},
+		{"a kind that does not read whole", "On it.", signed(signature(append(kind("narration"), 0x0f))), false},
+		{"a field 2 that does not read whole", "On it.", signed(pb{}.bytes(2, append(inner("narration"), 0x0f))), false},
+	} {
+		if got := narration(c.thinking, c.signature); got != c.want {
+			t.Errorf("%s: narration = %v, want %v", c.name, got, c.want)
+		}
+	}
 }
 
 // Lines shaped as Codex 0.174 writes a turn that works a while: each event
