@@ -173,6 +173,21 @@ export const fingered = (control: Locator) =>
     return [y - 21, y + 21].every((at) => e.contains(document.elementFromPoint(x, at)))
   })
 
+/** The room between what a control holds and its edges, on each side. */
+export const room = (control: Locator) =>
+  control.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    const range = document.createRange()
+    range.selectNodeContents(e)
+    const held = range.getBoundingClientRect()
+    return {
+      left: held.left - r.left,
+      right: r.right - held.right,
+      above: held.top - r.top,
+      below: r.bottom - held.bottom,
+    }
+  })
+
 export async function idle(a: Agent) {
   await expect.poll(() => session(a)?.state, { timeout: 15_000 }).toBe('idle')
 }
