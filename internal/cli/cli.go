@@ -39,9 +39,9 @@ Usage:
   tmag inspect  <target> [--json] [--events N] one agent, its open requests, the tool calls it
                                                runs and its recent events
   tmag watch    [--since SEQ]                  JSON lines: snapshot, then events
-  tmag read     <target> [--lines N | --last | --turns N | --turn ID] [--json]
+  tmag read     <target> [--lines N | --last | --turns N [--before ID] | --turn ID] [--json]
                                                recent pane output, the agent's last reply, its last
-                                               turns, or one of them whole
+                                               turns or those before one, or any of them whole
   tmag changes  <target> | --dir DIR [--base REF] [--file PATH] [--json]
                                                what the agent's directory, or DIR, changed against HEAD,
                                                or since it left REF, with its commits; or a file's patch

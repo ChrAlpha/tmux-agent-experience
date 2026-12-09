@@ -207,17 +207,19 @@ func TestReadTakesOneOfLastLinesOrTurns(t *testing.T) {
 		return 0
 	})
 	for query, want := range map[string]string{
-		"last=1":   "read --json --last -- --x",
-		"lines=40": "read --json --lines 40 -- --x",
-		"turns=20": "read --json --turns 20 -- --x",
-		"turns=07": "read --json --turns 7 -- --x",
+		"last=1":               "read --json --last -- --x",
+		"lines=40":             "read --json --lines 40 -- --x",
+		"turns=20":             "read --json --turns 20 -- --x",
+		"turns=07":             "read --json --turns 7 -- --x",
+		"turns=20&before=--t1": "read --json --turns 20 --before=--t1 -- --x",
 	} {
 		got = nil
 		if r := call(s, "GET", "/v2/read?target=--x&"+query, "", c.Token, "", ""); r.Code != 200 || strings.Join(got, " ") != want {
 			t.Errorf("%s: %d %q", query, r.Code, got)
 		}
 	}
-	for _, query := range []string{"", "last=1&turns=2", "lines=5&turns=2", "turns=0", "turns=21", "turns=x", "lines=2001"} {
+	for _, query := range []string{"", "last=1&turns=2", "lines=5&turns=2", "turns=0", "turns=21", "turns=x", "lines=2001",
+		"before=t1", "last=1&before=t1", "lines=5&before=t1", "turn=t2&before=t1"} {
 		got = nil
 		if r := call(s, "GET", "/v2/read?target=a&"+query, "", c.Token, "", ""); r.Code != 400 || got != nil {
 			t.Errorf("%q: %d, ran %q", query, r.Code, got)

@@ -376,10 +376,10 @@ func TestTurnsReadOneSessionAlone(t *testing.T) {
 	if last.ID != "t1" || last.Reply != "hello" {
 		t.Errorf("--last: %+v", last)
 	}
-	s, turns, err := Turns(ctx, store, claudeID, 2)
+	s, turns, earlier, err := Turns(ctx, store, claudeID, 2, "")
 	same("--turns", s, err)
-	if len(turns) != 1 || turns[0].ID != "t1" {
-		t.Errorf("--turns: %+v", turns)
+	if len(turns) != 1 || turns[0].ID != "t1" || earlier == nil || *earlier {
+		t.Errorf("--turns: %+v, earlier %v", turns, earlier)
 	}
 	s, turn, err := Turn(ctx, store, claudeID, "t1")
 	same("--turn", s, err)

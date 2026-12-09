@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -49,9 +50,12 @@ const (
 	codexRan   = `{"timestamp":"t","type":"event_msg","payload":{"type":"item_completed","turn_id":"t2","item":{"type":"CommandExecution","id":"c1","command":["bash","-lc","ls"],"aggregated_output":"UserMessage task_complete","status":"completed","exit_code":0}}}`
 )
 
+// at is the time a transcript line gives as s.
+func at(s string) time.Time { return when(s) }
+
 func turnsOf(t *testing.T, format string, n int, lines ...string) []Turn {
 	t.Helper()
-	got, err := Turns(context.Background(), write(t, lines...), format, n)
+	got, _, err := Turns(context.Background(), write(t, lines...), format, n, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +74,8 @@ func TestClaudeTurns(t *testing.T) {
 		claudeQueued, claudeTyped, claudeResult, claudeFinalA, claudeFinalB, claudeOther}
 	want := []Turn{
 		{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"},
-		{ID: "p2", Prompts: []Prompt{{Text: "second"}, {Text: "also the year"}, {Text: "and the month"}}, Reply: "Found it.\n\nIt is fine."},
+		{ID: "p2", Prompts: []Prompt{{Text: "second"}, {Text: "also the year"}, {Text: "and the month"}}, Reply: "Found it.\n\nIt is fine.",
+			Updates: []Update{{Text: "Let me look."}}},
 	}
 	same(t, "both turns, with what came while the second ran", turnsOf(t, ClaudeJSONL, 5, two...), want)
 	same(t, "the last turn", turnsOf(t, ClaudeJSONL, 1, two...), want[1:])
@@ -92,13 +97,13 @@ func TestClaudeTurns(t *testing.T) {
 		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p3", Prompts: []Prompt{}, Reply: ""}})
 	same(t, "a scheduled task's turn, whose messages are not the turn's before",
 		turnsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudeScheduled, claudeChecking, claudeCheck, claudeChecked, claudeGreen),
-		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p5", Prompts: []Prompt{}, Reply: "The build is green."}})
+		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p5", Prompts: []Prompt{}, Reply: "The build is green.", Updates: []Update{{Text: "Checking."}}}})
 	same(t, "what is recorded under a turn's prompt after it ended",
 		turnsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudePrompt2, claudeFinalA, claudeOther, claudeShell, claudeIdleCompact),
 		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p2", Prompts: []Prompt{{Text: "second"}}, Reply: "Found it."}})
 	same(t, "a running turn with no text yet", turnsOf(t, ClaudeJSONL, 5, claudePrompt1, claudeReply1, claudePrompt2, claudeTool),
 		[]Turn{{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"}, {ID: "p2", Prompts: []Prompt{{Text: "second"}}, Reply: ""}})
-	same(t, "no turn", turnsOf(t, ClaudeJSONL, 5, claudeOther), nil)
+	same(t, "no turn", turnsOf(t, ClaudeJSONL, 5, claudeOther), []Turn{})
 	same(t, "pastes, typed and queued, as they were given",
 		turnsOf(t, ClaudeJSONL, 5, claudePasted, claudeTool, claudePastedQueued, claudePastedReply),
 		[]Turn{{ID: "p6", Prompts: []Prompt{
@@ -145,13 +150,14 @@ func TestCodexTurns(t *testing.T) {
 func TestPiTurns(t *testing.T) {
 	lines := []string{piHeader, piModel, piSystem, piPrompt1, piReply1, piPrompt2, piCall, piResult, piFinal, piCustom}
 	want := []Turn{
-		{ID: "73544b94", Prompts: []Prompt{{Text: "first"}}, Reply: "one"},
-		{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Reply: "Found it.\n\nIt is fine."},
+		{ID: "73544b94", Prompts: []Prompt{{Text: "first"}}, Reply: "one", Since: at("2026-11-10T08:06:24.190Z"), Until: at("2026-11-10T08:06:24.195Z")},
+		{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Reply: "Found it.\n\nIt is fine.", Since: at("2026-11-10T08:07:05.271Z"), Until: at("2026-11-10T08:07:06.000Z"),
+			Updates: []Update{{Text: "Let me look.", At: at("2026-11-10T08:07:05.300Z")}}},
 	}
 	same(t, "both turns", turnsOf(t, PiJSONL, 5, lines...), want)
 	same(t, "the last turn", turnsOf(t, PiJSONL, 1, lines...), want[1:])
 	same(t, "an aborted turn", turnsOf(t, PiJSONL, 1, piHeader, piPrompt1, piReply1, piPrompt2, piAborted),
-		[]Turn{{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}}})
+		[]Turn{{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Since: at("2026-11-10T08:07:05.271Z"), Until: at("2026-11-10T08:07:06.000Z")}})
 }
 
 // Whatever the transcript holds, a turn read stays small: its texts are cut
@@ -181,7 +187,7 @@ func TestTurnsBounds(t *testing.T) {
 		t.Errorf("Last cut the reply to %d bytes, %v", len(whole.Reply), err)
 	}
 	for _, n := range []int{0, MaxTurns + 1} {
-		if _, err := Turns(context.Background(), write(t, claudeOther), ClaudeJSONL, n); err == nil {
+		if _, _, err := Turns(context.Background(), write(t, claudeOther), ClaudeJSONL, n, ""); err == nil {
 			t.Errorf("%d turns read", n)
 		}
 	}
@@ -219,8 +225,8 @@ func TestATurnSaysWhenItsReplyWasCut(t *testing.T) {
 	}
 }
 
-// Whole gives any of the last turns, by its id, with nothing cut, and none
-// older than those.
+// Whole gives any turn the transcript holds by its id, older than the last
+// MaxTurns too, with nothing cut, and ErrNoTurn for an id none has.
 func TestWholeGivesATurnByItsID(t *testing.T) {
 	turn := func(id, prompt, reply string) []string {
 		return []string{
@@ -239,8 +245,11 @@ func TestWholeGivesATurnByItsID(t *testing.T) {
 	if err != nil || got.ID != "p1" || got.Reply != long || got.Cut || len(got.Prompts) != 1 || got.Prompts[0].Text != long {
 		t.Errorf("Whole p1 = %q, reply %d bytes, prompts %d, cut %v, %v", got.ID, len(got.Reply), len(got.Prompts), got.Cut, err)
 	}
-	if _, err := Whole(context.Background(), path, ClaudeJSONL, "p0"); !errors.Is(err, ErrNoTurn) {
-		t.Errorf("a turn older than the last %d: %v", MaxTurns, err)
+	if got, err := Whole(context.Background(), path, ClaudeJSONL, "p0"); err != nil || got.ID != "p0" || got.Reply != "gone" {
+		t.Errorf("a turn older than the last %d: %+v, %v", MaxTurns, got, err)
+	}
+	if _, err := Whole(context.Background(), path, ClaudeJSONL, "nope"); !errors.Is(err, ErrNoTurn) {
+		t.Errorf("a turn the transcript does not hold: %v", err)
 	}
 	if b, _ := json.Marshal(Turn{ID: "x", Prompts: []Prompt{}}); strings.Contains(string(b), "cut") {
 		t.Errorf("a whole turn says cut: %s", b)

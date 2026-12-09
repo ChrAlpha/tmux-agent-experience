@@ -169,7 +169,7 @@ promise is documented in the package, and changes with it.
 | `internal/codexsvc` | One-command client of the Codex daemon's control socket (JSON-RPC over WebSocket) |
 | `internal/inbox` | The socket a session's agent serves for messages and interrupts: dial, proof, Claude Code's envelope and the extension framing, with a declared agent's turns |
 | `internal/answer` | The answer hook's socket, under `/tmp/tmag-<uid>`, its protocol, and the decision it prints for Claude Code |
-| `internal/transcript` | A session's turns, their prompts and replies, read backward from Claude Code's JSONL transcript, Codex's rollout or Pi's session file |
+| `internal/transcript` | A session's turns, their prompts, what the agent wrote on its way (updates), their replies and when they ran, read backward from Claude Code's JSONL transcript, Codex's rollout or Pi's session file, from its end or before a turn named by its id |
 | `internal/eventlog` | Append-only, sequence-numbered event log, and tails that know when they missed events |
 | `internal/fswatch` | Wakes watch and wait on the kernel's word (inotify and pidfd on Linux, kqueue on macOS), polling where it cannot tell |
 | `internal/tmux` | tmux CLI wrapper; sanitises every free-text field |
@@ -285,17 +285,20 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   turn, and oh-my-pi's extension refuses it as unsupported. Like the agents
   it turns on bracketed paste, so a pasted prompt is one prompt, and ends
   each turn with the reply `answered: LINE` written to the transcript its
-  hooks name, in the agent's format. A prompt `tmag ARGS`, or one whose
-  last line is, typed or through its inbox, or a `{"tool":[…]}` line given
-  to the daemon, runs tmag as the agent's tool, so tmag sees an agent
-  calling, a peer's prompt under tmag's first line included; `/pretool`
-  runs one PreToolUse event, for hook-cost tests, `sleep`, alone or
-  followed by words (or on a peer prompt's last line), starts a turn that
-  only `/end` or an interrupt ends
-  before a minute is up, for tests that act while a turn runs, and `/quit`
-  ends an idle agent and its session, as the agents' own does. The same
-  binary answers `--version` and `plugin …` as a fake host CLI. Plugin
-  tests lay out a TPM directory and serve a local release over `file://`.
+  hooks name, in the agent's format, each line with its time. A prompt
+  `tmag ARGS`, or one whose last line is, typed or through its inbox, or a
+  `{"tool":[…]}` line given to the daemon, runs tmag as the agent's tool,
+  so tmag sees an agent calling, a peer's prompt under tmag's first line
+  included; `/pretool` runs one PreToolUse event, for hook-cost tests,
+  `sleep`, alone or followed by words (or on a peer prompt's last line),
+  starts a turn that only `/end` or an interrupt ends before a minute is
+  up, for tests that act while a turn runs, the words written as it starts
+  as an update, a message on its way that calls a tool (a declared agent
+  holds it with its turn), `/say WORDS` typed while a turn runs writes
+  another, and `/quit` ends an idle agent and its session, as the agents'
+  own does. The same binary answers `--version` and `plugin …` as a fake
+  host CLI. Plugin tests lay out a TPM directory and serve a local release
+  over `file://`.
 - `TestExtensionsReport` runs Pi's and oh-my-pi's extensions on Node.js 22.6
   or later, which strips TypeScript types (skipped without it), through each
   host's events against a fake host, and reads what they ran `tmag hook`
@@ -389,20 +392,28 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   socket, that its peer is the agent process, and that a stale session is
   refused while an idle Pi session refuses with `idle`.
 - Transcripts: `internal/transcript` reads Claude Code 2.1.337's JSONL (a
-  line per content block, each with its message's `model` and
-  `stop_reason`, the reply the text of a turn's last message when the model
-  ended the turn with it; every user entry, whatever it holds, belongs to
+  line per content block, each with its time and its message's `id`,
+  `model` and `stop_reason`, a tool's result at times between two blocks of
+  one message; the reply the text of a turn's last message when the model
+  ended the turn with it, and the turn's updates the text of each of its
+  other messages, a subagent's (`isSidechain`) and Claude Code's own
+  (`<synthetic>`) aside; every user entry, whatever it holds, belongs to
   the turn its `promptId`, the hooks' `prompt_id`, names; a prompt is a
   user entry with an `origin`, a peer message a meta entry whose
   `origin.kind` is `peer`, a message that arrives while a turn runs a
   `queued_command` attachment, and a paste the prompt box folded written
-  between `pasted_content` tags), Codex 0.167's rollout
-  (`task_started`, a `UserMessage` item for each prompt, and `task_complete`
-  with `turn_id` and `last_agent_message`), and Pi 1.5.0's and oh-my-pi
-  18.18.6's session files (an entry per message, a user message's entry id
-  naming its turn). Before changing it, run turns and check that `tmag read
-  ID --last` and the last of `tmag read ID --turns N` name the turn `tmag
-  list --json` reports.
+  between `pasted_content` tags), Codex 0.174's rollout (every event with
+  its time and its `turn_id`: `task_started`, a `UserMessage` item for each
+  prompt, an `AgentMessage` item of the `commentary` phase for each update,
+  and `task_complete` with `last_agent_message` or `turn_aborted`; an
+  interrupted turn's items may complete inside the next turn), and Pi
+  1.7.0's and oh-my-pi 18.18.6's session files (an entry per message, each
+  with its time, a user message's entry id naming its turn, and an
+  assistant message that calls a tool written with its `toolCall` blocks
+  and the stop reason `toolUse`). Before changing it, run turns, one with a
+  message on its way, and check that `tmag read ID --last` and the last of
+  `tmag read ID --turns N` name the turn `tmag list --json` reports, and
+  that `--json` gives its updates and times.
 - Clean up afterwards: test threads (`codex delete --force <id>`), session
   transcripts, Pi's and oh-my-pi's scratch homes, scratch servers and
   directories.
