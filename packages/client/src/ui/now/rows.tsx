@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect } from 'preact/hooks'
 import { treeOf } from '../../attention'
 import type { Session, Turn } from '../../contract'
-import { tilde, type Where } from '../../places'
+import { snippet, tilde, type Where } from '../../places'
 import { hash, type Route } from '../../route'
 import {
   type Bare,
@@ -18,7 +18,8 @@ import {
   title,
   whereIs,
 } from '../../store'
-import { agentName, ago, clock, failure, helpers, status, step, ties, unwritten } from '../../view'
+import { lastWord } from '../../turns'
+import { agentName, ago, clock, failure, helpers, run, status, step, ties, unwritten } from '../../view'
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
@@ -39,11 +40,14 @@ const opens = (r: Route, to: Route) => hash(r) === hash(to)
 const current = (s: Session, last: Turn | null): Turn | null => (last && (!s.turn || last.id === s.turn) ? last : null)
 
 // useLast reads a session's last turn for the list as its state or turn
-// changes, and again every second, three times, while the transcript does
-// not show yet the turn tmag reports, or the reply to it once it ended, as
-// Claude Code may write after its Stop hook.
+// changes, or, while it works, what its sessions run says tmag heard from
+// it later, as it does while it writes on its way to its reply; and again
+// every second, three times, while the transcript does not show yet the
+// turn tmag reports, or the reply to it once it ended, as Claude Code may
+// write after its Stop hook.
 function useLast({ c, s }: Entry): Turn | null | undefined {
-  const at = `${s.state}/${s.kind}/${s.turn}`
+  const heard = s.state === 'working' ? run(c.pulse.value.value, s)?.last_hook_at : undefined
+  const at = `${s.state}/${s.kind}/${s.turn}/${heard ?? ''}`
   const last = c.latest(s.id)
   const late = !!s.turn && last !== undefined && (!current(s, last) || (!!last && unwritten(s, [last])))
   useEffect(() => {
@@ -123,9 +127,10 @@ function doing(e: Entry): ComponentChildren[] {
 /**
  * A session's row: named by the window's label the person or a start gave
  * it, else by what it says it works on, else by what its last turn was
- * asked, else by where it runs (its agent, in its project's section). A row
- * set under the session that started it says so only to what reads the
- * page aloud.
+ * asked, else by where it runs (its agent, in its project's section); while
+ * it works, what its agent wrote last on its way, in a line. A row set
+ * under the session that started it says so only to what reads the page
+ * aloud.
  */
 export function SessionRow({
   e,
@@ -152,6 +157,7 @@ export function SessionRow({
   const by = inset ? ties(view, s).find((t) => t.text === 'started by') : undefined
   const several = computers.value.length > 1
   const g = glyph(e)
+  const word = lastWord(s, last)
   return (
     <li class={cls('row', inset && 'inset')} data-glyph={g}>
       <a
@@ -176,6 +182,7 @@ export function SessionRow({
               several && !inProject && title(c),
             ]}
           />
+          {word && <span class="row-word">{snippet(word.text, 200)}</span>}
         </span>
         <When live={live} at={s.since} heard={c.heard.value} />
       </a>

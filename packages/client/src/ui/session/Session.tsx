@@ -8,7 +8,7 @@ import { tilde, type Where } from '../../places'
 import { words } from '../../requests'
 import type { View } from '../../route'
 import { called, computers, glyph, go, now, reviewing, title, waits, whereIs } from '../../store'
-import { agentName, ago, asOf, find, paneOf, shared, status, ties } from '../../view'
+import { agentName, ago, asOf, find, paneOf, run, shared, status, ties } from '../../view'
 import { ChangesLens } from '../changes/Changes'
 import { wide } from '../frame'
 import { mod, useHints, useKeys } from '../keys'
@@ -72,10 +72,14 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
   ])
 
   // The turns are read again whenever the watch reports the session: the
-  // view makes a new object of each session an event or a snapshot reports.
+  // view makes a new object of each session an event or a snapshot reports;
+  // and while it works, once what its sessions run says tmag heard from it
+  // later, as it does while it writes on its way to its reply.
+  const heard = s?.state === 'working' ? run(c.pulse.value.value, s)?.last_hook_at : undefined
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a later word from it is a reason to read its turns again
   useEffect(() => {
     if (s && c.can('read')) c.loadTurns(id)
-  }, [c, id, s])
+  }, [c, id, s, heard])
   // Under a turn that runs, its screen is read again as often as the
   // window's focus says, for what the agent says it works on.
   const watching = lens === 'turns' && s?.state === 'working' && !!pane
