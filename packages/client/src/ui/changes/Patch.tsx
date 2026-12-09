@@ -13,7 +13,7 @@ import { Fold } from '../kit/Fold'
 import { focusOn } from '../kit/focus'
 import { useGrow } from '../kit/grow'
 import { Icon } from '../kit/Icon'
-import { play } from '../kit/play'
+import { play } from '../kit/motion'
 import { hang, lang, nothing, spaced, split } from './files'
 
 /**

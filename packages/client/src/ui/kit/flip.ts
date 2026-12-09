@@ -1,5 +1,6 @@
 import type { RefObject } from 'preact'
 import { useLayoutEffect } from 'preact/hooks'
+import { eases, lasts, still } from './motion'
 
 // useFlip moves what a live list shows as it changes under the person,
 // whatever changed it. What it lists carries `data-flip`, a key it keeps
@@ -59,16 +60,9 @@ const ours = (r: MutationRecord) =>
   [...r.addedNodes, ...r.removedNodes].every((n) => n instanceof HTMLElement && n.classList.contains('flip-ghost'))
 
 function flip(box: HTMLElement): () => void {
-  const css = getComputedStyle(box)
-  // A duration of the tokens, in milliseconds, as the build may write it in seconds.
-  const ms = (name: string) => {
-    const v = css.getPropertyValue(name).trim()
-    return Number.parseFloat(v) * (v.endsWith('ms') ? 1 : 1000)
-  }
-  const [d1, d2, d3] = [ms('--d-1'), ms('--d-2'), ms('--d-3')]
-  const ease = css.getPropertyValue('--ease').trim()
-  const exit = css.getPropertyValue('--ease-exit').trim()
-  const less = matchMedia('(prefers-reduced-motion: reduce)')
+  const [d1, d2, d3] = [lasts(box, '--d-1'), lasts(box, '--d-2'), lasts(box, '--d-3')]
+  const ease = eases(box, '--ease')
+  const exit = eases(box, '--ease-exit')
   const moves = new Map<HTMLElement, Move>()
   let drawn = new Map<string, Drawn>()
   let faces = new Map<string, string>()
@@ -165,7 +159,7 @@ function flip(box: HTMLElement): () => void {
     if (records.every(ours)) return
     const before = drawn
     const els = shown()
-    const calm = less.matches || before.size === 0
+    const calm = still() || before.size === 0
     for (const m of moves.values()) m.anim.cancel()
     moves.clear()
     const at = look(els)

@@ -5,7 +5,7 @@ import type { Key } from '../../contract'
 import { apple } from '../keys'
 import { Kbd } from '../kit/Button'
 import { cls } from '../kit/cls'
-import { play } from '../kit/play'
+import { play } from '../kit/motion'
 
 /** Why keys wait, if they do: on the computer or its screen, or on keys on their way. */
 export type Wait = 'stale' | 'busy' | undefined

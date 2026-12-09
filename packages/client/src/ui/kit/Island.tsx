@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { wide } from '../frame'
 import { cls } from './cls'
+import { eases, lasts, still } from './motion'
 
 /** How long a bar's buttons hold still after what they act on changed under the person's finger. */
 export const guardMs = 350
@@ -30,13 +31,6 @@ export function useGuard(target: string): boolean {
 // What an island last measured, by the slot it shows in: one that comes in
 // another's place starts from there.
 const heights = new WeakMap<Element, number>()
-
-// lasts is how long a motion token says a move takes, in ms, written in
-// seconds or not.
-const lasts = (css: CSSStyleDeclaration, token: string) => {
-  const time = css.getPropertyValue(token).trim()
-  return Number.parseFloat(time) * (time.endsWith('ms') ? 1 : 1000)
-}
 
 // Island is the bar at a stage's foot, glass over what scrolls beneath it,
 // as high as what it holds: a decision, or the composer. As what it holds
@@ -80,8 +74,7 @@ export function Island({
     const from = slot ? heights.get(slot) : undefined
     if (!el || same || from === undefined) return
     morph.current?.cancel()
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    const css = getComputedStyle(el)
+    if (still()) return
     const to = el.getBoundingClientRect().height
     // Its edge moves a few pixels a frame at most, starting and stopping
     // gently, as what rides on it does: a morph, not a step.
@@ -91,11 +84,11 @@ export function Island({
           { height: `${from}px`, overflow: 'clip' },
           { height: `${to}px`, overflow: 'clip' },
         ],
-        { duration: lasts(css, '--d-3'), easing: 'ease-in-out' },
+        { duration: lasts(el, '--d-3'), easing: 'ease-in-out' },
       )
     for (const part of el.children)
       if (!part.classList.contains('guard'))
-        part.animate({ opacity: [0, 1] }, { duration: lasts(css, '--d-2'), easing: css.getPropertyValue('--ease') })
+        part.animate({ opacity: [0, 1] }, { duration: lasts(el, '--d-2'), easing: eases(el, '--ease') })
   }, [kind])
   return (
     <section

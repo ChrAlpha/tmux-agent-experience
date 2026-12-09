@@ -10,8 +10,8 @@ import { Button } from '../kit/Button'
 import { useGrow } from '../kit/grow'
 import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
+import { eases, lasts, still } from '../kit/motion'
 import { say } from '../kit/say'
-import { eases, lasts, still } from './motion'
 import { onward } from './review'
 
 // With a keyboard of its own, Enter sends and Shift+Enter starts a line; a
