@@ -1995,6 +1995,36 @@ test('changes the island from the box to the bar as a session asks, and back as 
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
 
+test('keeps the bar the one it was as the person turns to another lens, its guard holding its buttons no more', async ({
+  page,
+  browser,
+}) => {
+  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'block')
+  await expect(bar(page)).toBeVisible()
+  await rest(page)
+  const turning = await ran(page, '.island, .island > *', false)
+  await lens(page, 'Changes').click()
+  await expect(bar(page)).toBeVisible()
+  await rest(page)
+  expect(await turning()).toEqual([])
+  // Beside the list too, where it is the stage's island.
+  const { context, page: wide } = await desktop(browser)
+  await open(wide, api)
+  await expect(bar(wide)).toBeVisible()
+  await rest(wide)
+  const beside = await ran(wide, '.island, .island > *', false)
+  await lens(wide, 'Changes').click()
+  await expect(bar(wide)).toBeVisible()
+  await rest(wide)
+  expect(await beside()).toEqual([])
+  await context.close()
+  await bar(page).getByRole('button', { name: 'Allow' }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
 test('opens the full input of what a session asks as a fold, and closes it as one', async ({ page }) => {
   await paired(page)
   await open(page, api)
