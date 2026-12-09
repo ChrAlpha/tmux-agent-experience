@@ -201,11 +201,12 @@ func loopbackAddr(ctx context.Context, addr string) (string, error) {
 }
 
 // loopbackOnly is the address of ips that serve listens on, IPv4 first as
-// net.Listen picks; ok only when there is one and every one is loopback.
+// net.Listen picks, without a zone, which no loopback address needs; ok
+// only when there is one and every one is loopback.
 func loopbackOnly(ips []netip.Addr) (netip.Addr, bool) {
 	var pick netip.Addr
 	for _, ip := range ips {
-		ip = ip.Unmap()
+		ip = ip.Unmap().WithZone("")
 		if !ip.IsLoopback() {
 			return netip.Addr{}, false
 		}
