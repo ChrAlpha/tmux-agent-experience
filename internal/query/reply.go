@@ -130,20 +130,28 @@ func turnsGate(s Session) error {
 	return nil
 }
 
-// ErrTurnNotHeld reports a turn that is none of the last turns tmag reads
-// of its session. It is not found, as ErrNotFound.
+// ErrTurnNotHeld reports a turn a read names that its session's transcript
+// does not hold, or that is none of the last turns a declared agent gives.
+// It is not found, as ErrNotFound.
 var ErrTurnNotHeld error = turnNotHeld{}
 
 type turnNotHeld struct{}
 
-func (turnNotHeld) Error() string {
-	return fmt.Sprintf("no such turn among the last %d", transcript.MaxTurns)
-}
+func (turnNotHeld) Error() string { return "no such turn" }
 
 func (turnNotHeld) Is(target error) bool { return target == ErrNotFound }
 
-// Turn returns the turn of a session named id, one of its last
-// transcript.MaxTurns, whole: as Turns reads them, with no text cut.
+// notHeld is the error of a read that names a turn s does not hold.
+func notHeld(s Session, id string) error {
+	if s.Transcript == nil {
+		return fmt.Errorf("%w: %s gives no turn %s among its last %d", ErrTurnNotHeld, s.ID, id, transcript.MaxTurns)
+	}
+	return fmt.Errorf("%w: the transcript of %s holds no turn %s", ErrTurnNotHeld, s.ID, id)
+}
+
+// Turn returns the turn of a session named id, whole: any its transcript
+// holds, or one of the last transcript.MaxTurns a declared agent's inbox
+// gives; as Turns reads them, with nothing cut.
 func Turn(ctx context.Context, store session.Store, target, id string) (Session, transcript.Turn, error) {
 	v, err := LoadTarget(ctx, store, target)
 	if err != nil {
@@ -166,31 +174,38 @@ func Turn(ctx context.Context, store session.Store, target, id string) (Session,
 		t, err = transcript.Whole(ctx, s.Transcript.Path, s.Transcript.Format, id)
 	}
 	if errors.Is(err, transcript.ErrNoTurn) || errors.Is(err, fs.ErrNotExist) {
-		err = fmt.Errorf("%w: turn %s of %s", ErrTurnNotHeld, id, s.ID)
+		err = notHeld(s, id)
 	}
 	return s, t, err
 }
 
-// Turns returns the last n turns of a session, in any state, as the agent's
-// transcript holds them, or a declared agent's inbox gives them: the last
-// one may be running. A session whose transcript is not written yet has
-// none. tmag reads the turns for this and keeps nothing of them.
-func Turns(ctx context.Context, store session.Store, target string, n int) (Session, []transcript.Turn, error) {
+// Turns returns the last n turns of a session before the turn named before,
+// or its last n when before is "", oldest first, in any state, as the
+// agent's transcript holds them, or the last n a declared agent's inbox
+// gives: the last one may be running. earlier says whether the transcript
+// holds a turn before them; it is nil for a declared agent, whose inbox
+// tells nothing of that and gives no turns before one. A session whose
+// transcript is not written yet has none. tmag reads the turns for this and
+// keeps nothing of them.
+func Turns(ctx context.Context, store session.Store, target string, n int, before string) (Session, []transcript.Turn, *bool, error) {
 	v, err := LoadTarget(ctx, store, target)
 	if err != nil {
-		return Session{}, nil, err
+		return Session{}, nil, nil, err
 	}
 	s, _, err := controlled(ctx, v, target)
 	if err != nil {
-		return Session{}, nil, err
+		return Session{}, nil, nil, err
 	}
 	if s.Transcript == nil && proc.Declarable(s.Agent) {
-		if n < 1 || n > transcript.MaxTurns {
-			return s, nil, fmt.Errorf("read 1 to %d turns", transcript.MaxTurns)
+		switch {
+		case n < 1 || n > transcript.MaxTurns:
+			return s, nil, nil, fmt.Errorf("read 1 to %d turns", transcript.MaxTurns)
+		case before != "":
+			return s, nil, nil, unsupported(s, "a read of the turns before one")
 		}
 		turns, err := inboxTurns(ctx, v, s, n)
 		if err != nil {
-			return s, nil, err
+			return s, nil, nil, err
 		}
 		for i := range turns {
 			turns[i] = transcript.Bound(turns[i])
@@ -198,19 +213,19 @@ func Turns(ctx context.Context, store session.Store, target string, n int) (Sess
 		if turns == nil {
 			turns = []transcript.Turn{}
 		}
-		return s, turns, nil
+		return s, turns, nil, nil
 	}
 	if s.Transcript == nil {
-		return s, nil, fmt.Errorf("%w: the hooks of %s did not say where its transcript is", ErrNoReply, s.ID)
+		return s, nil, nil, fmt.Errorf("%w: the hooks of %s did not say where its transcript is", ErrNoReply, s.ID)
 	}
-	turns, err := transcript.Turns(ctx, s.Transcript.Path, s.Transcript.Format, n)
+	turns, earlier, err := transcript.Turns(ctx, s.Transcript.Path, s.Transcript.Format, n, before)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return s, []transcript.Turn{}, nil
-	case err != nil:
-		return s, nil, err
-	case turns == nil:
+	case errors.Is(err, fs.ErrNotExist) && before == "":
 		turns = []transcript.Turn{}
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, transcript.ErrNoTurn):
+		return s, nil, nil, notHeld(s, before)
+	case err != nil:
+		return s, nil, nil, err
 	}
-	return s, turns, nil
+	return s, turns, &earlier, nil
 }

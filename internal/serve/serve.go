@@ -672,18 +672,21 @@ func (s *Server) read(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "usage", "target is required")
 		return
 	}
-	last, lines, turns, turn := q.Get("last"), q.Get("lines"), q.Get("turns"), q.Get("turn")
+	last, lines, turns, turn, before := q.Get("last"), q.Get("lines"), q.Get("turns"), q.Get("turn"), q.Get("before")
 	switch {
-	case last == "1" && lines == "" && turns == "" && turn == "":
+	case last == "1" && lines == "" && turns == "" && turn == "" && before == "":
 		args = append(args, "--last")
-	case last == "" && turns == "" && turn == "" && count(lines, 2000) > 0:
+	case last == "" && turns == "" && turn == "" && before == "" && count(lines, 2000) > 0:
 		args = append(args, "--lines", strconv.Itoa(count(lines, 2000)))
 	case last == "" && lines == "" && turn == "" && count(turns, transcript.MaxTurns) > 0:
 		args = append(args, "--turns", strconv.Itoa(count(turns, transcript.MaxTurns)))
-	case last == "" && lines == "" && turns == "" && turn != "":
+		if before != "" {
+			args = append(args, "--before="+before)
+		}
+	case last == "" && lines == "" && turns == "" && before == "" && turn != "":
 		args = append(args, "--turn="+turn)
 	default:
-		fail(w, 400, "usage", fmt.Sprintf("read needs last=1, lines=1..2000, turns=1..%d or a turn", transcript.MaxTurns))
+		fail(w, 400, "usage", fmt.Sprintf("read needs last=1, lines=1..2000, turns=1..%d (and a turn's id as before) or a turn", transcript.MaxTurns))
 		return
 	}
 	s.relay(w, r, append(args, "--", q.Get("target")), nil)

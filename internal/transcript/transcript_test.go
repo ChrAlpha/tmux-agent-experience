@@ -175,15 +175,24 @@ func TestPiLast(t *testing.T) {
 }
 
 // A line too long to decode may be a turn's prompt: the read fails rather
-// than give the turn before it the reply after it.
+// than give the turn before it the reply after it. Codex's turns are picked
+// by their starts first, which a line too long stops as well.
 func TestLineTooLongFailsTheRead(t *testing.T) {
+	lastOf := func(path, format string, max int64) ([]Turn, error) {
+		p, err := read(context.Background(), path, format, max, func() *page { return &page{n: 1, found: true} })
+		return p.turns, err
+	}
 	big := strings.Replace(piPrompt2, `"content":"second"`, `"content":"`+strings.Repeat("x", 4096)+`"`, 1)
 	path := write(t, piHeader, piPrompt1, piReply1, big, piFinal)
-	if _, err := read(context.Background(), path, PiJSONL, 1, 1024); !errors.Is(err, ErrLineTooLong) {
+	if _, err := lastOf(path, PiJSONL, 1024); !errors.Is(err, ErrLineTooLong) {
 		t.Fatalf("read past a line over its bound: %v", err)
 	}
-	turns, err := read(context.Background(), path, PiJSONL, 1, maxLine)
+	turns, err := lastOf(path, PiJSONL, maxLine)
 	if err != nil || len(turns) != 1 || turns[0].ID != "8525eceb" {
 		t.Fatalf("read within the bound: %+v, %v", turns, err)
+	}
+	big = strings.Replace(codexAsk1, `"text":"first"`, `"text":"`+strings.Repeat("x", 4096)+`"`, 1)
+	if _, err := lastOf(write(t, codexMeta, codexStarted1, big, codexDone1), CodexRollout, 1024); !errors.Is(err, ErrLineTooLong) {
+		t.Fatalf("a Codex read past a line over its bound: %v", err)
 	}
 }
