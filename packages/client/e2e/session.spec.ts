@@ -2158,70 +2158,37 @@ test('puts the box back to a line at once as what it held is sent', async ({ pag
   expect(went.at(-1)).toBeCloseTo(short, 0)
 })
 
-test('goes to the end of the turns as the person asks, easing there, and at once where they asked for less motion', async ({
-  page,
-}, info) => {
+test('goes to the end of the turns at once as the person asks', async ({ page }, info) => {
   addTurn(api, {
-    id: `p-glide-${info.project.name}`,
-    prompt: `Glide on ${info.project.name}`,
-    reply: paragraphs(12, 'glide'),
+    id: `p-end-${info.project.name}`,
+    prompt: `Go on at length on ${info.project.name}`,
+    reply: paragraphs(12, 'at length'),
   })
   await paired(page)
   await open(page, api)
-  await expect(page.locator('.reply').last()).toContainText('glide, paragraph 11')
+  await expect(page.locator('.reply').last()).toContainText('at length, paragraph 11')
   const end = page.getByRole('button', { name: 'Go to the end' })
-  // away reads up to the top of the turns, where the way back shows.
-  const away = async () => {
-    await turns(page).evaluate((e) => {
-      e.dispatchEvent(new WheelEvent('wheel'))
-      e.scrollTop = 0
-    })
-    await expect(end).toBeVisible()
-    await rest(page)
-  }
-  await away()
-  // Where what scrolls is at each frame, from now until it holds at its end.
-  const scrolls = turns(page).evaluate(
+  await turns(page).evaluate((e) => {
+    e.dispatchEvent(new WheelEvent('wheel'))
+    e.scrollTop = 0
+  })
+  await expect(end).toBeVisible()
+  await rest(page)
+  // Pressed, it is at the end in the frame after, and stays there: no frame
+  // shows it on its way.
+  const left = await turns(page).evaluate(
     (e) =>
       new Promise<number[]>((done) => {
         const out: number[] = []
         const look = () => {
-          out.push(e.scrollTop)
-          const there = e.scrollHeight - e.scrollTop - e.clientHeight < 2
-          if ((there && out.at(-2) === e.scrollTop) || out.length >= 300) return done(out)
+          out.push(e.scrollHeight - e.scrollTop - e.clientHeight)
+          if (out.length >= 10) return done(out)
           requestAnimationFrame(look)
         }
+        document.querySelector<HTMLElement>('.to-end button')?.click()
         requestAnimationFrame(look)
       }),
   )
-  // Pressed, it goes from a screen away at most, not to the end at once,
-  // and from there only toward it, however few frames the browser draws.
-  const { start, last, room } = await turns(page).evaluate((e) => {
-    document.querySelector<HTMLElement>('.to-end button')?.click()
-    return { start: e.scrollTop, last: e.scrollHeight - e.clientHeight, room: e.clientHeight }
-  })
-  const went = await scrolls
-  expect(start).toBeGreaterThanOrEqual(last - room - 1)
-  expect(start).toBeLessThan(last - 1)
-  const moved = went.filter((top) => top >= start - 1)
-  expect(moved.every((top, i) => top >= (moved[i - 1] ?? top) - 1)).toBe(true)
-  expect(await atEnd(page)).toBe(true)
+  expect(left.filter((px) => px >= 2)).toEqual([])
   await expect(end).toHaveCount(0)
-  // Where the person asked for less motion, it is there at once, and
-  // nothing moves by script: not the turns, nor the island as the session
-  // asks and the person decides.
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  const still = () =>
-    page.evaluate(() => document.getAnimations().every((a) => Number(a.effect?.getComputedTiming().duration ?? 0) <= 1))
-  await away()
-  await end.click()
-  expect(await atEnd(page)).toBe(true)
-  expect(await still()).toBe(true)
-  await prompt(page, 'block')
-  await expect(bar(page)).toBeVisible()
-  expect(await still()).toBe(true)
-  await bar(page).getByRole('button', { name: 'Allow' }).click()
-  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
-  expect(await still()).toBe(true)
-  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })

@@ -31,7 +31,6 @@ import { Fold } from '../kit/Fold'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Meta } from '../kit/Meta'
-import { lasts, still } from '../kit/motion'
 import { say } from '../kit/say'
 import { Tag } from '../kit/Tag'
 import { Called, worksOn } from '../naming'
@@ -78,25 +77,19 @@ type Hold = (unit: Element | null | undefined) => () => void
 // never moves what it scrolls under. What it last brought into view stays
 // there, as what it shows grows or its room changes, until the person
 // touches it; at its end it stays at its end as its room changes, as a
-// keyboard opens. What the page brings into view itself is there at once;
-// what the person asks to see, they see it go to: from a screen away at
-// most, easing as it comes, wherever it goes meanwhile; at once where they
-// asked the system for less motion.
+// keyboard opens. What it brings into view, whether the person asked to see
+// it or not, is there at once.
 function useFollow(ref: { current: HTMLElement | null }) {
   const unit = useRef<Element | null>(null)
   const kept = useRef(true)
   const atEnd = useRef(true)
   const held = useRef<{ unit: Element; at: number } | null>(null)
-  // The frame of a move the person asked for, while it goes.
-  const glide = useRef(0)
   const [away, setAway] = useState(false)
   // offset is how far below the top of what scrolls an element shows.
   const offset = (el: HTMLElement, u: Element) => u.getBoundingClientRect().top - el.getBoundingClientRect().top
   const read = () => {
     const el = ref.current
-    // A move the person asked for says where it goes as it starts, and
-    // where it got once it is there.
-    if (!el || glide.current) return
+    if (!el) return
     atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2
     setAway(!atEnd.current)
     if (held.current) held.current.at = offset(el, held.current.unit)
@@ -115,48 +108,15 @@ function useFollow(ref: { current: HTMLElement | null }) {
   }
   const place = (u: Element | null) => {
     const el = ref.current
-    if (!el || glide.current) return
+    if (!el) return
     el.scrollTop = to(el, u)
     read()
   }
-  const stop = () => {
-    cancelAnimationFrame(glide.current)
-    glide.current = 0
-  }
-  const slide = (u: Element | null) => {
-    const el = ref.current
-    if (!el) return
-    stop()
-    if (still()) return place(u)
-    const target = to(el, u)
-    const room = el.clientHeight
-    const from =
-      Math.abs(target - el.scrollTop) > room ? target - Math.sign(target - el.scrollTop) * room : el.scrollTop
-    el.scrollTop = from
-    setAway(target < el.scrollHeight - el.clientHeight - 2)
-    const ms = lasts(el, '--d-3')
-    let start = 0
-    const step = (now: number) => {
-      start ||= now
-      const p = Math.min(1, (now - start) / ms)
-      el.scrollTop = from + (to(el, unit.current) - from) * (1 - (1 - p) ** 3)
-      if (p < 1) glide.current = requestAnimationFrame(step)
-      else {
-        glide.current = 0
-        read()
-      }
-    }
-    glide.current = requestAnimationFrame(step)
-  }
   const follow: Follow = (u = null, now = false) => {
     if (!now && !kept.current && !atEnd.current) return
-    // What the page brings into view in place of what the person asked to
-    // see is there at once.
-    if (!now && u !== unit.current) stop()
     unit.current = u
     kept.current = true
-    if (now) slide(u)
-    else place(u)
+    place(u)
   }
   // A browser may keep what shows in place itself as what is above it
   // changes, or not: where the element shows says how far to scroll.
@@ -174,8 +134,8 @@ function useFollow(ref: { current: HTMLElement | null }) {
       read()
     }
   }
-  const latest = useRef({ place, read, stop })
-  latest.current = { place, read, stop }
+  const latest = useRef({ place, read })
+  latest.current = { place, read }
   // biome-ignore lint/correctness/useExhaustiveDependencies: it observes the one element it was given for as long as it lives
   useLayoutEffect(() => {
     const el = ref.current
@@ -193,18 +153,13 @@ function useFollow(ref: { current: HTMLElement | null }) {
     observe()
     const replaced = new MutationObserver(observe)
     replaced.observe(el, { childList: true })
-    // The person's own touch lets go of what the page kept in view, and of
-    // where it was going.
+    // The person's own touch lets go of what the page kept in view.
     const touched = () => {
       kept.current = false
-      if (!glide.current) return
-      latest.current.stop()
-      latest.current.read()
     }
     const touches = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
     for (const t of touches) el.addEventListener(t, touched, { passive: true })
     return () => {
-      latest.current.stop()
       replaced.disconnect()
       resized.disconnect()
       for (const t of touches) el.removeEventListener(t, touched)

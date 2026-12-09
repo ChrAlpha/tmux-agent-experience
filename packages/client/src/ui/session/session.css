@@ -909,7 +909,7 @@
     visibility: visible;
     transition:
       opacity var(--d-2) var(--ease),
-      scale var(--d-2) var(--ease-spring),
+      scale var(--d-2) var(--ease),
       visibility 0s;
   }
   .p-page > .to-end {
