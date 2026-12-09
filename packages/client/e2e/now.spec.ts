@@ -807,6 +807,18 @@ test('keeps the row of a session opened beside the list where it was, under its 
   await page.goto(`/#/s/${docs.session}`)
   await expect(rest.locator('li.row')).toHaveCount(1)
   await expect(rest.locator(row(page, docs)).locator('.row-link')).toHaveAttribute('aria-current', 'page')
+  // Shown and folded again, it stays under the head, and only there: the
+  // rows that fold away show it nowhere else.
+  await fold.click()
+  await expect(rest.locator('li.row')).toHaveCount(3)
+  const copy = page.waitForFunction(() => {
+    const li = document.querySelector('section[aria-label="Idle"] .fold.out li:has(> [aria-current="page"])')
+    return li && getComputedStyle(li).visibility
+  })
+  await rest.getByRole('heading').getByRole('button', { expanded: true }).click()
+  expect(await (await copy).jsonValue()).toBe('hidden')
+  await expect(rest.locator('li.row')).toHaveCount(1)
+  await expect(rest.locator(row(page, docs))).toBeVisible()
   await context.close()
 })
 

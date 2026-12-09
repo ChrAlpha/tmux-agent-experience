@@ -111,6 +111,11 @@
   .sec-h.is-fold {
     padding: 0;
   }
+  /* The row of the session opened stays under the head as its section
+     folds: the rows folding away show it only there. */
+  .rows + .fold.out li:has(> [aria-current="page"]) {
+    visibility: hidden;
+  }
   .sec-t {
     display: flex;
     align-items: center;
