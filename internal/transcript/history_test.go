@@ -1,0 +1,302 @@
+package transcript
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// Lines shaped as Claude Code 2.1.337 writes a turn that works a while: each
+// line with its time, a message's blocks on lines of their own that share
+// its id, a tool's result between two blocks of one message, a subagent's
+// lines beside the turn's, and Claude Code's own lines after it.
+const (
+	ccPrompt   = `{"type":"user","promptId":"q1","isSidechain":false,"origin":{"kind":"human"},"timestamp":"2026-12-09T10:00:00.000Z","message":{"role":"user","content":"fix the parser"}}`
+	ccThink    = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:00:05.000Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"m1","role":"assistant","content":[{"type":"thinking","thinking":"hm"}]}}`
+	ccSay1     = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:00:06.000Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"m1","role":"assistant","content":[{"type":"text","text":"I will read parse.go first."}]}}`
+	ccTool1    = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:00:07.000Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"m1","role":"assistant","content":[{"type":"tool_use","id":"u1","name":"Read","input":{}}]}}`
+	ccResult1  = `{"type":"user","promptId":"q1","isSidechain":false,"timestamp":"2026-12-09T10:00:08.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"u1","content":"ok"}]}}`
+	ccTool1b   = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:00:09.000Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"m1","role":"assistant","content":[{"type":"tool_use","id":"u2","name":"Read","input":{}}]}}`
+	ccSay1b    = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:00:09.500Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"m1","role":"assistant","content":[{"type":"text","text":"And its test."}]}}`
+	ccResult1b = `{"type":"user","promptId":"q1","isSidechain":false,"timestamp":"2026-12-09T10:00:10.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"u2","content":"ok"}]}}`
+	ccSide     = `{"type":"assistant","isSidechain":true,"timestamp":"2026-12-09T10:00:30.000Z","message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"s1","role":"assistant","content":[{"type":"text","text":"a subagent's"}]}}`
+	ccSay2     = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:01:00.000Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"m2","role":"assistant","content":[{"type":"text","text":"The off-by-one is in the loop:"}]}}`
+	ccTool2    = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:01:01.000Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"m2","role":"assistant","content":[{"type":"tool_use","id":"u3","name":"Edit","input":{}}]}}`
+	ccResult2  = `{"type":"user","promptId":"q1","isSidechain":false,"timestamp":"2026-12-09T10:01:30.000Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"u3","content":"ok"}]}}`
+	ccFinal    = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:02:00.000Z","message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"m3","role":"assistant","content":[{"type":"text","text":"Fixed it."}]}}`
+	ccDuration = `{"type":"system","subtype":"turn_duration","isSidechain":false,"timestamp":"2026-12-09T10:02:01.000Z","durationMs":121000}`
+	ccTitle    = `{"type":"ai-title","aiTitle":"Fix the parser","sessionId":"x"}`
+	ccCutOff   = `{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:01:40.000Z","message":{"model":"claude-opus-5-5","stop_reason":null,"id":"m4","role":"assistant","content":[{"type":"text","text":"Half of"}]}}`
+	ccStopped  = `{"type":"user","promptId":"q1","isSidechain":false,"timestamp":"2026-12-09T10:01:41.000Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}`
+	ccAPIError = `{"type":"assistant","isSidechain":false,"isApiErrorMessage":true,"timestamp":"2026-12-09T10:01:50.000Z","message":{"model":"<synthetic>","stop_reason":"stop_sequence","id":"0b8b4f9e-2d1c-4c3f-9a51-6f0e1f9d7a10","role":"assistant","content":[{"type":"text","text":"API Error: 529 Overloaded"}]}}`
+)
+
+// A Claude Code turn's updates are the text of each of its messages but the
+// reply's, oldest first, each when it wrote its first text: a message whose
+// blocks a tool's result split is one, and no subagent's message, nor one
+// Claude Code wrote itself, is one. The turn lasts from its prompt to its
+// last user or assistant entry.
+func TestClaudeUpdates(t *testing.T) {
+	head := []string{ccPrompt, ccThink, ccSay1, ccTool1, ccResult1, ccTool1b, ccSay1b, ccResult1b, ccSide, ccSay2, ccTool2}
+	say1 := Update{Text: "I will read parse.go first.\n\nAnd its test.", At: at("2026-12-09T10:00:06.000Z")}
+	say2 := Update{Text: "The off-by-one is in the loop:", At: at("2026-12-09T10:01:00.000Z")}
+	turn := func(reply, until string, updates ...Update) []Turn {
+		return []Turn{{ID: "q1", Prompts: []Prompt{{Text: "fix the parser"}}, Reply: reply,
+			Since: at("2026-12-09T10:00:00.000Z"), Until: at(until), Updates: updates}}
+	}
+	same(t, "an ended turn", turnsOf(t, ClaudeJSONL, 5, append(head, ccResult2, ccFinal, ccDuration, ccTitle)...),
+		turn("Fixed it.", "2026-12-09T10:02:00.000Z", say1, say2))
+	same(t, "a turn that runs a tool", turnsOf(t, ClaudeJSONL, 5, append(head, ccResult2)...),
+		turn("", "2026-12-09T10:01:30.000Z", say1, say2))
+	same(t, "a turn whose last message calls a tool", turnsOf(t, ClaudeJSONL, 5, head...),
+		turn("", "2026-12-09T10:01:01.000Z", say1, say2))
+	same(t, "a turn an interrupt cut off", turnsOf(t, ClaudeJSONL, 5, append(head, ccResult2, ccCutOff, ccStopped)...),
+		turn("", "2026-12-09T10:01:41.000Z", say1, say2, Update{Text: "Half of", At: at("2026-12-09T10:01:40.000Z")}))
+	same(t, "a turn an API error ended", turnsOf(t, ClaudeJSONL, 5, append(head, ccResult2, ccAPIError)...),
+		turn("", "2026-12-09T10:01:50.000Z", say1, say2))
+	same(t, "a turn of its prompt alone", turnsOf(t, ClaudeJSONL, 5, ccPrompt),
+		turn("", "2026-12-09T10:00:00.000Z"))
+}
+
+// Lines shaped as Codex 0.174 writes a turn that works a while: each event
+// with its time and its turn, the agent's messages on the way in the
+// commentary phase, its last in final_answer, and lines of no turn between.
+const (
+	cxStarted1 = `{"timestamp":"2026-12-09T10:00:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"x1","model_context_window":258400}}`
+	cxAsk1     = `{"timestamp":"2026-12-09T10:00:00.100Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"th","turn_id":"x1","item":{"type":"UserMessage","id":"i1","content":[{"type":"text","text":"fix the parser","text_elements":[]}]}}}`
+	cxNote1    = `{"timestamp":"2026-12-09T10:00:10.000Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"th","turn_id":"x1","item":{"type":"AgentMessage","id":"i2","content":[{"type":"Text","text":"Reading the code."}],"phase":"commentary"}}}`
+	cxMessage  = `{"timestamp":"2026-12-09T10:00:10.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Reading the code."}],"phase":"commentary"}}`
+	cxRan1     = `{"timestamp":"2026-12-09T10:00:20.000Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"th","turn_id":"x1","item":{"type":"CommandExecution","id":"i3","command":["bash","-lc","go test ./..."],"aggregated_output":"ok","status":"completed","exit_code":0}}}`
+	cxTokens   = `{"timestamp":"2026-12-09T10:00:21.000Z","type":"event_msg","payload":{"type":"token_count","info":null}}`
+	cxNote2    = `{"timestamp":"2026-12-09T10:01:00.000Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"th","turn_id":"x1","item":{"type":"AgentMessage","id":"i4","content":[{"type":"Text","text":"Running the tests."}],"phase":"commentary"}}}`
+	cxPhaseNot = `{"timestamp":"2026-12-09T10:01:10.000Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"th","turn_id":"x1","item":{"type":"AgentMessage","id":"i5","content":[{"type":"Text","text":"no phase"}]}}}`
+	cxFinal    = `{"timestamp":"2026-12-09T10:02:00.000Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"th","turn_id":"x1","item":{"type":"AgentMessage","id":"i6","content":[{"type":"Text","text":"All green."}],"phase":"final_answer"}}}`
+	cxDone1    = `{"timestamp":"2026-12-09T10:02:00.500Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"x1","last_agent_message":"All green."}}`
+	cxAborted1 = `{"timestamp":"2026-12-09T10:01:20.000Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"x1","reason":"interrupted"}}`
+	cxStarted2 = `{"timestamp":"2026-12-09T10:03:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"x2","model_context_window":258400}}`
+	cxAsk2     = `{"timestamp":"2026-12-09T10:03:00.100Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"th","turn_id":"x2","item":{"type":"UserMessage","id":"i7","content":[{"type":"text","text":"and the docs","text_elements":[]}]}}}`
+	cxNote3    = `{"timestamp":"2026-12-09T10:03:10.000Z","type":"event_msg","payload":{"type":"item_completed","thread_id":"th","turn_id":"x2","item":{"type":"AgentMessage","id":"i8","content":[{"type":"Text","text":"Updating the docs."}],"phase":"commentary"}}}`
+	cxDone2    = `{"timestamp":"2026-12-09T10:04:00.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"x2","last_agent_message":"Done."}}`
+)
+
+// A Codex turn's updates are its AgentMessage items of the commentary
+// phase, oldest first, each at its line's time; the turn lasts from its
+// start to the last event that names it, its end or an item of it that
+// completed after the next turn began.
+func TestCodexUpdates(t *testing.T) {
+	note1 := Update{Text: "Reading the code.", At: at("2026-12-09T10:00:10.000Z")}
+	note2 := Update{Text: "Running the tests.", At: at("2026-12-09T10:01:00.000Z")}
+	x1 := Turn{ID: "x1", Prompts: []Prompt{{Text: "fix the parser"}}, Reply: "All green.",
+		Since: at("2026-12-09T10:00:00.000Z"), Until: at("2026-12-09T10:02:00.500Z"), Updates: []Update{note1, note2}}
+	ended := []string{codexMeta, cxStarted1, cxAsk1, cxNote1, cxMessage, cxRan1, cxTokens, cxNote2, cxPhaseNot, cxFinal, cxDone1}
+	same(t, "an ended turn", turnsOf(t, CodexRollout, 5, ended...), []Turn{x1})
+
+	running := x1
+	running.Reply, running.Until = "", at("2026-12-09T10:01:10.000Z")
+	same(t, "a running turn", turnsOf(t, CodexRollout, 5, ended[:len(ended)-2]...), []Turn{running})
+
+	// An item of an interrupted turn completes while the next one runs, and
+	// an item names a turn whose start the rollout does not hold.
+	late := strings.ReplaceAll(cxNote2, "10:01:00.000Z", "10:03:30.000Z")
+	stray := strings.ReplaceAll(cxNote3, `"turn_id":"x2"`, `"turn_id":"x0"`)
+	aborted := x1
+	aborted.Reply, aborted.Until = "", at("2026-12-09T10:03:30.000Z")
+	aborted.Updates = []Update{note1, {Text: "Running the tests.", At: at("2026-12-09T10:03:30.000Z")}}
+	x2 := Turn{ID: "x2", Prompts: []Prompt{{Text: "and the docs"}}, Reply: "Done.", Since: at("2026-12-09T10:03:00.000Z"), Until: at("2026-12-09T10:04:00.000Z"),
+		Updates: []Update{{Text: "Updating the docs.", At: at("2026-12-09T10:03:10.000Z")}}}
+	interleaved := []string{codexMeta, cxStarted1, cxAsk1, cxNote1, cxAborted1, cxStarted2, cxAsk2, cxNote3, late, stray, cxDone2}
+	same(t, "interleaved turns, each read whole", turnsOf(t, CodexRollout, 5, interleaved...), []Turn{aborted, x2})
+	same(t, "the last of them", turnsOf(t, CodexRollout, 1, interleaved...), []Turn{x2})
+	if got, err := Whole(context.Background(), write(t, interleaved...), CodexRollout, "x1"); err != nil || !equal(got, aborted) {
+		t.Errorf("the interrupted turn whole: %+v, %v", got, err)
+	}
+
+	// However many turns left an update behind, before the last one ended or
+	// after, each turn read is read whole.
+	for _, after := range []bool{false, true} {
+		behind := []string{codexMeta}
+		for i := range 40 {
+			id := fmt.Sprintf("o%d", i)
+			behind = append(behind, strings.ReplaceAll(codexStarted1, `"t1"`, `"`+id+`"`), strings.ReplaceAll(codexDone1, `"t1"`, `"`+id+`"`))
+		}
+		behind = append(behind, cxStarted2, cxAsk2)
+		if after {
+			behind = append(behind, cxDone2)
+		}
+		for i := range 40 {
+			behind = append(behind, strings.ReplaceAll(cxNote1, `"turn_id":"x1"`, fmt.Sprintf(`"turn_id":"o%d"`, i)))
+		}
+		if !after {
+			behind = append(behind, cxDone2)
+		}
+		got := turnsOf(t, CodexRollout, MaxTurns, behind...)
+		if len(got) != MaxTurns || got[MaxTurns-1].ID != "x2" || got[MaxTurns-1].Reply != "Done." || len(got[MaxTurns-1].Updates) != 0 {
+			t.Fatalf("after %v, %d turns, the last %+v", after, len(got), got[len(got)-1])
+		}
+		for _, o := range got[:MaxTurns-1] {
+			if o.Reply != "all done" || len(o.Updates) != 1 || o.Updates[0] != note1 {
+				t.Errorf("after %v, a turn that left its update behind: %+v", after, o)
+			}
+		}
+	}
+}
+
+// Pi 1.7.0 writes an assistant message whole: one that calls a tool, its
+// text with its toolCall blocks and the stop reason toolUse, is an update,
+// and the turn's reply is its last message's text once that message ends
+// the turn. While the turn runs, its reply is "".
+func TestPiUpdates(t *testing.T) {
+	second := Turn{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Since: at("2026-11-10T08:07:05.271Z"),
+		Updates: []Update{{Text: "Let me look.", At: at("2026-11-10T08:07:05.300Z")}}}
+	running := second
+	running.Until = at("2026-11-10T08:07:05.300Z")
+	same(t, "a turn whose last message calls a tool", turnsOf(t, PiJSONL, 1, piHeader, piPrompt1, piReply1, piPrompt2, piCall), []Turn{running})
+	running.Until = at("2026-11-10T08:07:05.400Z")
+	same(t, "a turn that runs a tool", turnsOf(t, PiJSONL, 1, piHeader, piPrompt1, piReply1, piPrompt2, piCall, piResult), []Turn{running})
+	if got := last(t, PiJSONL, piHeader, piPrompt1, piReply1, piPrompt2, piCall, piResult); got.text != "" {
+		t.Errorf("a running turn's reply: %q", got.text)
+	}
+	// A message after the one that calls a tool, which calls none and says
+	// nothing, ends the turn without a reply.
+	quiet := strings.ReplaceAll(strings.ReplaceAll(piFinal, `[{"type":"text","text":"Found it."},{"type":"text","text":"It is fine."}]`, `[{"type":"thinking","thinking":"done"}]`), "d4e5f6a7", "a7b8c9d0")
+	ended := second
+	ended.Until = at("2026-11-10T08:07:06.000Z")
+	same(t, "a turn that ended saying nothing", turnsOf(t, PiJSONL, 1, piHeader, piPrompt2, piCall, piResult, quiet), []Turn{ended})
+	ended.Reply = "Found it.\n\nIt is fine."
+	same(t, "a turn that ended with a reply", turnsOf(t, PiJSONL, 1, piHeader, piPrompt2, piCall, piResult, piFinal, piCustom), []Turn{ended})
+}
+
+// However much a turn wrote on its way, Turns gives its last updates, each
+// cut, and counts those it left out; Bound does the same to a declared
+// agent's turns, counting on from what the agent left out itself. Whole
+// gives every update whole.
+func TestUpdatesBounds(t *testing.T) {
+	long := strings.Repeat("é", maxUpdate)
+	lines := []string{ccPrompt}
+	for i := range maxUpdates + 5 {
+		lines = append(lines,
+			fmt.Sprintf(`{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:00:%02d.000Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"m%d","role":"assistant","content":[{"type":"text","text":"%d %s"}]}}`, i, i, i, long),
+			fmt.Sprintf(`{"type":"user","promptId":"q1","isSidechain":false,"timestamp":"2026-12-09T10:00:%02d.500Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"u%d","content":"ok"}]}}`, i, i))
+	}
+	got := turnsOf(t, ClaudeJSONL, 1, lines...)
+	if len(got) != 1 || len(got[0].Updates) != maxUpdates || got[0].EarlierUpdates != 5 {
+		t.Fatalf("a turn of %d updates gives %d, %d earlier", maxUpdates+5, len(got[0].Updates), got[0].EarlierUpdates)
+	}
+	for i, u := range got[0].Updates {
+		if !strings.HasPrefix(u.Text, fmt.Sprintf("%d ", i+5)) || len(u.Text) > maxUpdate || !utf8.ValidString(u.Text) || !strings.HasSuffix(u.Text, "…") ||
+			u.At != at(fmt.Sprintf("2026-12-09T10:00:%02d.000Z", i+5)) {
+			t.Errorf("update %d: %d bytes, at %v", i, len(u.Text), u.At)
+		}
+	}
+	whole, err := Whole(context.Background(), write(t, lines...), ClaudeJSONL, "q1")
+	if err != nil || len(whole.Updates) != maxUpdates+5 || whole.EarlierUpdates != 0 || whole.Updates[0].Text != "0 "+long {
+		t.Errorf("the turn whole: %d updates, %d earlier, %v", len(whole.Updates), whole.EarlierUpdates, err)
+	}
+	declared := Turn{ID: "d1", Updates: make([]Update, maxUpdates+2), EarlierUpdates: 3}
+	declared.Updates[maxUpdates+1].Text = long + long
+	if b := Bound(declared); len(b.Updates) != maxUpdates || b.EarlierUpdates != 5 || len(b.Updates[maxUpdates-1].Text) > maxUpdate {
+		t.Errorf("a declared agent's turn bound: %d updates, %d earlier", len(b.Updates), b.EarlierUpdates)
+	}
+}
+
+// Turns before one page back through a transcript by turn id, each page the
+// turns before the oldest of the last, until a page holds the first turn and
+// says no turn is earlier; an id the transcript holds no turn of is
+// ErrNoTurn. Whole gives a turn older than the last MaxTurns. Codex's turns
+// page so while an older turn's items complete inside a later one.
+func TestTurnsPageBack(t *testing.T) {
+	const total = 2*MaxTurns + 5
+	formats := map[string]func(i int) []string{
+		ClaudeJSONL: func(i int) []string {
+			return []string{
+				fmt.Sprintf(`{"type":"user","promptId":"n%d","isSidechain":false,"origin":{"kind":"human"},"timestamp":"2026-12-09T10:%02d:00.000Z","message":{"role":"user","content":"go %d"}}`, i, i, i),
+				fmt.Sprintf(`{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:%02d:10.000Z","message":{"model":"claude-opus-5-5","stop_reason":"tool_use","id":"a%d","role":"assistant","content":[{"type":"text","text":"on it %d"}]}}`, i, i, i),
+				fmt.Sprintf(`{"type":"assistant","isSidechain":false,"timestamp":"2026-12-09T10:%02d:20.000Z","message":{"model":"claude-opus-5-5","stop_reason":"end_turn","id":"b%d","role":"assistant","content":[{"type":"text","text":"done %d"}]}}`, i, i, i),
+			}
+		},
+		CodexRollout: func(i int) []string {
+			lines := []string{
+				fmt.Sprintf(`{"timestamp":"2026-12-09T10:%02d:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"n%d"}}`, i, i),
+				fmt.Sprintf(`{"timestamp":"2026-12-09T10:%02d:01.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"n%d","item":{"type":"UserMessage","content":[{"type":"text","text":"go %d"}]}}}`, i, i, i),
+			}
+			if i > 0 { // the turn before's update completes in this one
+				lines = append(lines, fmt.Sprintf(`{"timestamp":"2026-12-09T10:%02d:10.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"n%d","item":{"type":"AgentMessage","content":[{"type":"Text","text":"on it %d"}],"phase":"commentary"}}}`, i-1, i-1, i-1))
+			}
+			return append(lines, fmt.Sprintf(`{"timestamp":"2026-12-09T10:%02d:20.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"n%d","last_agent_message":"done %d"}}`, i, i, i))
+		},
+		PiJSONL: func(i int) []string {
+			return []string{
+				fmt.Sprintf(`{"type":"message","id":"n%d","timestamp":"2026-12-09T10:%02d:00.000Z","message":{"role":"user","content":"go %d"}}`, i, i, i),
+				fmt.Sprintf(`{"type":"message","id":"a%d","timestamp":"2026-12-09T10:%02d:10.000Z","message":{"role":"assistant","content":[{"type":"text","text":"on it %d"},{"type":"toolCall","id":"c%d","name":"bash","arguments":{}}],"stopReason":"toolUse"}}`, i, i, i, i),
+				fmt.Sprintf(`{"type":"message","id":"r%d","timestamp":"2026-12-09T10:%02d:15.000Z","message":{"role":"toolResult","toolCallId":"c%d","content":[{"type":"text","text":"ok"}]}}`, i, i, i),
+				fmt.Sprintf(`{"type":"message","id":"b%d","timestamp":"2026-12-09T10:%02d:20.000Z","message":{"role":"assistant","content":[{"type":"text","text":"done %d"}],"stopReason":"stop"}}`, i, i, i),
+			}
+		},
+	}
+	ctx := context.Background()
+	for format, turn := range formats {
+		var lines []string
+		if format == PiJSONL {
+			lines = append(lines, piHeader)
+		}
+		for i := range total {
+			lines = append(lines, turn(i)...)
+		}
+		if format == CodexRollout { // the last turn's update completes after its end
+			lines = append(lines, strings.ReplaceAll(turn(total)[2], fmt.Sprintf("10:%02d:10", total-1), fmt.Sprintf("10:%02d:30", total-1)))
+		}
+		path := write(t, lines...)
+		ids := func(turns []Turn) (first, last int) {
+			_, _ = fmt.Sscanf(turns[0].ID, "n%d", &first)
+			_, _ = fmt.Sscanf(turns[len(turns)-1].ID, "n%d", &last)
+			return first, last
+		}
+		before := ""
+		for _, want := range []struct {
+			first, last int
+			earlier     bool
+		}{{total - MaxTurns, total - 1, true}, {total - 2*MaxTurns, total - MaxTurns - 1, true}, {0, total - 2*MaxTurns - 1, false}} {
+			got, earlier, err := Turns(ctx, path, format, MaxTurns, before)
+			if err != nil || len(got) != want.last-want.first+1 || earlier != want.earlier {
+				t.Fatalf("%s before %q: %d turns, earlier %v, %v", format, before, len(got), earlier, err)
+			}
+			if first, last := ids(got); first != want.first || last != want.last {
+				t.Fatalf("%s before %q: n%d to n%d", format, before, first, last)
+			}
+			for _, tn := range got {
+				var i int
+				_, _ = fmt.Sscanf(tn.ID, "n%d", &i)
+				if tn.Reply != fmt.Sprintf("done %d", i) || len(tn.Updates) != 1 || tn.Updates[0].Text != fmt.Sprintf("on it %d", i) ||
+					tn.Since != at(fmt.Sprintf("2026-12-09T10:%02d:00.000Z", i)) || tn.Since.After(tn.Until) {
+					t.Errorf("%s: turn %+v", format, tn)
+				}
+			}
+			before = got[0].ID
+		}
+		if got, earlier, err := Turns(ctx, path, format, MaxTurns, "n0"); err != nil || len(got) != 0 || earlier {
+			t.Errorf("%s before the first turn: %+v, earlier %v, %v", format, got, earlier, err)
+		}
+		if got, earlier, err := Turns(ctx, path, format, 2, "n2"); err != nil || len(got) != 2 || got[0].ID != "n0" || earlier {
+			t.Errorf("%s the first two turns: %+v, earlier %v, %v", format, got, earlier, err)
+		}
+		if _, _, err := Turns(ctx, path, format, MaxTurns, "nope"); !errors.Is(err, ErrNoTurn) {
+			t.Errorf("%s before a turn it does not hold: %v", format, err)
+		}
+		if got, err := Whole(ctx, path, format, "n3"); err != nil || got.ID != "n3" || got.Reply != "done 3" || len(got.Updates) != 1 {
+			t.Errorf("%s a turn older than the last %d, whole: %+v, %v", format, MaxTurns, got, err)
+		}
+		short := write(t, lines[:len(turn(0))*3]...)
+		if format == PiJSONL {
+			short = write(t, lines[:1+len(turn(0))*3]...)
+		}
+		if got, earlier, err := Turns(ctx, short, format, 3, ""); err != nil || len(got) != 3 || earlier {
+			t.Errorf("%s all its turns: %d, earlier %v, %v", format, len(got), earlier, err)
+		}
+	}
+}
+
+// equal reports whether two turns are the same.
+func equal(a, b Turn) bool { return fmt.Sprintf("%+v", a) == fmt.Sprintf("%+v", b) }

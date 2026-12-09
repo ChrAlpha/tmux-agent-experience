@@ -105,7 +105,7 @@ func next(cmd, target string, err error) string {
 	case errors.Is(err, query.ErrUnlisted):
 		return fmt.Sprintf("nothing was done: run the same tmag %s again", cmd)
 	case errors.Is(err, query.ErrTurnNotHeld):
-		return fmt.Sprintf("tmag read %s --turns %d lists the turns tmag reads whole by id", target, transcript.MaxTurns)
+		return fmt.Sprintf("tmag read %s --turns %d lists its last turns by id, and with --before ID those before one", target, transcript.MaxTurns)
 	case errors.Is(err, query.ErrEnded), errors.Is(err, query.ErrNotFound):
 		return "tmag list shows the agents that run"
 	case errors.Is(err, query.ErrAmbiguous):

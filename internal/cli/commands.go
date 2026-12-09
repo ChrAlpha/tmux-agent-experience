@@ -395,6 +395,7 @@ func (a *app) cmdRead(args []string) int {
 	last := fs.Bool("last", false, "")
 	turns := fs.Int("turns", 0, "")
 	turn := fs.String("turn", "", "")
+	before := fs.String("before", "", "")
 	pos, err := parse(fs, args)
 	if err == nil && len(pos) != 1 {
 		err = errors.New("expected one target")
@@ -411,11 +412,17 @@ func (a *app) cmdRead(args []string) int {
 	if err == nil && *last && flagSet(fs, "lines") {
 		err = errors.New("--last reads the agent's reply, not lines of its pane; drop --lines")
 	}
-	if err == nil && flagSet(fs, "turn") && (*last || flagSet(fs, "lines") || flagSet(fs, "turns")) {
-		err = errors.New("--turn reads one turn whole, not the last reply, turns or lines of its pane; drop --last, --turns and --lines")
+	if err == nil && flagSet(fs, "turn") && (*last || flagSet(fs, "lines") || flagSet(fs, "turns") || flagSet(fs, "before")) {
+		err = errors.New("--turn reads one turn whole, not the last reply, turns or lines of its pane; drop --last, --turns, --before and --lines")
 	}
-	if err == nil && flagSet(fs, "turn") && (*turn == "" || len(*turn) > adapter.MaxName || strings.ContainsFunc(*turn, unicode.IsControl)) {
+	if err == nil && flagSet(fs, "turn") && !turnID(*turn) {
 		err = errors.New("--turn takes a turn's id, as --turns gives it")
+	}
+	if err == nil && flagSet(fs, "before") && !flagSet(fs, "turns") {
+		err = errors.New("--before reads the turns before one: add --turns N, how many")
+	}
+	if err == nil && flagSet(fs, "before") && !turnID(*before) {
+		err = errors.New("--before takes a turn's id, as --turns gives it")
 	}
 	if err != nil {
 		return a.usageError("read", err)
@@ -435,12 +442,16 @@ func (a *app) cmdRead(args []string) int {
 		return ExitOK
 	}
 	if flagSet(fs, "turns") {
-		s, ts, err := query.Turns(ctx, a.store(), pos[0], *turns)
+		s, ts, earlier, err := query.Turns(ctx, a.store(), pos[0], *turns, *before)
 		if err != nil {
 			return a.failOn("read", pos[0], err)
 		}
 		if a.json {
-			a.emit(map[string]any{"session": s, "turns": ts})
+			doc := map[string]any{"session": s, "turns": ts}
+			if earlier != nil {
+				doc["earlier"] = *earlier
+			}
+			a.emit(doc)
 			return ExitOK
 		}
 		printTurns(a.stdout, ts)
@@ -497,6 +508,11 @@ func screenDoc(lines int, shot tmux.Shot) map[string]any {
 		doc["title"] = title
 	}
 	return doc
+}
+
+// turnID reports whether s may be a turn's id, as --turns gives one.
+func turnID(s string) bool {
+	return s != "" && len(s) <= adapter.MaxName && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
 // printTurns writes turns as a person reads them: each prompt quoted, with
