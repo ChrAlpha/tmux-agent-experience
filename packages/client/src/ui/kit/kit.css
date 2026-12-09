@@ -288,6 +288,7 @@
     font-weight: 560;
     color: var(--text-2);
     white-space: nowrap;
+    text-align: center;
     transition: color var(--d-2);
   }
   .seg-opt[aria-selected="true"] {
@@ -1143,9 +1144,10 @@
   .opt-k {
     margin-top: 1px;
   }
+  /* One line of words fills a finger's 52 px, in its middle; more lines
+     grow it. */
   [data-density="coarse"] .opt {
-    padding: 12px 14px;
-    min-height: 52px;
+    padding: 15px 14px;
   }
   [data-density="coarse"] .opt-label {
     font-size: 16px;

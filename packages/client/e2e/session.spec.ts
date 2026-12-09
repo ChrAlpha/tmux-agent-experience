@@ -19,6 +19,7 @@ import {
   placesAs,
   prompt,
   refuseWhole,
+  room,
   runsAs,
   shownAt,
   tap,
@@ -492,6 +493,20 @@ test('answers a question in the turns, which the bar submits once each has an an
   await expect(ask).toHaveCount(0)
   await expect(spoken(page)).toHaveText('Answered: blue')
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow Pick a color=blue')
+})
+
+test("gives an option of a question a finger's height, a line of words in its middle", async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'ask')
+  const red = asks(page).getByRole('radio', { name: /^red/ })
+  // The turns move as the question is read and shows: the target holds once they settle.
+  await expect.poll(() => fingered(red)).toBe(true)
+  const around = await room(red)
+  expect(Math.abs(around.above - around.below)).toBeLessThanOrEqual(1)
+  await red.click()
+  await bar(page).getByRole('button', { name: 'Submit' }).click()
+  await expect(asks(page)).toHaveCount(0)
 })
 
 test('keeps what the person picked and wrote of what a session asks as the window changes the layout under it', async ({
@@ -1527,17 +1542,16 @@ test("gives a session's lenses a segmented control under its line, each label in
   for (const tab of await tabs.all()) {
     const box = await tab.evaluate((e) => {
       const r = e.getBoundingClientRect()
-      const range = document.createRange()
-      range.selectNodeContents(e)
-      const text = range.getBoundingClientRect()
       // A finger a little above or below the segment presses it still.
       const x = r.left + r.width / 2
       const reach = [r.top - 5, r.bottom + 5].every((y) => e.contains(document.elementFromPoint(x, y)))
-      return { top: r.top, above: text.top - r.top, below: r.bottom - text.bottom, reach }
+      return { top: r.top, reach }
     })
     expect(box.top).toBeGreaterThanOrEqual((meta?.y ?? 0) + (meta?.height ?? 0))
     expect(box.top).toBeCloseTo(first?.y ?? 0, 0)
-    expect(Math.abs(box.above - box.below)).toBeLessThanOrEqual(1)
+    const around = await room(tab)
+    expect(Math.abs(around.above - around.below)).toBeLessThanOrEqual(1)
+    expect(Math.abs(around.left - around.right)).toBeLessThanOrEqual(1)
     expect(box.reach).toBe(true)
   }
 })
