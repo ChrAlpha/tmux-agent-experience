@@ -77,9 +77,14 @@ export function lasted(ms: number): string {
   return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`
 }
 
+/** How many updates a turn's agent wrote, in words: "" for none. */
+export function counted(t: Turn): string {
+  const n = updateCount(t)
+  return n ? `${n} update${n === 1 ? '' : 's'}` : ''
+}
+
 /** What a turn that ended says of its way to its reply, the parts known: how long it took, how many updates it wrote. */
 export function course(t: Turn): string[] {
   const ms = took(t)
-  const n = updateCount(t)
-  return [ms === undefined ? '' : lasted(ms), n ? `${n} update${n === 1 ? '' : 's'}` : ''].filter(Boolean)
+  return [ms === undefined ? '' : lasted(ms), counted(t)].filter(Boolean)
 }

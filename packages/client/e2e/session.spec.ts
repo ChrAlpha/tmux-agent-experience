@@ -783,14 +783,17 @@ test('keeps the line of the turn that runs as its turns catch up with it, the ke
   await expect.poll(() => said(api).at(-1)).toBe('interrupted')
 })
 
-test('shows what a running turn last wrote on its way, with its age, opens what it wrote before, and how the turn went once it ends', async ({
+test('shows what a running turn last wrote on its way, with its age and how many updates it wrote, which open, and how the turn went once it ends', async ({
   page,
-}) => {
+}, info) => {
   test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
   // An agent that writes on its way calls a tool, whose hook tmag hears;
   // the fake agent runs none, so tmag says it heard from it at each read of
   // what sessions run.
   await runsAs(page, (s, at) => (s.id === api.session ? { ...s, last_hook_at: new Date(at).toISOString() } : s))
+  // More than the room holds, so that what scrolls can keep the way in place.
+  const name = info.project.name
+  addTurn(api, { id: `p-room-${name}`, prompt: `Fill the room on ${name}`, reply: paragraphs(12, name) })
   await paired(page)
   await open(page, api)
   await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
@@ -799,12 +802,15 @@ test('shows what a running turn last wrote on its way, with its age, opens what 
   try {
     const live = page.locator('.doc .updates.is-live')
     await expect(live.locator('.up-text')).toHaveText('reading the parser', { timeout: 20_000 })
-    await expect(live.locator('.up-meta')).toHaveText('now')
+    // Under it, how long ago and how many updates, the way to all of them.
+    const way = live.locator('button.course-line')
+    await expect(way).toHaveText('now · 1 update')
     tmux('send-keys', '-t', pane, '/say running the tests', 'Enter')
     // It follows the turn as tmag hears from its agent again.
     await expect(live.locator('.up-text')).toHaveText('running the tests', { timeout: 20_000 })
-    const way = live.getByRole('button', { name: '1 earlier update' })
+    await expect(way).toHaveText('now · 2 updates')
     await expect(way).toHaveAttribute('aria-expanded', 'false')
+    expect(await turns(page).evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
     const top = () => way.evaluate((e) => e.getBoundingClientRect().top)
     const was = await top()
     await way.click()
@@ -854,7 +860,7 @@ test('shows an update longer than a read of the turns gives whole once its timel
     // The turns show what tmag reads as they show.
     await page.reload()
     const live = page.locator('.doc .updates.is-live')
-    await live.getByRole('button', { name: '1 earlier update' }).click()
+    await live.locator('button.course-line', { hasText: '2 updates' }).click()
     await expect(live.locator('.tl .up-text').first()).toHaveText(long)
     tmux('send-keys', '-t', pane, '/end', 'Enter')
     await idle(api)
@@ -863,6 +869,36 @@ test('shows an update longer than a read of the turns gives whole once its timel
     await expect(course).toHaveText(/ · 2 updates$/)
     await course.click()
     await expect(ended.locator('.tl .up-text').first()).toHaveText(long)
+  } finally {
+    if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
+  }
+})
+
+test("opens a running turn's one update, which shows in part, whole from the line under it", async ({ page }, info) => {
+  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
+  // More than three lines of it, the most a running turn's latest update shows.
+  const steps = Array.from({ length: 30 }, (_, i) => `step ${i} of the one update`).join(', ')
+  const long = `On ${info.project.name}: ${steps}, and the end of it.`
+  await paired(page)
+  await open(page, api)
+  await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
+  await prompt(page, `sleep ${long}`)
+  const pane = paneOf(api).id
+  try {
+    const read = () => JSON.parse(person(`tmag read ${api.session} --turns 1 --json`)).turns[0]
+    await expect.poll(() => read()?.updates?.length).toBe(1)
+    // The turns show what tmag reads as they show.
+    await page.reload()
+    const live = page.locator('.doc .updates.is-live')
+    const latest = live.locator('.up-text.is-clamped')
+    await expect(latest).toBeVisible()
+    expect(await latest.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
+    // Beside what shows in part, the way to all of it.
+    const way = live.locator('button.course-line')
+    await expect(way).toHaveText('now · 1 update')
+    await way.click()
+    await expect(way).toHaveAttribute('aria-expanded', 'true')
+    await expect(live.locator('.tl .up-text')).toHaveText([long])
   } finally {
     if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
   }

@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { Session, Turn } from './contract'
-import { carry, course, cursor, lasted, lastWord, none, paged, running, shown, took, updateCount } from './turns'
+import {
+  carry,
+  counted,
+  course,
+  cursor,
+  lasted,
+  lastWord,
+  none,
+  paged,
+  running,
+  shown,
+  took,
+  updateCount,
+} from './turns'
 
 // turn is a turn by its number, as a read gives it.
 const turn = (n: number, more: Partial<Turn> = {}): Turn => ({
@@ -156,6 +169,9 @@ describe('a turn that ended', () => {
   it('counts the updates a read left out', () => {
     expect(updateCount(turn(1))).toBe(0)
     expect(updateCount(turn(1, { updates: [{ text: 'a' }, { text: 'b' }], earlier_updates: 5 }))).toBe(7)
+    expect(counted(turn(1, { updates: [{ text: 'a' }, { text: 'b' }], earlier_updates: 5 }))).toBe('7 updates')
+    expect(counted(turn(1, { updates: [{ text: 'a' }] }))).toBe('1 update')
+    expect(counted(turn(1))).toBe('')
   })
 
   it('says how long it took and how many updates it wrote, the parts tmag says', () => {

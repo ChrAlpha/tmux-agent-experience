@@ -432,50 +432,41 @@
     line-height: 16px;
     color: var(--text-3);
   }
-  .up-foot {
-    display: flex;
-    align-items: center;
-    min-height: 28px;
-    margin-top: 2px;
-    font-size: 12.5px;
-    color: var(--text-3);
-  }
-  .up-more,
+  /* How a turn goes or went, and the way to all its updates: under a
+     running turn's latest update, and after an ended turn's reply. */
   .course-line {
     position: relative;
     display: inline-flex;
     align-items: center;
     gap: 4px;
     min-height: 28px;
+    padding: 0 var(--spine);
+    font-size: 12.5px;
+    color: var(--text-3);
   }
-  .up-more {
-    font-weight: 560;
-    color: var(--accent);
+  .updates > .course-line {
+    margin-top: 2px;
+    padding: 0;
   }
   /* A finger's target, 44 px tall, past what it draws. */
-  :is(.up-more, button.course-line)::after {
+  button.course-line::after {
     content: "";
     position: absolute;
     inset: -8px -4px;
   }
-  :is(.up-more, .course-line) .i {
+  .course-line .i {
     transition: rotate var(--d-2) var(--ease);
   }
-  :is(.up-more, .course-line)[aria-expanded="true"] .i {
+  .course-line[aria-expanded="true"] .i {
     rotate: 180deg;
-  }
-  .course {
-    margin-top: 10px;
-  }
-  .course-line {
-    padding: 0 var(--spine);
-    font-size: 12.5px;
-    color: var(--text-3);
   }
   @media (hover: hover) {
     button.course-line:hover {
       color: var(--text-2);
     }
+  }
+  .course {
+    margin-top: 10px;
   }
   .course > .updates {
     margin-top: 6px;
@@ -483,7 +474,7 @@
   [data-density="coarse"] .updates {
     font-size: 15px;
   }
-  [data-density="coarse"] :is(.up-foot, .course-line) {
+  [data-density="coarse"] .course-line {
     font-size: 13.5px;
   }
 

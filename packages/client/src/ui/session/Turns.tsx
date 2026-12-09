@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact'
+import type { ComponentChildren, Ref } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { type Computer, lastTurns } from '../../computer'
 import type { Prompt, Session, Turn, Update } from '../../contract'
@@ -6,7 +6,7 @@ import { explain, outcome } from '../../explain'
 import { snippet, unprompted } from '../../places'
 import { hash } from '../../route'
 import { called, now, title } from '../../store'
-import { course, cursor, lasted, running, shown as shownOf, took, updateCount } from '../../turns'
+import { counted, course, cursor, lasted, running, shown as shownOf, took, updateCount } from '../../turns'
 import {
   ago,
   clock,
@@ -610,8 +610,10 @@ function useTimeline(c: Computer, id: string, turn: Turn) {
     if (open || !turn.id) setOpen(!open)
     else void readWhole().then((read) => read && setOpen(true))
   }
-  return { open, reading, updates: whole ?? turn.updates ?? [], toggle }
+  return { open, reading, count, updates: whole ?? turn.updates ?? [], toggle }
 }
+
+type TimelineState = ReturnType<typeof useTimeline>
 
 // Timeline is the updates of a turn, oldest first, each under the time its
 // agent wrote it, where tmag says.
@@ -634,9 +636,9 @@ function Timeline({ updates }: { updates: readonly Update[] }) {
 }
 
 // Latest is what the agent of a turn that runs wrote last on its way to
-// its reply, a few lines of it, with how long ago by the computer's clock;
-// then the way to the updates it wrote before, which show over it as a
-// timeline, the way staying where the person found it.
+// its reply, a few lines of it; under it, how long ago by the computer's
+// clock and how many updates it wrote, the way to all of them, which show
+// over it as a timeline, the way staying where the person found it.
 function Latest({ c, id, turn, hold }: { c: Computer; id: string; turn: Turn; hold: Hold }) {
   const t = useTimeline(c, id, turn)
   const way = useRef<HTMLButtonElement>(null)
@@ -650,36 +652,18 @@ function Latest({ c, id, turn, hold }: { c: Computer; id: string; turn: Turn; ho
   const latest = turn.updates?.at(-1)
   if (!latest) return null
   const age = latest.at ? ago(latest.at, hostNow(c.pulse.value.value, now.value)) : ''
-  const n = updateCount(turn) - 1
   return (
     <div class="updates is-live">
       {t.open ? <Timeline updates={t.updates} /> : <Markdown class="up-text is-clamped" src={latest.text} />}
-      {(age || n > 0) && (
-        <p class="up-foot">
-          <Meta
-            class="up-meta"
-            parts={[
-              age && <span class="num">{age}</span>,
-              n > 0 && (
-                <button
-                  ref={way}
-                  type="button"
-                  class="up-more"
-                  aria-expanded={t.open}
-                  aria-busy={t.reading || undefined}
-                  onClick={() => {
-                    put.current.put = hold(way.current)
-                    t.toggle()
-                  }}
-                >
-                  {t.reading ? 'Reading…' : `${n} earlier update${n === 1 ? '' : 's'}`}
-                  <Icon name="chev-d" size="sm" />
-                </button>
-              ),
-            ]}
-          />
-        </p>
-      )}
+      <Way
+        t={t}
+        parts={[age, counted(turn)]}
+        way={way}
+        toggle={() => {
+          put.current.put = hold(way.current)
+          t.toggle()
+        }}
+      />
     </div>
   )
 }
@@ -691,32 +675,48 @@ function Course({ c, id, turn }: { c: Computer; id: string; turn: Turn }) {
   const t = useTimeline(c, id, turn)
   const parts = course(turn)
   if (!parts.length) return null
-  if (!updateCount(turn))
-    return (
-      <div class="course">
-        <p class="course-line">
-          <Meta class="course-text num" parts={parts} />
-        </p>
-      </div>
-    )
   return (
     <div class="course">
-      <button
-        type="button"
-        class="course-line"
-        aria-expanded={t.open}
-        aria-busy={t.reading || undefined}
-        onClick={t.toggle}
-      >
-        {t.reading ? 'Reading…' : <Meta class="course-text num" parts={parts} />}
-        <Icon name="chev-d" size="sm" />
-      </button>
+      <Way t={t} parts={parts} />
       {t.open && (
         <div class="updates">
           <Timeline updates={t.updates} />
         </div>
       )}
     </div>
+  )
+}
+
+// Way is the quiet line under what a turn's agent wrote on its way, or
+// after a reply, that says how the turn goes or went, and opens the
+// updates its agent wrote as a timeline, read whole: wherever an update
+// shows in part, the way to all of it is beside it. A line of text where
+// it wrote none.
+function Way({
+  t,
+  parts,
+  way,
+  toggle = t.toggle,
+}: {
+  t: TimelineState
+  parts: string[]
+  way?: Ref<HTMLButtonElement>
+  toggle?: () => void
+}) {
+  const text = <Meta class="course-text num" parts={parts} />
+  if (!t.count) return <p class="course-line">{text}</p>
+  return (
+    <button
+      ref={way}
+      type="button"
+      class="course-line"
+      aria-expanded={t.open}
+      aria-busy={t.reading || undefined}
+      onClick={toggle}
+    >
+      {t.reading ? 'Reading…' : text}
+      <Icon name="chev-d" size="sm" />
+    </button>
   )
 }
 

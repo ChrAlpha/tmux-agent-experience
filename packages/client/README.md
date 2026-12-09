@@ -89,11 +89,11 @@ colours.
     button goes to the end while you read elsewhere. While a turn runs, a
     line of what the agent says it works on, for how long, and the tool it
     has run for a minute or more, which opens its screen, with Stop; under
-    it, what the agent last wrote on its way to its reply, and how long
-    ago, over the way to what it wrote before, each at its time. A turn
-    that ended says after its reply how long it took and how many updates
-    its agent wrote, which open the same way. A turn that ended while the
-    page showed it to you is seen.
+    it, what the agent last wrote on its way to its reply, over how long
+    ago and how many updates it wrote, which open all of them as written,
+    each at its time. A turn that ended says after its reply how long it
+    took and how many updates its agent wrote, which open the same way. A
+    turn that ended while the page showed it to you is seen.
   - **Screen**: what the pane that shows the session shows, in its
     terminal's colours, with keys to answer what it asks there (a trust
     dialog, a login, a menu) and a line over them for what to type: tmag
