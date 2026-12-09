@@ -54,7 +54,8 @@ colours.
     the one that started it, with a way to start another agent there; by
     **Team**, each agent that started others with those it started; or by
     **Computer**, each with how it answers. While a session works, its row
-    says the tool it has run for a minute or more.
+    says the tool it has run for a minute or more, and, in a line of its
+    own, what its agent last wrote on its way to its reply.
   - Then **Left behind**: the places agents ran in lately that none runs in
     now, one per worktree, with when one last ran there and how many files
     tracked there it changed and did not commit, as work it left half done.
@@ -75,18 +76,24 @@ colours.
   line of your own there stays, and End waits for it). Under the head,
   three lenses, which are part of the page's address, so a reload or a
   link keeps them:
-  - **Turns**: its last 20 turns as a document, each the prompts it was
-    given, under who gave them (you, a background task, or another agent),
-    and its reply, rendered as Markdown, its code lightly coloured, with a
-    way to copy it. Turns before the last that ended fold to a line each,
-    which opens the turn whole. tmag shows at most 16 KiB of a reply: Show
-    all unfolds the rest of one it cut under where you read, and Copy takes
-    it whole. A session opens at the start of its last turn where that turn
-    is longer than the screen, else at the end, and a button goes to the
-    end while you read elsewhere. While a turn runs, a line of what the
-    agent says it works on, for how long, and the tool it has run for a
-    minute or more, which opens its screen, with Stop. A turn that ended
-    while the page showed it to you is seen.
+  - **Turns**: its last 20 turns as a document, and Earlier turns at its
+    top while there are more, which adds the 20 before them where you read
+    on, as often as you ask: each the prompts it was given, under who gave
+    them (you, a background task, or another agent), and its reply,
+    rendered as Markdown, its code lightly coloured, with a way to copy it.
+    Turns before the last that ended fold to a line each, with how long
+    each took, which opens the turn whole. tmag shows at most 16 KiB of a
+    reply: Show all unfolds the rest of one it cut under where you read,
+    and Copy takes it whole. A session opens at the start of its last turn
+    where that turn is longer than the screen, else at the end, and a
+    button goes to the end while you read elsewhere. While a turn runs, a
+    line of what the agent says it works on, for how long, and the tool it
+    has run for a minute or more, which opens its screen, with Stop; under
+    it, what the agent last wrote on its way to its reply, and how long
+    ago, over the way to what it wrote before, each at its time. A turn
+    that ended says after its reply how long it took and how many updates
+    its agent wrote, which open the same way. A turn that ended while the
+    page showed it to you is seen.
   - **Screen**: what the pane that shows the session shows, in its
     terminal's colours, with keys to answer what it asks there (a trust
     dialog, a login, a menu) and a line over them for what to type: tmag
@@ -153,16 +160,17 @@ Start, keys, changes, and an agent's asks need a tmag newer than 0.7.0; the
 directories, repositories and templates the page offers, changes since a
 branch, the devices, the agents a computer has, resuming a conversation, a
 running agent's title and whether a computer sends alerts, which turn
-answered an agent, who started a session, windows' names, the tool a
-session runs, what a place left was not committed, showing a session in
-tmux and reading a turn whole, one newer than 0.8.0; the keys past the
-bar's and reading the screen keys made with them, one newer than 0.10.2. On
-an older one the page leaves them out, counts every turn you have not seen
-as waiting on you, compares with HEAD, takes a directory as a path, among
-those its sessions run in, offers every agent, leaves devices to
-`tmag auth` on the computer, and shows all of a reply it cut, or copies it
-whole, only while its turn is the latest the session finished; else Copy
-copies what shows, and says it is cut.
+answered an agent, who started a session, windows' names, the tool a session
+runs, what a place left was not committed, showing a session in tmux and
+reading a turn whole, one newer than 0.8.0; the keys past the bar's and
+reading the screen keys made with them, one newer than 0.10.2; earlier
+turns, what an agent wrote on its way to a reply and how long a turn took,
+one newer than 0.11.0. On an older one the page leaves them out, counts
+every turn you have not seen as waiting on you, compares with HEAD, takes a
+directory as a path, among those its sessions run in, offers every agent,
+leaves devices to `tmag auth` on the computer, and shows all of a reply it
+cut, or copies it whole, only while its turn is the latest the session
+finished; else Copy copies what shows, and says it is cut.
 
 ## Set up with Tailscale
 
