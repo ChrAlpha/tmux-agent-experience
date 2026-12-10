@@ -27,5 +27,15 @@ func running(ctx context.Context, pid int, start string) bool {
 	return err != nil || t.Alive(pid, start)
 }
 
+// find reads the full table from ps.
+func find(ctx context.Context, pid int) (Process, bool, error) {
+	t, err := Snapshot(ctx)
+	if err != nil {
+		return Process{}, false, err
+	}
+	p, ok := t.Get(pid)
+	return p, ok, nil
+}
+
 // gone asks the kernel whether the pid names any process.
 func gone(_ context.Context, pid int, _ string) bool { return syscall.Kill(pid, 0) == syscall.ESRCH }
