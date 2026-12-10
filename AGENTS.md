@@ -145,8 +145,15 @@ promise is documented in the package, and changes with it.
 - **Nothing edits user configuration.** Install and uninstall go through each
   host's own mechanism (`claude plugin`, `codex plugin`, `pi install`,
   `omp plugin`, TPM).
-- **The contract is versioned.** Changing a JSON field's meaning or removing
-  one requires a new schema name; adding optional fields does not.
+- **Before 1.0, a release may break what came before.** A minor release may
+  change or remove any CLI flag, JSON field or HTTP route, and what one
+  means, under the same schema names (`tmag/v2`, `tmag/http/v2`) and `/v2/`.
+  A package names the tmag release it needs and refuses an older one, and
+  keeps no code for one. Two things survive an update: what tmag and a
+  running agent's plugin or extension exchange (`tmag hook`, `tmag
+  answer-hook`, the inbox), until the agent restarts, and the credentials
+  store. From 1.0, changing a field's meaning or removing one renames the
+  schema.
 
 ## Layout
 
