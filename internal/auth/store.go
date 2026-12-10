@@ -59,10 +59,9 @@ type invitation struct {
 	By      string        `json:"by,omitempty"` // the credential that made it, "" from the terminal
 }
 
-// A database of version 2 holds which credential paired which. An older
-// tmag reads version 1 only: it would drop that, and revoking a credential
-// would then leave what it paired, so it refuses the database instead. A
-// database without it stays version 1.
+// A database is written as version 2, which holds which credential paired
+// which. One of version 1, as tmag wrote it before, holds no pairing and
+// reads as it is.
 type database struct {
 	Version     int         `json:"version"`
 	Instance    string      `json:"instance"`
@@ -97,7 +96,7 @@ func (s Store) with(ctx context.Context, write bool, fn func(*database) error) e
 		return err
 	}
 	return lockfile.With(ctx, filepath.Join(s.Dir, "lock"), func() error {
-		d := database{Version: 1, Credentials: []record{}}
+		d := database{Credentials: []record{}}
 		b, err := os.ReadFile(filepath.Join(s.Dir, "credentials.json"))
 		switch {
 		case errors.Is(err, os.ErrNotExist):
@@ -120,10 +119,7 @@ func (s Store) with(ctx context.Context, write bool, fn func(*database) error) e
 		if !write {
 			return nil
 		}
-		d.Version = 1
-		if (d.Pair != nil && d.Pair.By != "") || slices.ContainsFunc(d.Credentials, func(r record) bool { return r.PairedBy != "" }) {
-			d.Version = 2
-		}
+		d.Version = 2
 		b, err = json.MarshalIndent(d, "", "  ")
 		if err != nil {
 			return err

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
@@ -65,48 +64,6 @@ func (a *app) cmdPrune(args []string) int {
 		return a.fail("prune", err)
 	}
 	return ExitOK
-}
-
-// cmdStatus prints a one-line summary of the sessions a server's panes show,
-// for the status line. tmux runs it every status-interval, so it also
-// reconciles, like cmdPrune.
-func (a *app) cmdStatus(args []string) int {
-	fs := flag.NewFlagSet("status", flag.ContinueOnError)
-	styled := fs.Bool("tmux", false, "")
-	server := fs.String("server", "", "")
-	if _, err := parse(fs, args); err != nil {
-		return a.usageError("status", err)
-	}
-	base, stop := a.signalContext()
-	defer stop()
-	ctx, cancel := context.WithTimeout(base, 2*time.Second)
-	defer cancel()
-	v, err := a.reconciled(ctx, *server)
-	if err != nil {
-		return a.fail("status", err)
-	}
-	fmt.Fprintln(a.stdout, Summary(v.Sessions, *styled))
-	return ExitOK
-}
-
-// Summary counts sessions by state, e.g. "2 blocked · 1 working". Blocked
-// sessions are highlighted in tmux style when styled is set.
-func Summary(sessions []query.Session, styled bool) string {
-	count := map[string]int{}
-	for _, s := range sessions {
-		count[s.State]++
-	}
-	var parts []string
-	for _, state := range []string{adapter.Blocked, adapter.Working, adapter.Idle} {
-		if n := count[state]; n > 0 {
-			part := fmt.Sprintf("%d %s", n, state)
-			if styled && state == adapter.Blocked {
-				part = "#[fg=red,bold]" + part + "#[default]"
-			}
-			parts = append(parts, part)
-		}
-	}
-	return strings.Join(parts, " · ")
 }
 
 // cmdJump switches a client to the pane of the session that has waited

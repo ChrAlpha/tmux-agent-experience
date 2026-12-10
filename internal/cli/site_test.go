@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 )
 
@@ -86,7 +85,9 @@ func TestSiteTeachesTmagAsItIs(t *testing.T) {
 	}
 	requestLine := regexp.MustCompile("^" + strings.ReplaceAll(regexp.QuoteMeta(request[1]), "%s", ".+") + "$")
 
-	summary := Summary([]query.Session{{State: adapter.Blocked}, {State: adapter.Working}, {State: adapter.Idle}}, false)
+	// The status line as tmag.tmux's format draws a blocked, a working and an
+	// idle pane (TestStatusFormatCountsPanes).
+	summary := "1 blocked · 1 working · 1 idle"
 
 	prompt := regexp.MustCompile(`(?m)^> (Read https://\S+/SKILL\.md .+)$`)
 	readmePrompts := map[string]bool{}
@@ -152,7 +153,7 @@ func TestSiteTeachesTmagAsItIs(t *testing.T) {
 			}
 		}
 		if !strings.Contains(siteText(page), summary) {
-			t.Errorf("%s does not show tmag status as it reads: %q", path, summary)
+			t.Errorf("%s does not show the status line as it reads: %q", path, summary)
 		}
 	}
 }

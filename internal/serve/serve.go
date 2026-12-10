@@ -508,9 +508,7 @@ func (s *Server) info(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "authorization_unavailable", "authorization store is unavailable")
 		return
 	}
-	doc := map[string]any{"schema": Schema, "state_schema": version.Schema, "version": s.cfg.Version, "instance": instance,
-		"operations": []string{"list", "inspect", "watch", "read", "changes", "dirs", "request", "send", "interrupt", "answer", "start", "keys", "jump", "credentials"},
-		"keys":       query.KeyNames}
+	doc := map[string]any{"schema": Schema, "state_schema": version.Schema, "version": s.cfg.Version, "instance": instance, "keys": query.KeyNames}
 	if tells, known := s.tells(r.Context()); known {
 		doc["notify"] = tells
 	}

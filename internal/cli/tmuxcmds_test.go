@@ -25,23 +25,6 @@ func shownIn(v *query.View, pane, state string, waited time.Duration) {
 	v.Sessions = append(v.Sessions, s)
 }
 
-func TestSummary(t *testing.T) {
-	var v query.View
-	shownIn(&v, "%1", "blocked", 0)
-	shownIn(&v, "%2", "blocked", 0)
-	shownIn(&v, "%3", "working", 0)
-	shownIn(&v, "%4", "unknown", 0)
-	if got := Summary(v.Sessions, false); got != "2 blocked · 1 working" {
-		t.Fatalf("plain = %q", got)
-	}
-	if got := Summary(v.Sessions, true); !strings.HasPrefix(got, "#[fg=red,bold]2 blocked#[default]") {
-		t.Fatalf("styled = %q", got)
-	}
-	if got := Summary(nil, true); got != "" {
-		t.Fatalf("empty = %q", got)
-	}
-}
-
 // pick is the pane jump goes to from pane from, "" for none.
 func pick(v query.View, from string) string {
 	p, ok := Waiting(v, from)
