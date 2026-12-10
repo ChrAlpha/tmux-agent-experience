@@ -384,32 +384,30 @@ export interface ResumeDoc {
 export const startable = ['claude', 'codex', 'pi', 'omp'] as const
 
 /** The keys the page's bar presses, by tmux's names. */
-export const keyNames = [
-  'Enter',
-  'Escape',
-  'Tab',
-  'BTab',
-  'Up',
-  'Down',
-  'Left',
-  'Right',
-  'Space',
-  'BSpace',
-  'C-c',
-  'y',
-  'n',
-  '0',
-  '1',
-  '2',
-  '3',
-  '4',
-  '5',
-  '6',
-  '7',
-  '8',
-  '9',
-] as const
-export type Key = (typeof keyNames)[number]
+export type Key =
+  | 'Enter'
+  | 'Escape'
+  | 'Tab'
+  | 'BTab'
+  | 'Up'
+  | 'Down'
+  | 'Left'
+  | 'Right'
+  | 'Space'
+  | 'BSpace'
+  | 'C-c'
+  | 'y'
+  | 'n'
+  | '0'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
 
 export type Action =
   | { verb: 'send'; target: string; text: string }

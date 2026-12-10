@@ -1,6 +1,5 @@
 import { appendFileSync } from 'node:fs'
 import { type Browser, expect, type Locator, type Page } from '@playwright/test'
-import { keyNames } from '../src/contract'
 import {
   another,
   api,
@@ -8,7 +7,6 @@ import {
   docs,
   hold,
   idle,
-  infoAs,
   open,
   paired,
   picked,
@@ -1048,8 +1046,6 @@ test("goes to the line over the screen's keys with /, and puts there what the ag
   const lined = await another('lined', session)
   try {
     await onDesk(browser, async (page) => {
-      // A computer that lists only the bar's keys types no letter.
-      await page.route('**/v2/info', (route) => infoAs(route, { keys: keyNames }))
       await page.goto(`/#/s/${session}/screen`)
       const terminal = inkOf(page)
       const type = lineOf(page)
@@ -1060,14 +1056,14 @@ test("goes to the line over the screen's keys with /, and puts there what the ag
       await page.keyboard.press('Escape')
       await expect(type).not.toBeFocused()
       expect(new URL(page.url()).hash).toBe(`#/s/${session}/screen`)
-      // A character the computer does not type goes to the line, which takes
-      // the focus and what is typed next.
+      // A character the computer does not type, as it types none but ASCII,
+      // goes to the line, which takes the focus and what is typed next.
       await terminal.click()
-      await page.keyboard.press('a')
+      await page.keyboard.press('é')
       await expect(type).toBeFocused()
-      await expect(type).toHaveValue('a')
+      await expect(type).toHaveValue('é')
       await page.keyboard.type('1')
-      await expect(type).toHaveValue('a1')
+      await expect(type).toHaveValue('é1')
       // While the person is not typing in it, it says what it holds is not sent.
       await terminal.focus()
       await expect(page.getByText('staged, not sent')).toBeVisible()
@@ -1078,10 +1074,10 @@ test("goes to the line over the screen's keys with /, and puts there what the ag
         e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
       })
       await expect(type).toBeFocused()
-      await expect(type).toHaveValue('a1 pasted')
+      await expect(type).toHaveValue('é1 pasted')
       await expect(page.getByText('staged, not sent')).toHaveCount(0)
       await page.keyboard.press('Enter')
-      await expect.poll(() => said({ ...api, name: 'lined' })).toContain('a1 pasted')
+      await expect.poll(() => said({ ...api, name: 'lined' })).toContain('é1 pasted')
       await expect(type).toHaveValue('')
     })
   } finally {
