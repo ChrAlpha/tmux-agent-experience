@@ -36,14 +36,18 @@ func (e notShown) Error() string { return e.err.Error() }
 func (e notShown) Unwrap() error { return e.err }
 
 // next says what to do after err ended cmd on target, for the outcomes a
-// person or an agent meets when working with another agent, and a person
-// meets starting tmag serve; "" when the error says it all, including
+// person or an agent meets when working with another agent or running tmag
+// in a sandbox, and a person meets starting tmag serve; "" when the error
+// says it all, including
 // whenever it cannot tell whether a prompt was delivered. It is printed to
 // stderr only, so JSON documents keep their contract, and teaching it there
 // keeps it out of the skill: an agent reads it only when it meets the outcome.
 func next(cmd, target string, err error) string {
 	if target == "" {
 		target = "ID"
+	}
+	if errors.As(err, new(elsewhere)) {
+		return fmt.Sprintf("nothing was done: run the same tmag %s outside the sandbox, in the process table its tmux server runs in", cmd)
 	}
 	var started *query.StartedError
 	if errors.As(err, &started) {

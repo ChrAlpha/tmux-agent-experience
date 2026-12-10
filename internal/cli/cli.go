@@ -17,8 +17,10 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/contextio"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/hook"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/version"
 )
 
@@ -155,6 +157,12 @@ func Main(args []string) int {
 	if len(args) == 0 || stateless[args[0]] {
 		return a.run(args)
 	}
+	// Hooks run where their agents run them, and fail open.
+	if a.setup == nil {
+		if err := sameTable(ctx, os.Getenv("TMUX"), proc.Find, tmux.Server.PID); err != nil {
+			return a.fail(args[0], err)
+		}
+	}
 	// In hook invocations the budget and final cutoff already cover realm
 	// discovery, including its filesystem accesses.
 	discovery := ctx
@@ -176,6 +184,47 @@ func Main(args []string) int {
 // stateless are the commands that read no state, and need no state
 // directory found.
 var stateless = map[string]bool{"version": true, "--version": true, "-V": true, "help": true, "--help": true, "-h": true}
+
+// elsewhere is the error of a command that runs in another process table
+// than its tmux server: a sandbox's, say, in which an agent runs its tools.
+// tmag proves who runs a command, and finds its state directory, from the
+// process table (query.Caller, proc.Realm), and in that one it can prove
+// neither an agent nor the person.
+type elsewhere struct {
+	socket string
+	server int // the server's pid, as it answered
+}
+
+func (e elsewhere) Error() string {
+	return fmt.Sprintf("the tmux server at %s runs as pid %d, which this process table does not show running tmux: tmag runs in another process table than its tmux server, a sandbox's say, where it can prove neither an agent nor the person", e.socket, e.server)
+}
+
+// sameTable fails with elsewhere when the tmux server that tmuxEnv's socket
+// reaches, $TMUX as tmux gives it to the processes of its panes, runs as a
+// pid that find, reading this process table, does not show running tmux.
+// The pid $TMUX names passes when find shows it running tmux, without a
+// word to the server; otherwise the server, asked, names its own, as $TMUX
+// may have outlived the server that wrote it while its socket reaches
+// another. A refusal only takes away, so the server's word suffices; a
+// server that does not answer, or a table find cannot read, refuses
+// nothing, and leaves the command to meet what it can.
+func sameTable(ctx context.Context, tmuxEnv string, find func(context.Context, int) (proc.Process, bool, error), ask func(tmux.Server, context.Context) (int, error)) error {
+	if tmuxEnv == "" {
+		return nil
+	}
+	if pid, ok := tmux.ServerPIDFromEnv(tmuxEnv); ok {
+		if p, shown, err := find(ctx, pid); err == nil && shown && p.Tmux() {
+			return nil
+		}
+	}
+	server := tmux.Server{Socket: tmux.SocketFromEnv(tmuxEnv)}
+	if pid, err := ask(server, ctx); err == nil {
+		if p, shown, err := find(ctx, pid); err == nil && (!shown || !p.Tmux()) {
+			return elsewhere{socket: server.Socket, server: pid}
+		}
+	}
+	return nil
+}
 
 // endOnSecondSignal ends the process as a second signal ends any program.
 // The first cancels the command's context, which a command blocked in a

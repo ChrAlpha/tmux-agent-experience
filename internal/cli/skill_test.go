@@ -118,7 +118,7 @@ func TestEveryRefusalSaysWhatNext(t *testing.T) {
 			}
 		}
 	}
-	for _, err := range []error{query.ErrEnded, query.ErrNoReply, query.ErrNotFound, query.ErrAmbiguous, query.ErrUnlisted} {
+	for _, err := range []error{query.ErrEnded, query.ErrNoReply, query.ErrNotFound, query.ErrAmbiguous, query.ErrUnlisted, elsewhere{server: 4242}} {
 		if next("send", "abcd", err) == "" {
 			t.Errorf("%v says nothing about what to do next", err)
 		}
