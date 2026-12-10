@@ -1,6 +1,6 @@
 ---
 name: peers
-description: If files change under you that you did not change, another agent may be editing the same repository; load this skill to find out before you touch them. Also load it before switching branches, rewriting history or stopping processes in a repository others may share, when the user asks you to start, involve, delegate to, check on, coordinate with or message another agent (Claude Code, Codex, Pi, oh-my-pi) in this machine's tmux panes, and whenever a prompt starts with "[tmag] From" or "[tmag] Reply from". tmag shows which agents run and whether they are idle, working or blocked, prompts one now, with an answer later, or in a turn of its own, waits for it, reads its answer, replies, interrupts, or shows what it asks permission for.
+description: If files change under you that you did not change, another agent may be editing the same repository; load this skill to find out before you touch them. Also load it before switching branches, rewriting history or stopping processes in a repository others may share, when the user asks you to start, involve, delegate to, check on, coordinate with or message another agent (Claude Code, Codex, Pi, oh-my-pi, Antigravity CLI) in this machine's tmux panes, and whenever a prompt starts with "[tmag] From" or "[tmag] Reply from". tmag shows which agents run and whether they are idle, working or blocked, prompts one now, with an answer later, or in a turn of its own, waits for it, reads its answer, replies, interrupts, or shows what it asks permission for.
 ---
 
 # Working with peer agents through tmag
@@ -13,14 +13,16 @@ record who acted. Use them for every interaction with another agent.
 ## Running tmag
 
 - In Claude Code, `tmag` is on your `PATH`, from this plugin.
-- In Codex, Pi and oh-my-pi, run `scripts/tmag` from this skill's directory,
-  by its absolute path.
+- In Codex, Pi, oh-my-pi and Antigravity CLI, run `scripts/tmag` from this
+  skill's directory, by its absolute path.
 
 Both run the tmag binary your own hooks run. Exit 127 with `tmag: not
 installed` means the tmux plugin is missing: tell the user, and do not install
 anything yourself. If your sandbox stops tmag (permission denied on the tmux
-socket or on tmag's state directory, `~/.local/state/tmag`), run the same
-command again with the permissions it needs.
+socket or on tmag's state directory, `~/.local/state/tmag`, or tmag saying it
+runs in another process table than its tmux server), run the same command
+again outside the sandbox, or with the permissions it needs: in Antigravity
+CLI, through `run_command` with `BypassSandbox`.
 
 ## Rules
 
