@@ -127,8 +127,8 @@ describe('runs', () => {
   })
 })
 
-// How many columns a terminal gives text, as a screen without its width is
-// fitted by its longest line.
+// How many columns a terminal gives text, which a screen holds each glyph
+// to.
 describe('columns', () => {
   it('gives a column to each character a terminal draws narrow', () => {
     expect(columns('')).toBe(0)

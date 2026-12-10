@@ -24,11 +24,12 @@ and how to set it up.
   documentation.
 - **The watch is the truth.** `src/view.ts` rebuilds each computer's sessions
   and panes from its `/v2/watch` as the contract tells a client to, the rules
-  of tmag's end-to-end follower (`internal/e2e`). A computer is one instance: its
-  `/v2/info` names it, and says which operations it serves, which are all the
-  page offers there. What the page reads on demand (turns, a request, a
-  screen) it reads again when an event reports that session; a session's
-  last turn, for the lists and wherever another session names it, when its
+  of tmag's end-to-end follower (`internal/e2e`). A computer is one instance,
+  which its `/v2/info` names, with its version: of a tmag older than `minimum`
+  (`src/contract.ts`) the page shows nothing. What the page reads on demand
+  (turns, a request, a screen) it reads again when an event reports that
+  session; a session's last turn, for the lists and wherever another session
+  names it, when its
   state or turn changes; a working session's turns, and its last turn,
   again once what its computer's sessions run says tmag heard from it
   later, as it does while its agent writes on its way to its reply; where agents may start, at each
@@ -123,10 +124,9 @@ pnpm e2e
 
 `pnpm e2e` runs every test in WebKit and Chromium at a phone's size, and
 in a desktop's window where a test opens one, against tmag built from this
-repository, or from the checkout `TMAG_SRC` names. A change
-to what the page shows comes with a test there; look at it in a browser too,
-light and dark. Never point a test at the developer's tmux server or
-credentials: `e2e/world.ts` builds its own.
+repository. A change to what the page shows comes with a test there; look at
+it in a browser too, light and dark. Never point a test at the developer's
+tmux server or credentials: `e2e/world.ts` builds its own.
 
 ## Conventions
 
@@ -134,7 +134,8 @@ Commits follow Conventional Commits. Code comments and docs are in English.
 Biome formats and lints; `pnpm format` applies it. The version lives in
 `package.json`, and a `client/vX.Y.Z` tag that matches it releases the built
 page, never as the repository's latest release; README.md names that
-release. README.md's minimum tmag, `CLIENT_TMAG_REF` in the repository's
-`.github/workflows/ci.yml` and `minimum` in `src/contract.ts` move together.
-Tests keep both so. Keep the
-MIT license and its copyright.
+release. `minimum` in `src/contract.ts` is the tmag release the page needs:
+the latest when the page releases, and README.md names it, which a test
+keeps so. `client-release.yml` refuses a tag whose tmag code is not that
+release's, so tmag releases first. The page keeps no code for a tmag before it.
+Keep the MIT license and its copyright.

@@ -25,7 +25,6 @@ export interface Options {
   // When this invocation stops starting work (epoch ms), if it has a limit.
   deadline: number | undefined
   caller: Caller | null
-  startName: boolean
   say: (line: string) => void
 }
 
@@ -228,8 +227,8 @@ export class Runtime {
     const base = ['start', spec.agent, '--dir', dir, '--timeout', within]
     if (spec.worktree !== undefined) base.push('--worktree', spec.worktree)
     for (let n = 1; n <= 9; n++) {
-      const name = this.o.startName ? windowName(role.name, this.o.run, n) : undefined
-      const r = await this.o.tmag.run(name ? [...base, '--name', name] : base)
+      const name = windowName(role.name, this.o.run, n)
+      const r = await this.o.tmag.run([...base, '--name', name])
       const doc = r.docs[0] ?? {}
       if (r.code === exit.ok) {
         const s = doc.session as Doc
@@ -240,9 +239,9 @@ export class Runtime {
           session: s.id as string,
           agent: s.agent as string,
           dir: (doc.dir as string) ?? (s.cwd as string),
-          ...(name ? { window: name } : {}),
+          window: name,
         })
-        this.o.say(`${role.name}: started ${s.agent} ${short(s.id as string)}${name ? ` in window ${name}` : ''}`)
+        this.o.say(`${role.name}: started ${s.agent} ${short(s.id as string)} in window ${name}`)
         return
       }
       if (typeof doc.started === 'object' && doc.started) {
@@ -254,7 +253,7 @@ export class Runtime {
         j.append({ t: 'role.pending', role: role.name, gen, pane: `${pane.server}:${pane.id}` })
         return
       }
-      if (r.code === exit.usage && name && /named .* already/.test(r.message ?? '')) continue
+      if (r.code === exit.usage && /named .* already/.test(r.message ?? '')) continue
       throw new FlowError(
         `starting role ${role.name}: ${describe(r)}`,
         nextOf(r) ?? `tmag-flow resume ${this.o.run} once tmag start ${spec.agent} works`,

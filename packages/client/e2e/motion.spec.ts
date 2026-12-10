@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
 import { api, copies, desktop, open, paired, row, seen, settled, startIn, tap, test, tint } from './helpers'
-import { addTurn, serves } from './world'
+import { addTurn } from './world'
 
 // The little that moves, and only as the person moves it: a page they go
 // on to or back from, a sheet that comes and goes, a menu that grows out
@@ -124,7 +124,6 @@ test("follows a finger that takes a phone's sheet down by its head, springs back
 test('grows a menu out of the control that opened it, beside it in the top layer, and closes it at once without the sheet under it', async ({
   page,
 }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   await startIn(page, api)
   await expect(sheet(page)).toBeVisible()
@@ -210,7 +209,6 @@ test('grows a menu out of the control that opened it, beside it in the top layer
 })
 
 test("keeps each of a sentence's menus inside the window, wherever its word sits", async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   await startIn(page, api)
   await expect(sheet(page)).toBeVisible()
@@ -282,7 +280,6 @@ test('opens and closes a fold the person presses, turning it back from where it 
 })
 
 test('presses what it is pressed, at once, and lets it go eased', async ({ browser }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const { context, page } = await desktop(browser)
   await page.goto('/')
   const plus = page.locator('.d-list-head').getByRole('button', { name: 'Start an agent' })
@@ -310,7 +307,6 @@ test('presses what it is pressed, at once, and lets it go eased', async ({ brows
 })
 
 test('keeps a control that works on what it was asked whole, turning, until it is done', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   let release = () => {}
   const held = new Promise<void>((r) => {

@@ -28,7 +28,7 @@ and type into, and every prompt says who asked.
 
 ## Install
 
-You need tmag 0.8.0 or later (the tmux plugin, with its agent plugins set
+You need tmag 0.11.0 or later (the tmux plugin, with its agent plugins set
 up), tmux, Node.js 22.18 or later, and Linux or macOS.
 
 ```sh
@@ -169,7 +169,7 @@ agents write under `artifacts/`. Only one process advances a run at a time.
 
 **Roles.** A role starts its agent with `tmag start` the first time it is
 asked, in the project, a directory or a worktree of its own, and in a window
-named after the role when tmag names windows (the release after 0.8.0).
+named after the role.
 When a role's session ends between asks, its next ask starts another. An
 agent that starts at a trust dialog or a login, as Codex does the first time
 it runs in a repository, shows no session until you answer it in its pane:
@@ -287,8 +287,7 @@ pnpm e2e                                            # tmag and fake agents in a 
 pnpm build                                          # dist/, as the package ships it
 ```
 
-The end-to-end tests build tmag and its fake agent from this repository, or
-the checkout `TMAG_SRC` names, and run plans in a tmux server of their own;
-nothing reaches your own sessions.
+The end-to-end tests build tmag and its fake agent from this repository and
+run plans in a tmux server of their own; nothing reaches your own sessions.
 `TMAG_FLOW_CLI` runs them against an installed `tmag-flow` instead of the
 sources.

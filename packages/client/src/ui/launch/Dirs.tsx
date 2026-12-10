@@ -32,10 +32,9 @@ const placesShown = 8
 // Dirs is where the person chooses the directory an agent starts in, open
 // under the sentence that names it: a path that completes from the
 // directories in it as it is typed, with the way up beside it, and the
-// places sessions ran in lately, where the computer lists them; else the
-// directories its sessions and panes run in now. A directory picked from a
-// list goes to onChoose too: one browsed into is completed further, a place
-// is used at once. The path has the id given, for the sheet to bring the
+// places sessions ran in lately. A directory picked from a list goes to
+// onChoose too: one browsed into is completed further, a place is used at
+// once. The path has the id given, for the sheet to bring the
 // person back to it, marked where invalid says the sheet told them to mend
 // it, and takes the keyboard as it opens when grab says so. While the
 // computer is asked, a spinner says so, and a list waiting for the
@@ -61,7 +60,6 @@ export function Dirs({
   grab: boolean
   invalid: boolean
 }) {
-  const lists = c.can('dirs')
   // Until the person types, the picker offers the places; once they type,
   // the directories their path completes in.
   const [typing, setTyping] = useState(false)
@@ -71,14 +69,13 @@ export function Dirs({
   const typed = typing || value.endsWith('/') ? completing(expand(value, home)) : null
   const parent = typed?.parent
   useEffect(() => {
-    if (lists && parent) c.loadDir(parent)
-  }, [c, lists, parent])
+    if (parent) c.loadDir(parent)
+  }, [c, parent])
 
   const field = useRef<HTMLInputElement>(null)
-  // Where the computer lists directories, a path is used once it said the
-  // path is one; elsewhere, as typed, for tmag start to say.
-  const checked = lists && path.startsWith('/') ? c.dirOf(path).value : undefined
-  const usable = path.startsWith('/') && (!lists || (!!checked?.value && !missing(c, path)))
+  // A path is used once the computer said the path is one.
+  const checked = path.startsWith('/') ? c.dirOf(path).value : undefined
+  const usable = !!checked?.value && !missing(c, path)
   // Enter on a path the computer has yet to say is a directory uses it once
   // it says so.
   const [meant, setMeant] = useState<string | null>(null)
@@ -102,12 +99,7 @@ export function Dirs({
     el.scrollLeft = el.scrollWidth
   }, [])
 
-  const known = lists
-    ? (places?.recent ?? []).map((p) => p.dir)
-    : [
-        ...c.view.value.panes.flatMap((p) => (p.cwd ? [p.cwd] : [])),
-        ...[...c.view.value.sessions.values()].flatMap((s) => (s.cwd ? [s.cwd] : [])),
-      ]
+  const known = (places?.recent ?? []).map((p) => p.dir)
   const start = typing ? expand(value, home) : ''
   const recent = [...new Set(known)].filter((d) => !start || d.startsWith(start)).slice(0, placesShown)
   const listing = parent ? c.dirOf(parent).value : undefined
@@ -129,10 +121,10 @@ export function Dirs({
   // The computer is asked for the directory browsed into, or for the path
   // Enter used before it said the path is one.
   const asking = reading || (meant === path && !!checked && !checked.value && !checked.error)
-  const none = lists && (nothing || (missing(c, path) && !subdirs.length))
+  const none = nothing || (missing(c, path) && !subdirs.length)
   // Up goes above the directories listed, or above the directory chosen.
   const from = parent ?? (path.startsWith('/') ? path : '')
-  const up = lists && from && from !== '/' ? above(from) : undefined
+  const up = from && from !== '/' ? above(from) : undefined
   // Why tmag could not list a directory, unless there is none: the path's
   // own note says that once.
   const unread = listing?.error && !(listing.error instanceof Failure && listing.error.code === 'not_found')
@@ -191,7 +183,7 @@ export function Dirs({
           Use this directory
         </Button>
       </div>
-      {lists && parent && (
+      {parent && (
         <div class="lc-browse">
           {unread && <p class="lc-note is-failed">{explain(listing.error)}</p>}
           <ul class="lc-list" aria-busy={reading} inert={reading || undefined}>
@@ -226,7 +218,6 @@ export function Dirs({
           c={c}
           dirs={recent}
           home={home}
-          lists={lists}
           use={(d) => {
             pick(d, false)
           }}
@@ -245,13 +236,11 @@ function Recent({
   c,
   dirs,
   home,
-  lists,
   use,
 }: {
   c: Computer
   dirs: string[]
   home: string | undefined
-  lists: boolean
   use: (dir: string) => void
 }) {
   const at = new Map((c.places.value.value?.recent ?? []).map((p) => [p.dir, p.at]))
@@ -259,7 +248,7 @@ function Recent({
   const ends = aparts(shown.map(({ w, path }) => ({ name: w.name, path })))
   return (
     <div class="lc-recent">
-      <p class="lc-label">{lists ? 'Recent' : 'Where its sessions run'}</p>
+      <p class="lc-label">Recent</p>
       <ul class="lc-list">
         {shown.map(({ d, w, path }, i) => {
           const there = beside(c, d)

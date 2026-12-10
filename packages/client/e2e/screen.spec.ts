@@ -1,5 +1,6 @@
 import { appendFileSync } from 'node:fs'
 import { type Browser, expect, type Locator, type Page } from '@playwright/test'
+import { keyNames } from '../src/contract'
 import {
   another,
   api,
@@ -21,7 +22,7 @@ import {
   tint,
   watchable,
 } from './helpers'
-import { fakes, paneOf, person, said, serves, session, titles, tmux } from './world'
+import { paneOf, person, said, session, tmux } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
 // share the agents.
@@ -150,7 +151,6 @@ test('shows a short screen at the top of its room, and follows the end of a long
   page,
   browser,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '1b000000-0000-7000-8000-00000000001b'
   const short = await another('short', session)
   try {
@@ -194,7 +194,6 @@ test('shows a short screen at the top of its room, and follows the end of a long
 test("fits a pane's columns to a phone's width at a size it reads, and pans a wider one from its bottom left, which two taps show whole", async ({
   page,
 }) => {
-  test.skip(!titles(), 'tmag says how wide a pane is after 0.8.0')
   const session = '1a000000-0000-7000-8000-00000000001a'
   const fitted = await another('fitted', session)
   try {
@@ -253,7 +252,6 @@ test("fits a pane's columns to a phone's width at a size it reads, and pans a wi
 test("fits a pane to a desk's stage between the smallest type a desk reads and the largest it needs, and keeps it and its keys in the stage however narrow", async ({
   browser,
 }) => {
-  test.skip(!titles() || !serves('keys'), 'tmag says how wide a pane is after 0.8.0')
   const session = '6a000000-0000-7000-8000-00000000006a'
   const sized = await another('sized', session)
   try {
@@ -324,7 +322,6 @@ test("fits a pane to a desk's stage between the smallest type a desk reads and t
 test("shows a screen's colours, underlines and strikethrough as its escapes name them, in ink in either theme", async ({
   page,
 }) => {
-  test.skip(!serves('keys'), "tmag reads a screen's colours after 0.7.0")
   const session = '1c000000-0000-7000-8000-00000000001c'
   const styled = await another('styled', session)
   try {
@@ -377,7 +374,6 @@ test("shows a screen's colours, underlines and strikethrough as its escapes name
 test('lays the keys a thumb answers with in two rows of eight on one grid, each key over the one under it, with no gap a finger misses', async ({
   page,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   await paired(page)
   await page.goto(`/#/s/${api.session}/screen`)
   await expect(keyOf(page, 'Enter')).toBeVisible()
@@ -428,7 +424,6 @@ test('lays the keys a thumb answers with in two rows of eight on one grid, each 
 test('opens the pane of an agent that shows no session yet, with keys to answer it and its prompt kept', async ({
   page,
 }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   const pane = paneOf(docs)
   stalled(page, pane)()
@@ -483,25 +478,10 @@ test('shows no screen of a pane tmag no longer finds, and reads and types there 
   expect(reads).toBe(read)
 })
 
-test('reads no pane on a computer that serves no reads', async ({ page }) => {
-  await paired(page)
-  const reads: string[] = []
-  page.on('request', (r) => new URL(r.url()).pathname === '/v2/read' && reads.push(r.url()))
-  await page.route(
-    (url) => url.pathname === '/v2/info',
-    (route) => infoAs(route, { version: '0.7.0', operations: ['list', 'watch', 'keys'] }),
-  )
-  await page.goto(`/#/p/${encodeURIComponent(paneOf(api).id)}`)
-  await expect(page.getByText('tmag on this computer does not read a pane.')).toBeVisible()
-  await expect(keyOf(page, 'Escape')).toHaveCount(0)
-  expect(reads).toEqual([])
-})
-
 test('opens the pane of an agent that shows no session yet at its address, on a phone and a desk, and offers another agent there once its window closed', async ({
   page,
   browser,
 }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const quiet = await silent('jot')
   try {
     await paired(page)
@@ -543,7 +523,6 @@ test('opens the pane of an agent that shows no session yet at its address, on a 
 test('names a pane by its project and agent until it shows a session, and says when its window closed first', async ({
   page,
 }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const quiet = await silent('notes')
   try {
     await paired(page)
@@ -608,7 +587,6 @@ test('lists the pane of an agent that shows no session yet, and says no agent ru
 })
 
 test('types into what a session shows, on the screen the person reads', async ({ page }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   await paired(page)
   await open(page, api)
   await page.getByRole('tab', { name: 'Screen' }).click()
@@ -628,7 +606,6 @@ test("presses a key's cap as any control gives way under a press, and leaves the
   page,
   browser,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   await paired(page)
   await open(page, api)
   await page.getByRole('tab', { name: 'Screen' }).click()
@@ -695,7 +672,6 @@ test("shows what a session asks over a phone's keys while it asks, there at once
 })
 
 test('waits to type again until the screen is read again', async ({ page }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   await paired(page)
   let failing = false
   await page.route(
@@ -728,7 +704,6 @@ test('waits to type again until the screen is read again', async ({ page }) => {
 })
 
 test('types nothing on a screen that changed since it was read', async ({ page }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   await paired(page)
   await page.route(
     (url) => url.pathname === '/v2/read' && url.searchParams.has('lines'),
@@ -758,7 +733,7 @@ test('keeps one pane on a phone on its side, which is too short for the sessions
   await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
   await expect(page.locator('.d-list')).toHaveCount(0)
   expect((await page.locator('.p-page.on-ink').boundingBox())?.width).toBe(844)
-  if (serves('keys')) await expect(keyOf(page, 'Enter')).toBeInViewport()
+  await expect(keyOf(page, 'Enter')).toBeInViewport()
   // As tall as a tablet on its side, the sessions are beside it.
   await page.setViewportSize({ width: 844, height: 600 })
   await expect(page.locator('.d-list')).toBeVisible()
@@ -775,7 +750,6 @@ test('keeps one pane on a phone on its side, which is too short for the sessions
 test('keeps what is typed into a screen, and the focus, as the window loses the room for the sessions beside it', async ({
   page,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   await paired(page)
   await page.setViewportSize({ width: 970, height: 630 })
   await page.goto(`/#/s/${api.session}/screen`)
@@ -797,7 +771,6 @@ test('keeps what is typed into a screen, and the focus, as the window loses the 
 })
 
 test("puts the agent's quit command in its screen's line, which ends it once the person sends it", async ({ page }) => {
-  test.skip(!serves('keys') || !fakes('quit'), 'the fake agent quits on /quit after 0.8.0')
   const session = '0f000000-0000-7000-8000-00000000000f'
   const ending = await another('ending', session)
   try {
@@ -835,7 +808,6 @@ test("puts the agent's quit command in its screen's line, which ends it once the
 test("shows what the agent's prompt holds beside the quit command End puts in the line, and types nothing", async ({
   page,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '0e000000-0000-7000-8000-00000000000e'
   // It reads lines, so that what is typed at its prompt shows, as an agent's does.
   const drafted = await another('drafted', session, { FAKE_KEYS: '' })
@@ -861,7 +833,6 @@ test("shows what the agent's prompt holds beside the quit command End puts in th
 })
 
 test('keeps keys on their way from going again when their screen shows anew', async ({ page }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '1e000000-0000-7000-8000-00000000001e'
   const typed = await another('typed', session, { FAKE_KEYS: '' })
   try {
@@ -911,7 +882,6 @@ test('keeps keys on their way from going again when their screen shows anew', as
 test('leaves a line the person typed on the phone to them, rather than End putting the quit command over it', async ({
   page,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '1f000000-0000-7000-8000-00000000001f'
   const kept = await another('kept', session)
   try {
@@ -939,7 +909,6 @@ test('leaves a line the person typed on the phone to them, rather than End putti
 })
 
 test('waits to type while the watch does not deliver, keeping what was typed', async ({ page }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '1d000000-0000-7000-8000-00000000001d'
   const watched = await another('watched', session)
   try {
@@ -976,7 +945,6 @@ test('waits to type while the watch does not deliver, keeping what was typed', a
 test("takes a keyboard's keys on a desk's screen once it has the focus, Escape among them, and leaves the page's to the page once Ctrl+] takes them back", async ({
   browser,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '4a000000-0000-7000-8000-00000000004a'
   const focused = await another('focused', session)
   try {
@@ -1036,7 +1004,6 @@ test("takes a keyboard's keys on a desk's screen once it has the focus, Escape a
 })
 
 test('leaves text selected on the screen to copy, and types ^C where none is', async ({ browser }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '4b000000-0000-7000-8000-00000000004b'
   const copied = await another('copied', session)
   try {
@@ -1077,13 +1044,12 @@ test('leaves text selected on the screen to copy, and types ^C where none is', a
 test("goes to the line over the screen's keys with /, and puts there what the agent's keys do not type, and what is pasted", async ({
   browser,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '4c000000-0000-7000-8000-00000000004c'
   const lined = await another('lined', session)
   try {
     await onDesk(browser, async (page) => {
-      // As a tmag that lists no keys says: it types no letter.
-      await page.route('**/v2/info', (route) => infoAs(route, { keys: undefined }))
+      // A computer that lists only the bar's keys types no letter.
+      await page.route('**/v2/info', (route) => infoAs(route, { keys: keyNames }))
       await page.goto(`/#/s/${session}/screen`)
       const terminal = inkOf(page)
       const type = lineOf(page)
@@ -1126,7 +1092,6 @@ test("goes to the line over the screen's keys with /, and puts there what the ag
 test('sends the keys pressed on the screen while keys are on their way after them, in one action', async ({
   browser,
 }) => {
-  test.skip(!serves('keys'), 'tmag types keys after 0.7.0')
   const session = '4d000000-0000-7000-8000-00000000004d'
   const burst = await another('burst', session)
   try {

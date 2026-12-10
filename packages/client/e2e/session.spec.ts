@@ -18,7 +18,6 @@ import {
   paragraphs,
   placesAs,
   prompt,
-  refuseWhole,
   room,
   runsAs,
   seen,
@@ -27,7 +26,7 @@ import {
   test,
   web,
 } from './helpers'
-import { addTurn, attach, earlier, fakes, paneOf, person, said, serves, session, titles, tmux, tmuxOn } from './world'
+import { addTurn, attach, paneOf, person, said, session, tmux, tmuxOn } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
 // share the agents.
@@ -191,7 +190,6 @@ test('goes back where the person came from, as the browser would', async ({ page
   await page.goForward()
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await expect(page.locator('.p-t')).toBeVisible()
-  if (!serves('start')) return
   // What a session opens goes back to it, and it to the inbox, across a reload.
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('menuitem', { name: 'New agent here' }).click()
@@ -300,7 +298,6 @@ test('says at the top of the turns that they are its last 20, where a read gave 
 test("reads a session's turns before its last 20 a page at a time, the person's place kept, down to its first", async ({
   page,
 }, info) => {
-  test.skip(!earlier(), 'tmag reads the turns before a turn after 0.11.0')
   const name = info.project.name
   for (let i = 0; i < 25; i++)
     addTurn(api, { id: `p-page-${i}-${name}`, prompt: `Read page ${i} on ${name}`, reply: `Page ${i} read.` })
@@ -376,7 +373,6 @@ test('shows a prompt it sent until its turns show it, and then only there', asyn
 })
 
 test('keeps a prompt it sent in one place as it goes, is sent and shows in its turn', async ({ page }, info) => {
-  test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
   await paired(page)
   await open(page, api)
   await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
@@ -599,7 +595,6 @@ test('keeps what the person picked and wrote of what a session asks as the windo
 test('names in its address the request the person chose over the one its link named, whatever the layout, and a link chooses its own again', async ({
   browser,
 }) => {
-  test.skip(!fakes('block2'), 'the fake agent asks about two calls at once after 0.7.0')
   const { context, page } = await desktop(browser)
   try {
     await open(page, api)
@@ -807,13 +802,11 @@ test('shows what a session asks in the turns from a line over its screen and the
   await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.doc .ask.is-sel')).toBeInViewport()
   // Over its changes, the bar decides it, and its line shows it.
-  if (serves('changes')) {
-    await lens(page, 'Changes').click()
-    await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
-    await bar(page).locator('.db-label').click()
-    await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('.doc .ask.is-sel')).toBeInViewport()
-  }
+  await lens(page, 'Changes').click()
+  await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
+  await bar(page).locator('.db-label').click()
+  await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.doc .ask.is-sel')).toBeInViewport()
   await bar(page).getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
   // Answered here, it is not a request the link names that is no longer open.
@@ -838,7 +831,6 @@ test('stops a turn, and shows the screen of its pane', async ({ page }) => {
 })
 
 test('says what a working agent works on, as its title says', async ({ page }) => {
-  test.skip(!titles(), 'tmag reads the title with the screen after 0.8.0')
   await paired(page, '', 'two')
   await page.goto(`/#/two/s/${ops.session}`)
   await prompt(page, 'sleep while the parser is rewritten')
@@ -857,7 +849,6 @@ test('says what a working agent works on, as its title says', async ({ page }) =
 test("says in a line what a working agent does, with none of its screen's rows, and opens its screen from there", async ({
   page,
 }) => {
-  test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
   await paired(page)
   await open(page, api)
   await prompt(page, 'sleep while its line is read')
@@ -884,7 +875,6 @@ test("says in a line what a working agent does, with none of its screen's rows, 
 test('keeps the line of the turn that runs as its turns catch up with it, the keyboard on its Stop included', async ({
   page,
 }) => {
-  test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
   await paired(page)
   await open(page, api)
   await expect(page.locator('.doc').getByText('Reading its turns…')).toHaveCount(0)
@@ -913,7 +903,6 @@ test('keeps the line of the turn that runs as its turns catch up with it, the ke
 test('shows what a running turn last wrote on its way, with its age and how many updates it wrote, which open, and how the turn went once it ends', async ({
   page,
 }, info) => {
-  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
   // An agent that writes on its way calls a tool, whose hook tmag hears;
   // the fake agent runs none, so tmag says it heard from it at each read of
   // what sessions run.
@@ -970,7 +959,6 @@ test('shows what a running turn last wrote on its way, with its age and how many
 test('shows an update longer than a read of the turns gives whole once its timeline opens, while its turn runs and after', async ({
   page,
 }, info) => {
-  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
   // More than the 2 KiB of each update a read of the turns gives, its end last.
   const steps = Array.from({ length: 100 }, (_, i) => `step ${i} of the long way`).join(', ')
   const long = `On ${info.project.name}: ${steps}, and the end of it.`
@@ -1005,7 +993,6 @@ test('shows an update longer than a read of the turns gives whole once its timel
 })
 
 test("opens a running turn's one update, which shows in part, whole from the line under it", async ({ page }, info) => {
-  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
   // More than three lines of it, the most a running turn's latest update shows.
   const steps = Array.from({ length: 30 }, (_, i) => `step ${i} of the one update`).join(', ')
   const long = `On ${info.project.name}: ${steps}, and the end of it.`
@@ -1052,7 +1039,6 @@ test('says in its own words why tmag refused a prompt, and keeps the prompt', as
 test('shows a session in tmux from the head of a wide screen, or with g, where a terminal is attached, and on no phone', async ({
   page,
 }) => {
-  test.skip(!serves('jump'), 'tmag shows a pane in tmux from a page after 0.8.0')
   await paired(page)
   await open(page, api)
   const show = page.getByRole('button', { name: 'Show in tmux' })
@@ -1085,7 +1071,6 @@ test('shows a session in tmux from the head of a wide screen, or with g, where a
 })
 
 test("shows a pane in tmux from its head, as a session's", async ({ page }) => {
-  test.skip(!serves('jump'), 'tmag shows a pane in tmux from a page after 0.8.0')
   await paired(page)
   await page.setViewportSize({ width: 1280, height: 800 })
   const detach = attach()
@@ -1141,10 +1126,8 @@ test('goes on to what waits with n, between what a session shows with 1, 2 and 3
   await page.keyboard.press('2')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/screen$`))
   await expect(lens(page, 'Screen')).toHaveAttribute('aria-selected', 'true')
-  if (serves('changes')) {
-    await page.keyboard.press('3')
-    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/changes$`))
-  }
+  await page.keyboard.press('3')
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/changes$`))
   await page.keyboard.press('1')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await expect(page.locator('.doc')).toBeVisible()
@@ -1228,10 +1211,8 @@ test('opens the request a link names, and says when it is no longer open', async
   const request = session(api)?.requests[0]?.id ?? ''
   // Over what the directory changed, the bar says what it asks; the link
   // that names it shows it at the end of the turns, in view.
-  if (serves('changes')) {
-    await lens(page, 'Changes').click()
-    await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
-  }
+  await lens(page, 'Changes').click()
+  await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
   await page.goto(`/#/s/${api.session}/r/${request}`)
   await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
   const selected = page.locator('.doc .ask.is-sel')
@@ -1246,7 +1227,6 @@ test('opens the request a link names, and says when it is no longer open', async
 })
 
 test('goes from a session to the sessions it is tied to, from its menu, and back', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag records asks where it starts agents, after 0.7.0')
   await paired(page)
   await open(page, web)
   tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} --reply review the parser`, 'Enter')
@@ -1337,7 +1317,6 @@ test('says which agent sent a Codex session a prompt, as the line tmag wrote ove
 })
 
 test('decides each of what a session asks at once, one after another from the bar', async ({ page }) => {
-  test.skip(!fakes('block2'), 'the fake agent asks about two calls at once after 0.7.0')
   await paired(page)
   await open(page, api)
   const allowed = () => said(api).filter((line) => line === 'hook:allow').length
@@ -1556,10 +1535,8 @@ test("shows a session's screen or changes as its address says, and keeps it acro
   await lens(page, 'Turns').click()
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   expect(await page.evaluate(() => history.length)).toBe(entries)
-  if (serves('changes')) {
-    await lens(page, 'Changes').click()
-    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/changes$`))
-  }
+  await lens(page, 'Changes').click()
+  await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/changes$`))
 })
 
 test("says what another session waits for in a toast, dark over the computer's window and as the page is elsewhere", async ({
@@ -1583,7 +1560,6 @@ test("says what another session waits for in a toast, dark over the computer's w
 })
 
 test("gives a session's name a line of its own, and says its branch on one line under it", async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   // A project named as real ones are, on a branch named as real ones are.
   const top = '/home/me/src/tmux-agent-experience'
   const repo = { top, main: top, branch: 'feat/client-craft-keeps-its-caption-on-one-line' }
@@ -1763,7 +1739,6 @@ test('gives the columns of a table the room what they hold asks, so a value keep
 })
 
 test('approves a plan, which the turns show as the agent wrote it', async ({ page }) => {
-  test.skip(!fakes('plan'), 'the fake agent asks to approve a plan after 0.8.0')
   await paired(page)
   await open(page, api)
   await prompt(page, 'plan')
@@ -1829,80 +1804,15 @@ test('copies a reply, and a block of code in it, as the agent wrote them', async
   await expect.poll(clipboard).toBe('go test ./internal/...\n')
 })
 
-test('copies a cut reply whole, and shows all of it, only while its turn is the last, where tmag reads no turn whole', async ({
-  page,
-}) => {
-  await copies(page)
-  await paired(page)
-  const refused = await refuseWhole(page)
-  await open(page, api)
-  const copy = () => page.getByRole('button', { name: 'Copy the reply' }).last().click()
-  const last = async () => (await copied(page)).at(-1)
-  const read = (url: URL) => url.pathname === '/v2/read' && url.searchParams.get('turns') === '20'
-  // A tmag that says it cut a reply is taken at its word.
-  await page.route(read, async (route) => {
-    const res = await route.fetch()
-    const doc = await res.json()
-    for (const t of doc.turns)
-      if (t.reply === 'answered: say it whole') Object.assign(t, { reply: 'answered: say…', cut: true })
-    await route.fulfill({ response: res, json: doc })
-  })
-  await prompt(page, 'say it whole')
-  await expect(page.locator('.reply').last()).toHaveText('answered: say…')
-  await idle(api)
-  await copy()
-  await expect(spoken(page)).toHaveText('Copied')
-  await expect.poll(last).toBe('answered: say it whole')
-  // Asked once, tmag is asked no more for a turn whole.
-  expect(refused).toHaveLength(1)
-  const turn = page.locator('section.turn').last()
-  await turn.getByRole('button', { name: 'Show all of the reply' }).click()
-  await expect(turn.locator('.reply')).toHaveText('answered: say it whole')
-  await expect(turn.getByRole('button', { name: 'Show all of the reply' })).toHaveCount(0)
-  await page.unroute(read)
-  // A reply in three-byte characters, which tmag cuts a byte short of 16 KiB.
-  const han = `zh${'中'.repeat(6000)}`
-  await prompt(page, han)
-  await expect(page.locator('.reply').last()).toContainText('answered: zh中中中', { timeout: 15_000 })
-  await idle(api)
-  await copy()
-  await expect(spoken(page)).toHaveText('Copied')
-  await expect.poll(last).toBe(`answered: ${han}`)
-  // The turn shown is no longer the last once another ended: what shows of
-  // it is copied, and said to be cut.
-  await prompt(page, `ORIGINAL ${'x'.repeat(17_000)}`)
-  await expect(page.locator('.reply').last()).toContainText('answered: ORIGINAL', { timeout: 15_000 })
-  await page.route(read, () => {})
-  tmux('send-keys', '-t', paneOf(api).id, 'NEWER', 'Enter')
-  await expect.poll(() => said(api).at(-1)).toBe('NEWER')
-  await idle(api)
-  await copy()
-  await expect(spoken(page)).toHaveText('Copied its first 16 KiB: tmag cut the rest.')
-  await expect.poll(last).toBe(`answered: ORIGINAL ${'x'.repeat(16_381 - 19)}…`)
-  expect(refused).toHaveLength(1)
-  // Read anew, it is not the last turn: opened, and asked for all of it,
-  // tmag refuses, the page says what it reads of it, and offers no more of it.
-  await page.unroute(read)
-  await page.reload()
-  await page.locator('button.turn-c', { hasText: 'ORIGINAL' }).last().click()
-  const original = turnOf(page, 'ORIGINAL').last()
-  await original.getByRole('button', { name: 'Show all of the reply' }).click()
-  await expect(spoken(page)).toHaveText('tmag on this computer reads only its first 16 KiB.')
-  await expect(original.getByRole('button', { name: 'Show all of the reply' })).toHaveCount(0)
-  await expect(original.getByRole('button', { name: 'Copy the reply' })).toBeVisible()
-  expect(refused).toHaveLength(2)
-})
-
 test('shows all of a reply tmag cut, where it stays, and copies any reply tmag cut whole', async ({ page }, info) => {
-  test.skip(!serves('jump'), 'tmag reads a turn whole after 0.8.0, as it shows one in tmux')
   await copies(page)
   await paired(page)
   const first = long(`first on ${info.project.name}`)
   const second = long(`second on ${info.project.name}`)
   addTurn(api, { id: `p-first-${info.project.name}`, prompt: `Write it all on ${info.project.name}`, reply: first })
   addTurn(api, { id: `p-second-${info.project.name}`, prompt: `And more on ${info.project.name}`, reply: second })
-  const wholes: string[] = []
-  page.on('request', (r) => new URL(r.url()).searchParams.has('turn') && wholes.push(r.url()))
+  const reads: string[] = []
+  page.on('request', (r) => new URL(r.url()).searchParams.has('turn') && reads.push(r.url()))
   await open(page, api)
   const one = turnOf(page, `Write it all on ${info.project.name}`)
   const two = turnOf(page, `And more on ${info.project.name}`)
@@ -1933,11 +1843,11 @@ test('shows all of a reply tmag cut, where it stays, and copies any reply tmag c
   await all(one).click()
   await expect(one.locator('.reply')).toContainText(`The end of first on ${info.project.name}.`)
   // What shows whole is copied as it shows, read no more.
-  const read = wholes.length
+  const read = reads.length
   await one.getByRole('button', { name: 'Copy the reply' }).click()
   await expect.poll(() => copied(page)).toHaveLength(2)
   expect(await last()).toBe(first)
-  expect(wholes).toHaveLength(read)
+  expect(reads).toHaveLength(read)
 })
 
 test('shows what arrives as the person reads simply there: what they sent, its reply and what the session asks', async ({
@@ -1999,7 +1909,6 @@ test('keeps the bar the one it was as the person turns to another lens, its guar
   page,
   browser,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')

@@ -45,12 +45,8 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
   const v = c.view.value
   const ambiguous = shared(v, id)
   const s = ambiguous ? undefined : find(v, id)
-  const pane = s && c.can('read') ? paneOf(v, s) : undefined
-  const lenses: Lens[] = [
-    'turns',
-    ...(pane ? ['screen' as const] : []),
-    ...(s && c.can('changes') ? ['changes' as const] : []),
-  ]
+  const pane = s ? paneOf(v, s) : undefined
+  const lenses: Lens[] = ['turns', ...(pane ? ['screen' as const] : []), ...(s ? ['changes' as const] : [])]
   // A request a link names shows with the turns, where the bar decides it.
   const asked: Lens = request ? 'turns' : (view ?? 'turns')
   const lens = lenses.includes(asked) ? asked : 'turns'
@@ -78,7 +74,7 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
   const heard = s?.state === 'working' ? run(c.pulse.value.value, s)?.last_hook_at : undefined
   // biome-ignore lint/correctness/useExhaustiveDependencies: a later word from it is a reason to read its turns again
   useEffect(() => {
-    if (s && c.can('read')) c.loadTurns(id)
+    if (s) c.loadTurns(id)
   }, [c, id, s, heard])
   // Under a turn that runs, its screen is read again as often as the
   // window's focus says, for what the agent says it works on.
@@ -248,9 +244,9 @@ function More({ c, s, toScreen }: { c: Computer; s: Session; toScreen: () => voi
   const pane = paneOf(v, s)
   const home = c.places.value.value?.home
   const all = ties(v, s)
-  const starts = !!s.cwd && c.can('start')
+  const starts = !!s.cwd
   const quit = quitOf(s.agent)
-  const ends = !!quit && !!pane && c.can('keys') && c.can('read')
+  const ends = !!quit && !!pane
   const line = c.lineOf(s.id).text
   const unless = !c.live.value
     ? 'The computer does not answer'

@@ -3,22 +3,11 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { agentName } from '../../agents'
 import type { Computer } from '../../computer'
-import type { Action, ResumeDoc, StartDoc } from '../../contract'
+import { type Action, minimum, type ResumeDoc, type StartDoc } from '../../contract'
 import { explain } from '../../explain'
 import { tilde, where } from '../../places'
 import { hash, type Route } from '../../route'
-import {
-  after,
-  derive,
-  missing,
-  opening,
-  type Pin,
-  placed,
-  type Sheet as Shown,
-  settle,
-  templateName,
-  type Who,
-} from '../../start'
+import { after, derive, missing, opening, type Pin, placed, type Sheet as Shown, settle, type Who } from '../../start'
 import {
   back,
   computers,
@@ -92,7 +81,7 @@ export function LaunchSheet({ at, dir, resume }: { at: string; dir?: string; res
 // to another computer by itself.
 function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?: true }) {
   const all = computers.value
-  const able = all.filter((x) => x.can('start'))
+  const able = all.filter((x) => x.serves.value)
   const [s, setSheet] = useState<Shown>(() => opening(at, linked, resumes))
   const set = (part: Partial<Shown>) => setSheet((now) => ({ ...now, ...part }))
   const [busy, setBusy] = useState(false)
@@ -111,7 +100,6 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
   const ids = {
     dir: `${form}-dir`,
     branch: `${form}-branch`,
-    template: `${form}-template`,
     resume: `${form}-resume`,
     prompt: `${form}-prompt`,
   }
@@ -146,7 +134,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
   const kept = p && all.includes(p.c) && instanceOf(p.c) === p.instance ? p.c : undefined
   const name = p
     ? kept?.name
-    : routed?.can('start')
+    : routed?.serves.value
       ? routed.name
       : strict
         ? routed && !routed.info.value
@@ -168,19 +156,18 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
   })
 
   const d = c ? derive(c, s) : undefined
-  const lists = !!c?.can('dirs')
   const places = c?.places.value.value
-  // Where the computer lists directories, where its agents ran is read as
-  // the sheet shows, and the directory chosen, for the repository it is in.
+  // Where its agents ran is read as the sheet shows, and the directory
+  // chosen, for the repository it is in.
   useEffect(() => {
-    if (c && lists && !places) c.loadPlaces()
-  }, [c, lists, places])
+    if (c && !places) c.loadPlaces()
+  }, [c, places])
   const path = d?.dir ?? ''
   useEffect(() => {
-    if (!c || !lists || !path.startsWith('/')) return
+    if (!c || !path.startsWith('/')) return
     const read = setTimeout(() => c.loadDir(path), 300)
     return () => clearTimeout(read)
-  }, [c, lists, path])
+  }, [c, path])
 
   // Focus follows the person between the directory and its picker: one who
   // opened it from the keyboard, or with a mouse, types next; one who closed
@@ -255,23 +242,17 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
               <span class="spin" aria-hidden="true" /> Asking {title(waits)} what it serves…
               {waits.problem.value ? ` ${explain(waits.problem.value)}` : ''}
             </p>
-          ) : routed?.info.value && !routed.info.value.instance ? (
-            <>
-              <p class="lc-state-t">{title(routed)} does not say which computer it is</p>
-              <p class="lc-state-s">The page starts no agent there.</p>
-            </>
           ) : routed ? (
             <>
-              <p class="lc-state-t">tmag on {title(routed)} is older than tmag start</p>
+              <p class="lc-state-t">tmag on {title(routed)} is older than this page needs</p>
               <p class="lc-state-s">
-                The page starts no agent there{linked ? ` in ${linked}` : ''}. Update tmag on it to start agents from
-                here.
+                The page starts no agent there{linked ? ` in ${linked}` : ''}. Update it to {minimum} or later.
               </p>
             </>
           ) : (
             <>
               <p class="lc-state-t">No computer starts agents</p>
-              <p class="lc-state-s">The tmag of each computer the page works with is older than tmag start.</p>
+              <p class="lc-state-s">The tmag of each computer the page works with is older than this page needs.</p>
             </>
           )}
         </div>
@@ -286,9 +267,8 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
   // The agent's own picker of conversations is offered where tmag says it
   // opens one for the agent that runs, by its name or a template's.
   const resumed = s.resume && !!offer?.resume
-  // A worktree is offered where the directory is in a repository, or where
-  // the computer does not say whether it is; one the person asked for stays,
-  // for them to take back. A resume takes none.
+  // A worktree is offered where the directory is in a repository; one the
+  // person asked for stays, for them to take back. A resume takes none.
   const offered = !resumed && (trees || worktree)
   const branching = offered && worktree
   // What the person does on the sheet keeps what it shows, and takes away
@@ -308,21 +288,15 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
 
   async function start() {
     if (!c || !d || !who || !ready) return
-    const tpl = 'template' in who ? who.template || s.template.trim() : ''
     const branch = branching ? s.branch.trim() : ''
     const mend = (text: string, at: string): Told => ({ text, failed: false, at })
     const problem = !dir.startsWith('/')
       ? mend('Choose a directory, or give it as an absolute path.', ids.dir)
-      : lists && missing(c, dir)
+      : missing(c, dir)
         ? mend(`${tilde(dir, home)} is no directory on ${title(c)}.`, ids.dir)
-        : 'template' in who && !templateName.test(tpl)
-          ? mend(
-              'A template is named by lowercase letters, digits, - and _, as @tmag-start-NAME names it.',
-              ids.template,
-            )
-          : branching && !branch
-            ? mend('Name the branch its worktree is for.', ids.branch)
-            : undefined
+        : branching && !branch
+          ? mend('Name the branch its worktree is for.', ids.branch)
+          : undefined
     if (problem) {
       // A directory to mend is mended in its picker.
       if (problem.at === ids.dir) set({ opened: true })
@@ -332,13 +306,13 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
     const prompt = !resumed && text.trim() ? text : ''
     const action: Action = {
       verb: 'start',
-      ...('template' in who ? { template: tpl } : { agent: who.agent }),
+      ...('template' in who ? { template: who.template } : { agent: who.agent }),
       dir,
       ...(resumed ? { resume: true } : {}),
       ...(branch ? { worktree: branch } : {}),
       ...(prompt ? { text: prompt } : {}),
     }
-    const what = `${'template' in who ? `@tmag-start-${tpl}` : agentName(who.agent)} in ${tilde(dir, home)}${several ? ` on ${title(c)}` : ''}`
+    const what = `${'template' in who ? `@tmag-start-${who.template}` : agentName(who.agent)} in ${tilde(dir, home)}${several ? ` on ${title(c)}` : ''}`
     // What it ends in belongs to the instance it starts on, at whichever
     // address the page keeps of it then, and shows on the sheet only while
     // the person is still there on that computer. What it opens rises in
@@ -416,7 +390,6 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
       opened: backTo ? false : null,
       who: null,
       chose: false,
-      template: '',
       worktree: null,
       split: false,
       branch: '',
@@ -427,13 +400,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
   }
   const w = dir.startsWith('/') ? where(dir, repo) : undefined
   const shownDir = tilde(dir, home)
-  const whoName = !who
-    ? agents
-      ? 'an agent'
-      : '…'
-    : 'agent' in who
-      ? agentName(who.agent)
-      : who.template || (lists ? '' : 'a template')
+  const whoName = !who ? (agents ? 'an agent' : '…') : 'agent' in who ? agentName(who.agent) : who.template
   const desk = wide.value
   // Who runs in the directory's work tree already, in a few words.
   const runs = others.length === 1 ? `${agentName(others[0] ?? '')} runs` : `${others.length} agents run`
@@ -511,7 +478,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             key="agent"
             label={who ? `Agent ${whoName}, change it` : agents ? 'Agent, choose one' : 'Agent, not known yet'}
             menu="Agents"
-            shows={whoName || 'a template'}
+            shows={whoName}
             disabled={!agents}
             mono={!!who && 'template' in who}
           >
@@ -520,24 +487,18 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
                 <span>{agentName(a.agent)}</span>
               </Item>
             ))}
-            {!!agents?.length && (!lists || templates.length > 0) && <Sep />}
-            {lists ? (
-              templates.map((t) => (
-                <Item
-                  key={`@${t.name}`}
-                  checked={isOn({ template: t.name })}
-                  disabled={t.missing}
-                  onSelect={() => pick({ template: t.name })}
-                >
-                  <span class="mono">{t.name}</span>{' '}
-                  <span class="pop-dim">{t.missing ? `needs ${agentName(t.agent)}` : agentName(t.agent)}</span>
-                </Item>
-              ))
-            ) : (
-              <Item checked={isOn({ template: '' })} onSelect={() => pick({ template: '' })}>
-                <span>A template</span> <span class="pop-dim">@tmag-start-NAME</span>
+            {!!agents?.length && templates.length > 0 && <Sep />}
+            {templates.map((t) => (
+              <Item
+                key={`@${t.name}`}
+                checked={isOn({ template: t.name })}
+                disabled={t.missing}
+                onSelect={() => pick({ template: t.name })}
+              >
+                <span class="mono">{t.name}</span>{' '}
+                <span class="pop-dim">{t.missing ? `needs ${agentName(t.agent)}` : agentName(t.agent)}</span>
               </Item>
-            )}
+            ))}
           </Token>{' '}
           in{' '}
           <button
@@ -590,26 +551,11 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             onClose={() => act({ opened: false })}
           />
         )}
-        {lists && !!agents && !agents.length && (
+        {!!agents && !agents.length && (
           <p class="callout is-warn lc-lacks">
             <Icon name="info" size="sm" />
             <span>None of Claude Code, Codex, Pi or oh-my-pi is on the PATH tmag runs with on {title(c)}.</span>
           </p>
-        )}
-        {!!who && 'template' in who && !lists && (
-          <label class="fld">
-            <span class="fld-l">Template</span>
-            <input
-              id={ids.template}
-              class="field mono"
-              placeholder="Its name, as @tmag-start-NAME names it"
-              autocapitalize="none"
-              spellcheck={false}
-              aria-invalid={error?.at === ids.template || undefined}
-              value={s.template}
-              onInput={(e) => act({ template: e.currentTarget.value })}
-            />
-          </label>
         )}
         {others.length > 0 && (
           <p class={cls('callout lc-beside', !branching && 'is-warn')}>
@@ -686,7 +632,7 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
 // checkingOf says whether the computer has yet to say whether a directory
 // is one: until it did, the sheet starts no agent there.
 function checkingOf(c: Computer, dir: string): boolean {
-  if (!c.can('dirs') || !dir.startsWith('/')) return false
+  if (!dir.startsWith('/')) return false
   const read = c.dirOf(dir).value
   return !read.value && !read.error
 }

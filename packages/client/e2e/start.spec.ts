@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { basename } from 'node:path'
 import { expect, type Page } from '@playwright/test'
-import type { Startable } from '../src/contract'
 import {
   api,
   back,
@@ -23,7 +22,7 @@ import {
   test,
   tint,
 } from './helpers'
-import { type At, credential, pairingCode, paneOf, person, redeem, serves, session, startable, tmux } from './world'
+import { type At, credential, pairingCode, paneOf, redeem, session, startable, tmux } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
 // share the agents.
@@ -136,7 +135,6 @@ async function acts(page: Page): Promise<Record<string, unknown>[]> {
 }
 
 test('draws the sheet over the list as a sentence of tokens, and starts with the keyboard', async ({ browser }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const { context, page } = await desktop(browser)
   const asked = await acts(page)
   await page.goto('/')
@@ -179,7 +177,6 @@ test('draws the sheet over the list as a sentence of tokens, and starts with the
 test('keeps the keyboard on the sheet while it covers the page, and gives it back to what opened it', async ({
   browser,
 }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const { context, page } = await desktop(browser)
   try {
     await page.goto('/')
@@ -205,7 +202,6 @@ test('keeps the keyboard on the sheet while it covers the page, and gives it bac
 })
 
 test('starts an agent from the page, and opens it', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const sid = '0e000000-0000-7000-8000-00000000000e'
   const started = startable({ FAKE_SESSION: sid, FAKE_HOOKS: '1', FAKE_TURN_MS: '500' })
   try {
@@ -234,7 +230,6 @@ test('starts an agent from the page, and opens it', async ({ page }) => {
 test('raises what it started in place of the sheet, which goes the way it came, and goes back where the sheet was opened', async ({
   page,
 }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   // tmag starts it, and names the session it shows.
   await page.route(
@@ -271,7 +266,6 @@ test('raises what it started in place of the sheet, which goes the way it came, 
 })
 
 test('leaves the person where they went while a start they left ends', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   const pane = paneOf(docs)
   const go = stalled(page, pane)
@@ -291,7 +285,6 @@ test('leaves the person where they went while a start they left ends', async ({ 
 test('leaves the person on the start sheet of another computer while a start they left there ends', async ({
   page,
 }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page, '', 'two')
   const pane = paneOf(docs)
   const go = stalled(page, pane)
@@ -308,7 +301,6 @@ test('leaves the person on the start sheet of another computer while a start the
 })
 
 test('starts on the computer its link names, once that computer says it starts agents', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   // Where its agents may start comes when the test lets it.
   const places = hold()
   await page.route(
@@ -338,7 +330,6 @@ test('starts on the computer its link names, once that computer says it starts a
 })
 
 test('says when a started agent did not get its prompt, and keeps the prompt for it', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   await startFailed(page, 409, { code: 'refused:busy', message: 'it works' })
   await startIn(page, api)
@@ -356,7 +347,6 @@ test('says when a started agent did not get its prompt, and keeps the prompt for
 test('says when it is unknown whether a started agent got its prompt, and keeps no copy in its message', async ({
   page,
 }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   await startFailed(page, 500, { code: 'error', message: 'delivered but not logged; do not repeat it' })
   await startIn(page, api)
@@ -373,7 +363,6 @@ test('says when it is unknown whether a started agent got its prompt, and keeps 
 })
 
 test('chooses where to start from where agents ran and the directories a path completes in', async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   const cwd = session(api)?.cwd ?? ''
   const work = cwd.slice(0, cwd.lastIndexOf('/'))
@@ -493,7 +482,6 @@ test('chooses where to start from where agents ran and the directories a path co
 test('names the places agents ran by project and branch, and tells alike ones apart by their paths', async ({
   page,
 }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   const repo = { top: '/home/me/src/api', main: '/home/me/src/api', branch: 'main' }
   const tree = `${repo.top}/.worktrees/search`
@@ -551,7 +539,6 @@ test('names the places agents ran by project and branch, and tells alike ones ap
 })
 
 test('offers the agents the computer has and its templates, and starts none it lacks', async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   const places = hold()
   await placesAs(
@@ -563,8 +550,8 @@ test('offers the agents the computer has and its templates, and starts none it l
         { name: 'pi', resume: false },
       ],
       templates: [
-        { name: 'review', agent: 'claude' },
-        { name: 'gone', agent: 'omp', missing: true },
+        { name: 'review', agent: 'claude', resume: false },
+        { name: 'gone', agent: 'omp', resume: false, missing: true },
       ],
     }),
     places.held,
@@ -597,7 +584,11 @@ test('offers the agents the computer has and its templates, and starts none it l
   expect(cancel?.y).toBe(at?.y)
   // A computer that has none of them says so, and starts only a template.
   await page.unrouteAll({ behavior: 'ignoreErrors' })
-  await placesAs(page, (places) => ({ ...places, agents: [], templates: [{ name: 'review', agent: 'claude' }] }))
+  await placesAs(page, (places) => ({
+    ...places,
+    agents: [],
+    templates: [{ name: 'review', agent: 'claude', resume: false }],
+  }))
   await page.reload()
   await expect(sheet(page).locator('.lc-lacks')).toHaveText(
     'None of Claude Code, Codex, Pi or oh-my-pi is on the PATH tmag runs with on localhost.',
@@ -610,21 +601,11 @@ test('offers the agents the computer has and its templates, and starts none it l
   await agentPick(page, 'review Claude Code')
   await expect(agentToken(page)).toHaveAccessibleName('Agent review, change it')
   await expect(start).toBeEnabled()
-  // An older tmag says not which agents it has: every one is offered, and none resumes.
-  await page.unrouteAll({ behavior: 'ignoreErrors' })
-  await placesAs(page, ({ agents: _, ...older }) => older)
-  await page.reload()
-  await agentToken(page).click()
-  for (const name of ['Claude Code', 'Codex', 'Pi', 'oh-my-pi'])
-    await expect(page.getByRole('menuitemradio', { name, exact: true })).toBeVisible()
-  await dismiss(page)
-  await expect(verbToken(page)).toHaveCount(0)
 })
 
 test('offers to resume through a template that resumes, though the computer lacks its agent by name', async ({
   page,
 }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   await placesAs(page, (places) => ({
     ...places,
@@ -642,7 +623,6 @@ test('offers to resume through a template that resumes, though the computer lack
 })
 
 test("says in tmag's words why a start left no agent running", async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   // The computer had oh-my-pi when the sheet asked, and lacks it as it starts.
   await placesAs(page, (places) => ({
@@ -676,21 +656,16 @@ test("says in tmag's words why a start left no agent running", async ({ page }) 
   await expect(page.getByRole('alert')).toHaveText(
     'omp started in %9, and its window closed before it showed a session',
   )
-  // An older tmag found no session in a window that closed at once.
-  refused = { status: 422, error: { code: 'not_found', message: 'no such agent: pane %11 is gone' } }
-  await start.click()
-  await expect(page.getByRole('alert')).toHaveText('no such agent: pane %11 is gone')
 })
 
 test('resumes a conversation of an agent on its own screen, where the person picks it', async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   const cwd = session(docs)?.cwd ?? ''
   const pane = paneOf(docs)
   await placesAs(page, (places) => ({
     ...places,
     agents: ['claude', 'codex', 'pi'].map((name) => ({ name, resume: true })),
-    templates: [{ name: 'review', agent: 'claude' }],
+    templates: [{ name: 'review', agent: 'claude', resume: true }],
   }))
   // Its directory is a repository's, where a worktree is offered.
   await page.route(
@@ -766,7 +741,6 @@ test('resumes a conversation of an agent on its own screen, where the person pic
 })
 
 test('opens resuming from a link that resumes, which the person may turn back to a start', async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   const cwd = session(docs)?.cwd ?? ''
   await placesAs(page, (places) => ({ ...places, agents: [{ name: 'pi', resume: true }] }))
@@ -789,7 +763,6 @@ test('opens resuming from a link that resumes, which the person may turn back to
 })
 
 test('says where to pick the conversation of a resume the person left', async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   const cwd = session(docs)?.cwd ?? ''
   const pane = paneOf(docs)
@@ -817,12 +790,6 @@ test('says where to pick the conversation of a resume the person left', async ({
 })
 
 test("opens an agent's own picker of conversations, where the person picks one with keys", async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
-  const { places } = JSON.parse(person('tmag dirs --json'))
-  test.skip(
-    !places.agents?.some((a: Startable) => a.name === 'pi' && a.resume),
-    "tmag opens an agent's own picker of conversations after 0.8.0",
-  )
   const sid = '0f100000-0000-7000-8000-0000000000f1'
   const started = startable({ FAKE_SESSION: sid, FAKE_HOOKS: '1', FAKE_KEYS: '1' })
   let picker = ''
@@ -852,7 +819,6 @@ test("opens an agent's own picker of conversations, where the person picks one w
 test('starts in a worktree of its own where an agent already runs, unless the person runs it beside', async ({
   page,
 }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   const asked = await acts(page)
   // Outside a repository, it says the two will edit the same files, and offers no worktree.
@@ -901,7 +867,6 @@ test('starts in a worktree of its own where an agent already runs, unless the pe
 test('unfolds the branch of a worktree as it is chosen and folds it away, and tells again, at its field, what is still to mend', async ({
   page,
 }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   await repository(api, async () => {
     await startIn(page, api)
@@ -959,7 +924,6 @@ test('starts nothing on another computer than the one a link names', async ({ pa
 })
 
 test('starts in the very directory its link names', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page)
   // A sibling whose name ends in a space is another directory.
   const dir = `${session(api)?.cwd ?? ''} `
@@ -987,7 +951,6 @@ test('starts in the very directory its link names', async ({ page }) => {
 })
 
 test('keeps the directory it showed once the person acts on it, though the places come later', async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   await paired(page)
   // The person writes a prompt for it, or says to use it.
   for (const act of [
@@ -1012,7 +975,8 @@ test('keeps the directory it showed once the person acts on it, though the place
             places: {
               home: '/home/me',
               recent: [{ dir: '/elsewhere', at: '2026-11-18T00:00:00Z' }],
-              templates: [{ name: 'later', agent: 'claude' }],
+              templates: [{ name: 'later', agent: 'claude', resume: false }],
+              agents: [{ name: 'claude', resume: false }],
             },
           },
         })
@@ -1037,7 +1001,6 @@ test('keeps the directory it showed once the person acts on it, though the place
 })
 
 test('keeps the computer it first showed, though another answers later', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await paired(page, '', 'two')
   let release = () => {}
   const held = new Promise<void>((r) => {
@@ -1103,7 +1066,6 @@ test('shows at the address it keeps what a link showed at another address of the
 })
 
 test('starts nothing once the computers change under the sheet, until the person starts over', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   await pairedTwice(page)
   let release = () => {}
   const held = new Promise<void>((r) => {

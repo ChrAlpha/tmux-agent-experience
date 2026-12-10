@@ -50,12 +50,12 @@ export function Composer({
   const busy = mine || c.isSending(id)
   const box = useRef<HTMLTextAreaElement>(null)
   useGrow(box, text)
-  const prompts = !s || (can(s, 'send') && c.can('send'))
+  const prompts = !s || can(s, 'send')
   useKeys({ '/': prompts && (() => box.current?.focus()) })
   // A prompt is told from the same text sent before by what the turns held
   // as it went: it waits for the first read of them.
   const read = c.turnsOf(id).value
-  const ready = !busy && !!s && prompts && c.live.value && (!c.can('read') || !!(read.value || read.error))
+  const ready = !busy && !!s && prompts && c.live.value && !!(read.value || read.error)
   const sendable = ready && (!!text.trim() || said.length > 0)
 
   // A prompt leaves the box as it goes, and comes back to it if it did not,

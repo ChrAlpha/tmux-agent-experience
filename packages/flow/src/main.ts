@@ -13,6 +13,11 @@ import { lockHolder, type RunView, render, schema, viewOf } from './view.ts'
 
 export const code = { done: 0, error: 1, usage: 2, stopped: 4, halted: 5 } as const
 
+// minimum is the tmag release tmag-flow needs: the latest when it releases,
+// whose tmag code is the release commit's (flow-release.yml checks it).
+// README.md names it too.
+export const minimum = '0.11.0'
+
 const usage = `tmag-flow — plans written as code, run over tmag
 
 Usage:
@@ -202,12 +207,20 @@ async function connect(): Promise<{ tmag: Tmag; version: string }> {
   if (m[2] !== 'tmag/v2') {
     throw new FlowError(`tmag-flow speaks tmag/v2, and ${tmag.bin} speaks ${m[2]}`, 'update the tmux plugin')
   }
+  // A version that is not a release's major.minor.patch, a developer's
+  // build, is not older.
   const v = /^(\d+)\.(\d+)\.(\d+)/.exec(m[1] as string)
-  if (v && Number(v[1]) === 0 && Number(v[2]) < 8) {
-    throw new FlowError(`tmag-flow needs tmag 0.8.0 or later, and ${tmag.bin} is ${m[1]}`, 'update the tmux plugin')
+  if (v && rank(v.slice(1)) < rank(minimum.split('.'))) {
+    throw new FlowError(
+      `tmag-flow needs tmag ${minimum} or later, and ${tmag.bin} is ${m[1]}`,
+      'update the tmux plugin',
+    )
   }
   return { tmag, version: m[1] as string }
 }
+
+// rank orders releases by their major, minor and patch.
+const rank = (parts: string[]) => parts.reduce((n, part) => n * 1000 + Number(part), 0)
 
 async function start(argv: string[], io: Io): Promise<number> {
   const p = parse(argv, ['run', 'arg', 'for', 'concurrency', 'agents', 'ask-timeout', 'json'])
@@ -319,7 +332,6 @@ async function advance(
     budget,
     deadline,
     caller,
-    startName: await t.tmag.hasStartName(),
     say: (line) => io.err(`tmag-flow: ${line}\n`),
   })
   const onSignal = () => {

@@ -68,8 +68,7 @@ export const startIn = (page: Page, a: Agent, at = '') =>
 export const picked = (page: Page) => page.getByRole('button', { name: /^Directory .*, change it$/ })
 
 // placesAs answers a read of where agents may start with what the computer
-// says, as change rewrites it, as a later or an older tmag would say it,
-// once until, if given, is done.
+// says, as change rewrites it, once until, if given, is done.
 export async function placesAs(
   page: Page,
   change: (places: Record<string, unknown>) => Record<string, unknown>,
@@ -426,26 +425,6 @@ export const notices = (page: Page) => page.locator('.notice:not([inert] *)')
 // silence is what the page says of a computer that does not answer, in
 // any words it has for it.
 export const silence = /does not answer|has not answered/
-
-// refuseWhole answers a read of a turn whole as a tmag of 0.8.0 or before
-// does, which reads none so, and returns the reads it refused.
-export async function refuseWhole(page: Page): Promise<string[]> {
-  const refused: string[] = []
-  await page.route(
-    (url) => url.pathname === '/v2/read' && url.searchParams.has('turn'),
-    (route) => {
-      refused.push(route.request().url())
-      return route.fulfill({
-        status: 400,
-        json: {
-          schema: 'tmag/v2',
-          error: { code: 'usage', message: 'read needs last=1, lines=1..2000 or turns=1..20' },
-        },
-      })
-    },
-  )
-  return refused
-}
 
 // long is a reply of more than 16 KiB, a line at a time, whose last line
 // says it is the end.

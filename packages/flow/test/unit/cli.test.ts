@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { main } from '../../src/main.ts'
+import { main, minimum } from '../../src/main.ts'
 
 // scratch is a directory of a test's own, gone once the file's tests end.
 const made: string[] = []
@@ -58,16 +58,22 @@ describe('the command line', () => {
     assert.equal((await run('resume', 'r1')).code, 2)
   })
 
-  it('needs tmag 0.8.0 or later', async () => {
+  it('needs tmag minimum or later, as README.md says', async () => {
+    assert.ok(
+      readFileSync(new URL('../../README.md', import.meta.url), 'utf8').includes(`You need tmag ${minimum} or later`),
+    )
     const dir = scratch('tmag-flow-old-')
     const old = join(dir, 'tmag')
-    execFileSync('sh', ['-c', `printf '#!/bin/sh\\necho "tmag 0.7.1 (tmag/v2)"\\n' > ${old}; chmod +x ${old}`])
+    execFileSync('sh', ['-c', `printf '#!/bin/sh\\necho "tmag 0.10.2 (tmag/v2)"\\n' > ${old}; chmod +x ${old}`])
     const before = process.env.TMAG_FLOW_TMAG
     process.env.TMAG_FLOW_TMAG = old
     try {
       const r = await run('start', 'review')
       assert.equal(r.code, 1)
-      assert.match(r.err, /needs tmag 0\.8\.0 or later, and .* is 0\.7\.1\nnext: update the tmux plugin/)
+      assert.ok(
+        r.err.includes(`needs tmag ${minimum} or later, and ${old} is 0.10.2\nnext: update the tmux plugin`),
+        r.err,
+      )
     } finally {
       if (before === undefined) delete process.env.TMAG_FLOW_TMAG
       else process.env.TMAG_FLOW_TMAG = before

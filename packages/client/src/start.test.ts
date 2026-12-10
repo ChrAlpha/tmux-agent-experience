@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Failure } from './api'
 import { Computer, type Hooks } from './computer'
-import type { Pane, PlacesDoc, Session, Startable } from './contract'
+import { minimum, type Pane, type PlacesDoc, type Session } from './contract'
 import {
   beside,
   chosen,
@@ -21,21 +21,19 @@ import { apply, empty } from './view'
 const hooks: Hooks = { saved: () => {}, lost: () => {}, identified: () => {} }
 const credential = { id: 'c1', label: 'phone', token: 't' }
 
-// computer is a computer that serves operations, runs sessions, and, once
+// computer is a computer that runs sessions, and, once
 // it said where agents may start, names these places.
 function computer({
   sessions = [],
   panes = [],
   places,
-  operations = ['list', 'watch', 'dirs', 'start'],
 }: {
   sessions?: (Partial<Session> & Pick<Session, 'id' | 'agent'>)[]
   panes?: Pane[]
   places?: Partial<PlacesDoc['places']>
-  operations?: string[]
 } = {}) {
   const c = new Computer({ name: '', credential }, hooks)
-  c.info.value = { version: '0.9.0', instance: 'i1', operations }
+  c.info.value = { version: minimum, instance: 'i1', keys: [] }
   c.loaded.value = true
   c.view.value = apply(empty, {
     type: 'snapshot',
@@ -43,7 +41,7 @@ function computer({
     sessions: sessions.map((s) => ({ state: 'idle' as const, ...s })),
     panes,
   })
-  if (places) c.places.value = { value: { recent: [], templates: [], ...places } }
+  if (places) c.places.value = { value: { recent: [], templates: [], agents: [], ...places } }
   return c
 }
 
@@ -71,14 +69,9 @@ describe('offers', () => {
       { agent: 'claude', resume: true },
       { agent: 'pi', resume: false },
     ])
-    // A tmag that names its agents but not which resume offers no resume.
-    const named = computer({ places: { agents: [{ name: 'codex' } as Startable] } })
-    expect(offers(named)).toEqual([{ agent: 'codex', resume: false }])
   })
 
-  it('offers every agent, none resuming, where tmag does not say which it has', () => {
-    expect(offers(computer({ places: {} }))).toEqual(every)
-    expect(offers(computer({ operations: ['list', 'watch', 'start'] }))).toEqual(every)
+  it('offers every agent, none resuming, where the computer could not say which it has', () => {
     const failed = computer()
     failed.places.value = { error: new Failure(0, 'network', 'the computer did not answer') }
     expect(offers(failed)).toEqual(every)
@@ -139,28 +132,26 @@ describe('derive and settle', () => {
           { name: 'pi', resume: false },
         ],
         templates: [
-          { name: 'review', agent: 'claude' },
-          { name: 'gone', agent: 'omp', missing: true },
+          { name: 'review', agent: 'claude', resume: true },
+          { name: 'gone', agent: 'omp', resume: false, missing: true },
         ],
       },
     })
     const as = (who: Who) => ({ ...opening('', '/w/api'), who })
     expect(derive(c, as({ agent: 'pi' })).offer).toEqual({ agent: 'pi', resume: false })
-    // A template tmag says nothing of the resume of, as an older tmag, resumes as its agent does.
     expect(derive(c, as({ template: 'review' })).offer).toEqual({ agent: 'claude', resume: true })
     // Nothing of a template whose program the computer lacks, nor of one it does not name.
     expect(derive(c, as({ template: 'gone' })).offer).toBeUndefined()
-    expect(derive(computer({ operations: ['list', 'watch', 'start'] }), as({ template: 'mine' })).offer).toBeUndefined()
+    expect(derive(c, as({ template: 'mine' })).offer).toBeUndefined()
   })
 
-  it('offers the resume of a template where tmag says it, whether or not the computer has its agent', () => {
+  it('offers the resume of a template as tmag says it, whether or not the computer has its agent', () => {
     const c = computer({
       places: {
         agents: [{ name: 'claude', resume: true }],
         templates: [
           { name: 'special', agent: 'pi', resume: true },
           { name: 'plain', agent: 'claude', resume: false },
-          { name: 'pi-old', agent: 'pi' },
         ],
       },
     })
@@ -168,8 +159,6 @@ describe('derive and settle', () => {
     // Its own program resumes, though the PATH has no pi of its own.
     expect(derive(c, as({ template: 'special' })).offer).toEqual({ agent: 'pi', resume: true })
     expect(derive(c, as({ template: 'plain' })).offer).toEqual({ agent: 'claude', resume: false })
-    // Where tmag does not say, as its agent does, and an agent the computer does not offer resumes not.
-    expect(derive(c, as({ template: 'pi-old' })).offer).toEqual({ agent: 'pi', resume: false })
   })
 
   it('keeps what the sheet settled, whatever the computer says later', () => {
@@ -237,12 +226,6 @@ describe('worktrees', () => {
     c.dirOf('/w/notes').value = { value: { path: '/w/notes', dirs: [] } }
     expect(derive(c, opening('', '/w/notes'))).toMatchObject({ told: true, worktree: false })
     expect(settle(opening('', '/w/notes'), derive(c, opening('', '/w/notes')))).toMatchObject({ worktree: false })
-    // An older tmag does not say: a worktree is offered, as the person's to name.
-    const older = computer({
-      sessions: [{ id: 'a', agent: 'claude', cwd: '/w/notes' }],
-      operations: ['list', 'watch', 'start'],
-    })
-    expect(derive(older, opening('', '/w/notes'))).toMatchObject({ trees: true, told: true, worktree: true })
   })
 
   it('keeps whether it starts in a worktree once shown, and decides it anew in another directory unless the person said', () => {

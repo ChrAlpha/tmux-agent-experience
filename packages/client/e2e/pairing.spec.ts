@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
-import type { Credential } from '../src/contract'
+import { type Credential, minimum } from '../src/contract'
 import {
   api,
   back,
@@ -37,7 +37,6 @@ import {
   person,
   port,
   said,
-  serves,
   startServe,
   stopServe,
 } from './world'
@@ -195,28 +194,24 @@ test('forgets the device without reading on after it', async ({ page }, info) =>
   )
   await prompt(page, text)
   await expect.poll(() => unwritten, { timeout: 15_000 }).toBe(true)
-  // A device this one paired goes with it, where the computer manages its
-  // credentials over HTTP; another leaves them to the terminal.
-  const tablet = serves('credentials') && c ? await credentialBy(c, 'tablet') : undefined
+  // A device this one paired goes with it.
+  const tablet = c && (await credentialBy(c, 'tablet'))
   await back(page)
   const it = await sheet(page)
   await machine(it).getByRole('button', { name: 'Forget localhost' }).click()
   await expect(asked(machine(it))).toContainText(
-    tablet ? 'which stops admitting this device, and the devices it paired: tablet.' : 'tmag auth revoke',
+    'which stops admitting this device, and the devices it paired: tablet.',
   )
   await ask(machine(it)).getByRole('button', { name: 'Forget', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Pair this device' })).toBeVisible()
-  if (tablet) {
-    expect(admitted()).not.toContain(c?.id)
-    expect(admitted()).not.toContain(tablet.id)
-  }
+  expect(admitted()).not.toContain(c?.id)
+  expect(admitted()).not.toContain(tablet?.id)
   // Nothing read after it says the computer refused this device.
   await page.waitForTimeout(3500)
   await expect(page.locator('.notice, .callout')).toHaveCount(0)
 })
 
 test('pairs another device from the page, and revokes it with the devices it paired', async ({ page, browser }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   const [c] = await paired(page)
   await page.goto('/')
   const it = await sheet(page)
@@ -357,7 +352,6 @@ test('pairs another device from the page, and revokes it with the devices it pai
 })
 
 test('forgets the computer once the device that paired this one is revoked from it', async ({ page }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   const desk = await credential()
   const phone = await credentialBy(desk, 'phone')
   await page.addInitScript(
@@ -391,41 +385,13 @@ test('forgets the computer once the device that paired this one is revoked from 
   expect(admitted()).not.toContain(phone.id)
 })
 
-test('leaves the credentials to the terminal on a computer that does not manage them over HTTP', async ({ page }) => {
-  const [c] = await paired(page)
-  const requested: string[] = []
-  page.on('request', (r) => new URL(r.url()).pathname.startsWith('/v2/credentials') && requested.push(r.url()))
-  await page.route(
-    (url) => url.pathname === '/v2/info',
-    async (route) => {
-      const res = await route.fetch()
-      const doc = await res.json()
-      await route.fulfill({
-        response: res,
-        json: { ...doc, operations: (doc.operations ?? []).filter((o: string) => o !== 'credentials') },
-      })
-    },
-  )
-  await page.goto('/')
-  const it = await sheet(page)
-  const devices = access(it)
-  await expect(mine(devices)).toHaveText(c?.label ?? '-')
-  await expect(devices.locator('.this-device .crow-s')).toHaveText(c?.id ?? '-')
-  await expect(devices).toContainText('Its devices are paired and revoked in its terminal, with tmag auth.')
-  await expect(devices.locator('.devices')).toHaveCount(0)
-  await expect(it.getByRole('button', { name: 'Pair another device' })).toHaveCount(0)
-  await machine(it).getByRole('button', { name: 'Forget localhost' }).click()
-  await expect(asked(machine(it))).toContainText(`tmag auth revoke ${c?.id}`)
-  expect(requested).toEqual([])
-})
-
 test('says whether a computer sends alerts, and gives the lines that send them through ntfy to one topic', async ({
   page,
 }) => {
   await paired(page, '', 'two')
   await copies(page)
   // The first computer says whether it sends alerts; the second says
-  // nothing of them, as an older tmag.
+  // nothing of them, as one that could not read its options.
   let notify: boolean | undefined = false
   await page.route(
     (url) => url.pathname === '/v2/info',
@@ -541,7 +507,6 @@ test("pairs a first time with another computer at the page's own address, once t
 test('shows the devices of a computer that stopped answering as last read, with nothing to do on them', async ({
   page,
 }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   const [c] = await paired(page)
   const tablet = c && (await credentialBy(c, 'tablet'))
   await page.goto('/')
@@ -576,7 +541,6 @@ test('shows the devices of a computer that stopped answering as last read, with 
 })
 
 test('says when a code to pair another device expired, and makes another', async ({ page }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   await paired(page)
   // The first code the computer makes here lasts three seconds.
   let soon = true
@@ -618,7 +582,6 @@ test('says when a code to pair another device expired, and makes another', async
 })
 
 test('says why it could not revoke this device as it forgets a computer, and forgets it anyway', async ({ page }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   const [, second] = await paired(page, '', 'two')
   await page.route(
     (url) => url.pathname === '/two/v2/credentials/revoke',
@@ -652,7 +615,6 @@ test('says why it could not revoke this device as it forgets a computer, and for
 })
 
 test('pairs another device with another computer at the address that adds one', async ({ page, browser }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   await paired(page, 'two')
   await page.goto('/')
   // A device paired with it tells the other one where to go, and what to name it.
@@ -704,41 +666,46 @@ test('says when tmag serve is gone, and picks up where it was when it is back', 
   await expect(page.getByText('answered: after the restart')).toBeVisible({ timeout: 15_000 })
 })
 
-test('says when tmag on the computer is older than the page needs', async ({ page }) => {
+test('shows nothing of a computer whose tmag is older than the page needs, and says to update it', async ({ page }) => {
   await paired(page)
+  let asked = 0
+  const watched: string[] = []
+  page.on('request', (r) => new URL(r.url()).pathname === '/v2/watch' && watched.push(r.url()))
   await page.route(
     (url) => url.pathname === '/v2/info',
-    (route) => infoAs(route, { version: '0.6.0', operations: undefined }),
-  )
-  await page.goto('/')
-  await unfold(page)
-  await expect(row(page, api)).toBeVisible()
-  await expect(notices(page)).toHaveText(
-    'tmag 0.6.0 on the computer is older than this page needs. Update it to 0.7.0 or later.',
-  )
-  // Its row in the computers' sheet says it too, among what it says of it.
-  const it = machine(await sheet(page))
-  await expect(it).toContainText('online · tmag 0.6.0 · ')
-  await expect(it.locator('b')).toHaveText('older than this page needs: update it to 0.7.0 or later')
-})
-
-test('says what updating tmag on a computer that reads no changes brings', async ({ page }) => {
-  await paired(page)
-  await page.route(
-    (url) => url.pathname === '/v2/info',
-    async (route) => {
-      const res = await route.fetch()
-      const doc = await res.json()
-      await route.fulfill({
-        response: res,
-        json: { ...doc, operations: (doc.operations ?? []).filter((o: string) => o !== 'changes') },
-      })
+    (route) => {
+      asked++
+      return infoAs(route, { version: '0.10.2' })
     },
   )
   await page.goto('/')
-  const it = await sheet(page)
-  await expect(machine(it).locator('b')).toHaveText('update to use Changes')
-  await expect(notices(page)).toHaveCount(0)
+  // A failure that is not the network's is said plainly at once, marked in
+  // a failure's red.
+  const said = `tmag 0.10.2 on the computer is older than this page needs. Update it to ${minimum} or later.`
+  const notice = notices(page)
+  await expect(notice).toHaveText(said)
+  await expect(notice).toHaveClass(/\bis-failed\b/)
+  expect(await notice.locator('.notice-mark').evaluate((e) => getComputedStyle(e).color)).toBe(
+    await tint(page, '--failed'),
+  )
+  expect(await notice.evaluate((e) => getComputedStyle(e).color)).toBe(await tint(page, '--text-1'))
+  await expect(page.locator('li.row a.row-link')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Idle', exact: true })).toHaveCount(0)
+  // It offers no start there either.
+  await expect(page.getByRole('link', { name: /^New agent/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Start/ })).toHaveCount(0)
+  // It is asked again later, and watched never.
+  await expect.poll(() => asked).toBeGreaterThanOrEqual(2)
+  expect(watched).toEqual([])
+  // Its row in the computers' sheet says it too, among what it says of it.
+  const it = machine(await sheet(page))
+  await expect(it).toContainText('tmag 0.10.2 · ')
+  await expect(it.locator('b')).toHaveText(`older than this page needs: update it to ${minimum} or later`)
+  // A link to one of its sessions says only why it shows nothing.
+  await open(page, api)
+  await expect(page.locator('.gone')).toHaveText(said)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
+  expect(watched).toEqual([])
 })
 
 test('asks to pair again once the credential is revoked', async ({ page }) => {
@@ -806,21 +773,15 @@ test('works with several computers as one inbox, each by a credential of its own
   await expect(page.getByText('answered: from the other computer')).toBeVisible({ timeout: 15_000 })
 
   // The first computer at a second address is the same computer.
-  const before = serves('credentials') ? admitted() : []
+  const before = admitted()
   await page.goto('/#/add')
   const adding = page.getByRole('dialog', { name: 'Add a computer' })
   await adding.getByRole('textbox', { name: 'Name' }).fill('again')
   await adding.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await adding.getByRole('button', { name: 'Pair' }).click()
-  if (serves('credentials')) {
-    // The page revokes the credential it just made there.
-    await expect(adding.getByRole('alert')).toHaveText('That is localhost, which the page already works with.')
-    await expect.poll(() => admitted()).toEqual(before)
-  } else {
-    await expect(adding.getByRole('alert')).toContainText(
-      'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
-    )
-  }
+  // The page revokes the credential it just made there.
+  await expect(adding.getByRole('alert')).toHaveText('That is localhost, which the page already works with.')
+  await expect.poll(() => admitted()).toEqual(before)
 
   await page.goto('/')
   const all = await sheet(page)
@@ -836,7 +797,6 @@ test('works with several computers as one inbox, each by a credential of its own
 test("lines a computer's row and its devices' up on the sheet's keylines, with what acts on each at its end and what adds to each alike under it", async ({
   browser,
 }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   const { context, page, mine: own } = await desktop(browser)
   const other = own && (await credentialBy(own, 'tablet'))
   await page.goto('/')
@@ -934,16 +894,6 @@ test('keeps a credential the computer issued when it does not say at once which 
   await expect((await sheet(page)).locator('.comp')).toHaveCount(2)
 })
 
-test('offers only what the computer serves', async ({ page }) => {
-  await paired(page)
-  await page.route(
-    (url) => url.pathname === '/v2/info',
-    (route) => infoAs(route, { version: '0.7.0', operations: ['list', 'inspect', 'watch', 'read', 'request'] }),
-  )
-  await open(page, api)
-  await expect(page.getByText('tmag has no way to prompt this session.')).toBeVisible()
-})
-
 test('goes on to what a link names once the computer it names is added', async ({ page }) => {
   await paired(page)
   await page.goto(`/#/two/s/${ops.session}`)
@@ -996,27 +946,18 @@ test('works with a computer once, though it said which it is only after another 
     (url) => url.pathname === '/v2/info',
     (route) => (refused++ < 1 ? route.fulfill({ status: 503, json: {} }) : route.continue()),
   )
-  const before = serves('credentials') ? admitted() : []
+  const before = admitted()
   await page.goto('/#/add')
   await page.getByRole('textbox', { name: 'Name' }).fill('again')
   await page.getByRole('textbox', { name: 'Code' }).fill(pairingCode())
   await page.getByRole('button', { name: 'Pair' }).click()
   // A notice says it; another may say meanwhile that no computer answers
-  // yet, as localhost tries again after its refusal.
+  // yet, as localhost tries again after its refusal. Found out late, the
+  // credential just made is revoked as well.
   const notice = notices(page).and(page.getByRole('alert'))
-  if (serves('credentials')) {
-    // Found out late, the credential just made is revoked as well.
-    await expect(notice).toContainText('That is localhost, which the page already works with.', {
-      timeout: 20_000,
-    })
-    await expect(notice).not.toContainText('tmag auth revoke')
-    await expect.poll(() => admitted()).toEqual(before)
-  } else {
-    await expect(notice).toContainText(
-      'That is localhost, which the page already works with. On it, revoke the credential just made: tmag auth revoke ',
-      { timeout: 20_000 },
-    )
-  }
+  await expect(notice).toContainText('That is localhost, which the page already works with.', { timeout: 20_000 })
+  await expect(notice).not.toContainText('tmag auth revoke')
+  await expect.poll(() => admitted()).toEqual(before)
   await page.goto('/')
   await unfold(page)
   await expect(row(page, api)).toHaveCount(1)
@@ -1050,7 +991,6 @@ test('keeps a credential just issued while the computer has not said which it is
 test('keeps no credential it made at another address of a computer, and names the one it could not revoke', async ({
   page,
 }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   await paired(page)
   const before = admitted()
   // The page's revocation of it never arrives.
@@ -1086,7 +1026,6 @@ test('keeps no credential it made at another address of a computer, and names th
 test('tells what became of the credential made at another address of a computer, though the person left', async ({
   page,
 }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   await paired(page)
   const answer = await unrevoked(page)
   await page.goto('/')
@@ -1114,7 +1053,6 @@ test('tells what became of the credential made at another address of a computer,
 test('opens a form of its own each time the person adds a computer, though the last still folds away pairing', async ({
   page,
 }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   await paired(page)
   const answer = await unrevoked(page)
   await page.goto('/')
@@ -1146,7 +1084,6 @@ test('opens a form of its own each time the person adds a computer, though the l
 test('tells what became of the credential made at another address of a computer, though the sheet that adds it was going', async ({
   page,
 }) => {
-  test.skip(!serves('credentials'), 'tmag manages credentials over HTTP after 0.8.0')
   await paired(page)
   const answer = await unrevoked(page)
   await page.goto('/#/add')
@@ -1195,25 +1132,10 @@ test('works once with a computer it kept twice', async ({ page }) => {
   await expect(row(page, api)).toHaveCount(1)
   await expect((await sheet(page)).locator('.comp')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  if (serves('credentials')) {
-    // The credential of the address it forgot is revoked, by what the kept one said.
-    await expect(notice).not.toContainText('tmag auth revoke')
-    await expect.poll(() => admitted()).not.toContain(b?.id)
-    expect(admitted()).toContain(a?.id)
-  }
-})
-
-test('reads nothing of a session its computer does not serve', async ({ page }) => {
-  await paired(page)
-  const reads: string[] = []
-  page.on('request', (r) => new URL(r.url()).pathname === '/v2/read' && reads.push(r.url()))
-  await page.route(
-    (url) => url.pathname === '/v2/info',
-    (route) => infoAs(route, { version: '0.7.0', operations: ['list', 'watch'] }),
-  )
-  await open(page, api)
-  await expect(page.getByText("tmag on this computer does not read a session's turns.")).toBeVisible()
-  expect(reads).toEqual([])
+  // The credential of the address it forgot is revoked, by what the kept one said.
+  await expect(notice).not.toContainText('tmag auth revoke')
+  await expect.poll(() => admitted()).not.toContain(b?.id)
+  expect(admitted()).toContain(a?.id)
 })
 
 test('forgets where a link went once the person leaves adding its computer', async ({ page }) => {
@@ -1252,20 +1174,6 @@ test('watches a computer once, though the page wakes while it says which it is',
   expect(watches).toHaveLength(1)
 })
 
-test('sends to a session of a computer that serves sends but not reads', async ({ page }) => {
-  await paired(page)
-  const reads: string[] = []
-  page.on('request', (r) => new URL(r.url()).pathname === '/v2/read' && reads.push(r.url()))
-  await page.route(
-    (url) => url.pathname === '/v2/info',
-    (route) => infoAs(route, { version: '0.7.0', operations: ['list', 'watch', 'send'] }),
-  )
-  await open(page, api)
-  await prompt(page, 'sent without reading')
-  await expect.poll(() => said(api)).toContain('sent without reading')
-  expect(reads).toEqual([])
-})
-
 test('leaves the person where they went while a pairing they left ends', async ({ page }) => {
   await paired(page)
   let hold = true
@@ -1293,32 +1201,6 @@ test('leaves the person where they went while a pairing they left ends', async (
   hold = false
   await watched
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
-})
-
-test('works with no computer that does not say which it is', async ({ page }) => {
-  await paired(page)
-  await page.route(
-    (url) => url.pathname === '/v2/info',
-    (route) => infoAs(route, { instance: undefined }),
-  )
-  await page.goto('/')
-  // A failure that is not the network's is said plainly at once, marked in
-  // a failure's red.
-  const notice = notices(page)
-  await expect(notice).toContainText('does not say which computer it is')
-  await expect(notice).toHaveClass(/\bis-failed\b/)
-  expect(await notice.locator('.notice-mark').evaluate((e) => getComputedStyle(e).color)).toBe(
-    await tint(page, '--failed'),
-  )
-  expect(await notice.evaluate((e) => getComputedStyle(e).color)).toBe(await tint(page, '--text-1'))
-  await expect(page.locator('li.row a.row-link')).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Idle', exact: true })).toHaveCount(0)
-  // It offers no start there either.
-  await expect(page.getByRole('link', { name: /^New agent/ })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: /^Start/ })).toHaveCount(0)
-  await open(page, api)
-  await expect(page.locator('.gone')).toContainText('does not say which computer it is')
-  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
 })
 
 test('says once, in the head, that a computer stopped answering, and shows its sessions as they were', async ({

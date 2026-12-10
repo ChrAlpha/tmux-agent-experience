@@ -2,7 +2,7 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { api, desktop, idle, paired, repository, seen, test, tint } from './helpers'
-import { compares, person, said, serves } from './world'
+import { person, said } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
 // share the agents.
@@ -30,7 +30,6 @@ const listed = (page: Page) => page.locator('.frow .ch-name')
 test("shows what an agent's directory changed, and sends what the person says of a line in its review", async ({
   page,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     await paired(page)
     await changes(page)
@@ -66,7 +65,6 @@ test('runs changes wider than prose beside the list, and a patch across the colu
   page,
   browser,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async () => {
     const d = await desktop(browser)
     await changes(d.page)
@@ -101,7 +99,6 @@ test('runs changes wider than prose beside the list, and a patch across the colu
 })
 
 test('keeps the comment being written across a reload, and while its file goes back to HEAD', async ({ page }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     await paired(page)
     await changes(page)
@@ -116,9 +113,7 @@ test('keeps the comment being written across a reload, and while its file goes b
     await expect(page.locator('.fs-name')).toContainText('parse.go')
     writeFileSync(join(dir, 'parse.go'), 'package parse\n')
     person(`tmag send ${api.session} 'look again'`)
-    await expect(page.locator('.ch-empty-t')).toHaveText(
-      compares() ? 'Nothing changed since main' : 'Nothing changed against HEAD',
-    )
+    await expect(page.locator('.ch-empty-t')).toHaveText('Nothing changed since main')
     await expect(page.locator('.changes .ch-moved')).toContainText('Writing on parse.go:3')
     await expect(page.getByRole('textbox', { name: 'Comment' })).toHaveValue('kept while it goes')
     await page.getByRole('button', { name: 'Add to review' }).click()
@@ -128,7 +123,6 @@ test('keeps the comment being written across a reload, and while its file goes b
 })
 
 test('says when what a directory changed could not be read again, and takes no comment on it', async ({ page }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async () => {
     await paired(page)
     let failing = false
@@ -158,7 +152,6 @@ test('says when what a directory changed could not be read again, and takes no c
 test('shows what a branch changed since main and its commits, which unfold and fold back, and comments on lines it committed', async ({
   page,
 }) => {
-  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   await repository(api, async (dir, git) => {
     writeFileSync(join(dir, 'old.go'), 'package parse\n\nfunc Old() {}\n')
     git('add', 'old.go')
@@ -249,7 +242,6 @@ test('shows what a branch changed since main and its commits, which unfold and f
 })
 
 test('shows a patch with the list of its base, though HEAD moved since the list was read', async ({ page }) => {
-  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   await repository(api, async (dir, git) => {
     writeFileSync(join(dir, 'old.go'), 'package parse\n\nfunc Old() {}\n')
     git('add', 'old.go')
@@ -289,30 +281,7 @@ test('shows a patch with the list of its base, though HEAD moved since the list 
   })
 })
 
-test('shows no line of a patch whose tmag does not say what it compares with', async ({ page }) => {
-  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
-  await repository(api, async () => {
-    await paired(page)
-    await page.route(
-      (url) => url.pathname === '/v2/changes' && url.searchParams.has('file'),
-      async (route) => {
-        const res = await route.fetch()
-        const doc = await res.json()
-        delete doc.base
-        await route.fulfill({ response: res, json: doc })
-      },
-    )
-    await changes(page)
-    await row(page, 'parse.go').click()
-    await expect(page.locator('.ch-patch .ch-why')).toHaveText(
-      'tmag on this computer does not say what this patch compares with: update it to see its lines.',
-    )
-    await expect(page.locator('.diff')).toHaveCount(0)
-  })
-})
-
 test('compares with master in a repository that has no main', async ({ page }) => {
-  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   await repository(
     api,
     async () => {
@@ -325,32 +294,7 @@ test('compares with master in a repository that has no main', async ({ page }) =
   )
 })
 
-test('shows what a directory changed against HEAD where tmag compares with no base', async ({ page }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
-  await repository(api, async () => {
-    await paired(page)
-    // As a tmag that compares only with HEAD answers: without a base.
-    await page.route(
-      (url) => url.pathname === '/v2/changes' && !url.searchParams.has('file'),
-      async (route) => {
-        const res = await route.fetch()
-        const doc = await res.json()
-        if (doc.changes) {
-          delete doc.changes.base
-          for (const f of doc.changes.files) delete f.since
-        }
-        await route.fulfill({ response: res, json: doc })
-      },
-    )
-    await changes(page)
-    await expect(row(page, 'parse.go').locator('.ch-l')).toHaveText('M')
-    await expect(page.locator('.ch-base')).toHaveCount(0)
-    await expect(page.locator('.ch-against')).toHaveText('Uncommitted')
-  })
-})
-
 test('says when what a directory changed could not be read at all, and reads it again', async ({ page }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async () => {
     await paired(page)
     let failing = true
@@ -373,7 +317,6 @@ test('says when what a directory changed could not be read at all, and reads it 
 test("shows a patch as its hunks, numbered in one gutter, without git's header, and its files' paths from ~", async ({
   page,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     mkdirSync(join(dir, 'cmd', 'parse'), { recursive: true })
     writeFileSync(join(dir, 'cmd', 'parse', 'main.go'), 'package main\n\nfunc main() {}\n')
@@ -390,9 +333,8 @@ test("shows a patch as its hunks, numbered in one gutter, without git's header, 
       },
     )
     await changes(page)
-    // The home a path is written from comes with the directories, which
-    // tmag lists after 0.8.0; without it, the path is whole.
-    await expect(page.locator('.ch-top')).toHaveText(serves('dirs') ? '~/work/api' : realpathSync(dir))
+    // The home a path is written from comes with the directories.
+    await expect(page.locator('.ch-top')).toHaveText('~/work/api')
     const main = row(page, 'main.go')
     await expect(main.locator('.ch-dir')).toHaveText('cmd/parse/')
     await row(page, 'parse.go').click()
@@ -409,7 +351,6 @@ test("shows a patch as its hunks, numbered in one gutter, without git's header, 
 })
 
 test('offers another base where nothing changed since its base, from the base it names', async ({ page }) => {
-  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   await repository(api, async (_dir, git) => {
     git('commit', '-q', '-a', '-m', 'feat: parse')
     await paired(page)
@@ -433,7 +374,6 @@ test('offers another base where nothing changed since its base, from the base it
 test('keeps the comment being written in sight under its file and over the composer, and discards what waits once asked', async ({
   page,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     const wide = `\tvar sink = []string{${Array.from({ length: 24 }, (_, i) => `"term${i}"`).join(', ')}}`
     const body = Array.from({ length: 60 }, (_, i) => `func F${i}() {}`).join('\n')
@@ -507,7 +447,6 @@ test('keeps the comment being written in sight under its file and over the compo
 test('lines up code indented by tabs with code indented by spaces, and hangs what wraps two columns in', async ({
   page,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     const long = 'then code that runs on long enough to wrap at the width of a phone screen'
     const text = ['\tone tab', '    four spaces', '\t\ttwo tabs', '        eight spaces']
@@ -577,7 +516,6 @@ test('lines up code indented by tabs with code indented by spaces, and hangs wha
 })
 
 test("colours a patch's code lightly as its file's language is, and leaves it text", async ({ page }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     writeFileSync(join(dir, 'lex.ts'), "export const name = 'lex' // the name\n")
     writeFileSync(join(dir, 'NOTES.md'), '# if it lexes\n')
@@ -597,7 +535,6 @@ test("colours a patch's code lightly as its file's language is, and leaves it te
 })
 
 test('says why a patch shows no line, and of a new file only what its row does not say', async ({ page }) => {
-  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   await repository(api, async (dir, git) => {
     // parse.go as main has it again, after a commit of the branch changed it.
     git('checkout', '-q', '-b', 'feat/parse')
@@ -624,7 +561,6 @@ test('says why a patch shows no line, and of a new file only what its row does n
 })
 
 test('names a file a merge left unresolved', async ({ page }) => {
-  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   await repository(api, async (dir, git) => {
     git('commit', '-q', '-a', '-m', 'feat: parse')
     git('checkout', '-q', '-b', 'side', 'HEAD~1')
@@ -633,34 +569,16 @@ test('names a file a merge left unresolved', async ({ page }) => {
     git('checkout', '-q', 'main')
     expect(() => git('merge', '-q', 'side')).toThrow()
     await paired(page)
-    // As a tmag that compares only with HEAD answers, while asked to.
-    let head = false
-    await page.route(
-      (url) => url.pathname === '/v2/changes' && !url.searchParams.has('file'),
-      async (route) => {
-        const res = await route.fetch()
-        const doc = await res.json()
-        if (head && doc.changes) {
-          delete doc.changes.base
-          for (const f of doc.changes.files) delete f.since
-        }
-        await route.fulfill({ response: res, json: doc })
-      },
-    )
     await changes(page)
     const parse = row(page, 'parse.go')
     await expect(parse.locator('.ch-tag')).toHaveText('unmerged')
-    head = true
-    await page.reload()
-    await expect(parse.locator('.ch-l')).toHaveText('U')
-    await expect(parse).toHaveAccessibleName(/^unmerged parse\.go/)
+    await expect(parse).toHaveAccessibleName(/^modified parse\.go unmerged/)
   })
 })
 
 test('reads again only what reading again may get past, and says in its words why tmag shows nothing', async ({
   page,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     await paired(page)
     let list: 'repository' | '' = 'repository'
@@ -718,7 +636,6 @@ test('reads again only what reading again may get past, and says in its words wh
 test("shows every file's patch beside the list under a head that sticks, with a table of the files, and lines that scroll sideways", async ({
   browser,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     const wide = `\tvar sink = []string{${Array.from({ length: 40 }, (_, i) => `"term${i}"`).join(', ')}}`
     const body = Array.from({ length: 60 }, (_, i) => `func F${i}() {}`).join('\n')
@@ -730,9 +647,7 @@ test("shows every file's patch beside the list under a head that sticks, with a 
     // The table lists the files in tmag's order, what git tracks first.
     const toc = page.getByRole('navigation', { name: 'Files' })
     await expect(toc.locator('.toc-row .ch-name')).toHaveText(['parse.go', 'lex.go'])
-    await expect(toc.locator('.toc-row', { hasText: 'lex.go' })).toHaveAccessibleName(
-      compares() ? 'new lex/lex.go untracked +66' : 'untracked lex/lex.go +66',
-    )
+    await expect(toc.locator('.toc-row', { hasText: 'lex.go' })).toHaveAccessibleName('new lex/lex.go untracked +66')
     // Every file's patch follows the one before, in one gutter.
     const parseHead = page.locator('.dfile-h[data-file="parse.go"]')
     const lexHead = page.locator('.dfile-h[data-file="lex/lex.go"]')
@@ -814,7 +729,6 @@ test("shows every file's patch beside the list under a head that sticks, with a 
 test("keeps a file's head where it was as its patch folds from where it sticks, and marks where the person lands, a file or a comment", async ({
   browser,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     const funcs = (name: string) => Array.from({ length: 80 }, (_, i) => `func ${name}${i}() {}`).join('\n')
     writeFileSync(join(dir, 'a.go'), `package parse\n\n${funcs('A')}\n`)
@@ -913,7 +827,6 @@ test("keeps a file's head where it was as its patch folds from where it sticks, 
 })
 
 test("swaps a phone's file, the files beside it and the list in place, with nothing moving", async ({ page }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     writeFileSync(join(dir, 'lex.go'), 'package parse\n\nfunc Lex() {}\n')
     await paired(page)
@@ -947,7 +860,6 @@ test("swaps a phone's file, the files beside it and the list in place, with noth
 test('reads a patch beside the list as its file comes near, and again as the session reports while it is near', async ({
   browser,
 }) => {
-  test.skip(!serves('changes'), 'tmag shows changes after 0.7.0')
   await repository(api, async (dir) => {
     for (let i = 0; i < 24; i++) {
       const name = `f${String(i).padStart(2, '0')}.go`
@@ -990,7 +902,6 @@ test('shows what a place agents left changed since main, its commits, and its pa
   page,
   browser,
 }) => {
-  test.skip(!compares(), 'tmag compares with a base after 0.8.0')
   const d = process.env.TMAG_E2E_DIR ?? ''
   const dir = join(d, 'work', 'left-place')
   const git = (...args: string[]) =>

@@ -1,9 +1,11 @@
 # tmag HTTP contract: tmag/http/v2
 
 This contract is independent of client UI and release cadence. Paths start with
-`/v2/`; responses carry `Tmag-API-Schema: tmag/http/v2`. A breaking HTTP change
-requires a new path/schema version. Additive fields are allowed. State and CLI
-operation documents retain their own `schema: tmag/v2` and its semantics.
+`/v2/`; responses carry `Tmag-API-Schema: tmag/http/v2`. Before tmag 1.0, a
+release may change or remove a route or field under the same path and schema;
+a client names the tmag release it needs and checks `/v2/info`'s `version`.
+From 1.0, a breaking HTTP change requires a new path/schema version. State and
+CLI operation documents keep their own `schema: tmag/v2`.
 
 ## Admission and deployment
 

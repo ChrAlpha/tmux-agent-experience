@@ -55,8 +55,11 @@ function Health({ c }: { c: Computer }) {
     <span class={cls('sl-c', off && 'is-off')}>
       <span class={cls('hdot', off && 'is-off')} aria-hidden="true" />
       {title(c)}
-      {off && <span class="sl-dim"> not answering · {asOf(c.heard.value)}</span>}
-      {!off && c.outdated.value && <span class="sl-dim"> tmag {c.outdated.value}, too old</span>}
+      {c.outdated.value ? (
+        <span class="sl-dim"> tmag {c.outdated.value}, too old</span>
+      ) : (
+        off && <span class="sl-dim"> not answering · {asOf(c.heard.value)}</span>
+      )}
     </span>
   )
 }

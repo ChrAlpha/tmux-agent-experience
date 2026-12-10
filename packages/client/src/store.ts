@@ -23,7 +23,7 @@ import {
   triage,
 } from './attention'
 import { Computer, type Hooks, type Saved } from './computer'
-import type { InfoDoc, Pane, Place, Session } from './contract'
+import type { Pane, Place, Session } from './contract'
 import { type Where, where } from './places'
 import { hash, parse, type Route } from './route'
 import { agentName, label, step, windowLabel } from './view'
@@ -55,30 +55,24 @@ const keep = () => localStorage.setItem(stored, JSON.stringify(computers.value.m
 const twin = (c: Computer, instance = c.instance) =>
   computers.value.find((x) => x !== c && !!instance && x.instance === instance)
 
-const twice = (c: Computer, same: Computer, manages: boolean) =>
-  manages
-    ? `That is ${title(same)}, which the page already works with. If its devices under Computers still list the credential just made, ${c.credential.id}, revoke it there.`
-    : `That is ${title(same)}, which the page already works with. On it, revoke the credential just made: tmag auth revoke ${c.credential.id}`
-
 /** What became of a computer added at an address of one the page already works with. */
 export class Twin extends Error {}
 
 // dropTwin forgets a computer that is another address of one the page works
 // with, at once, so that the page holds its credential no more, then revokes
-// that credential there, where the instance serves its credentials, as info
-// says, and says what became of it. One it could not revoke admits nobody,
-// since no one holds its token, and shows among the devices of the computer
-// the page kept, where the person revokes it.
-async function dropTwin(c: Computer, same: Computer, info: InfoDoc | null | undefined): Promise<string> {
+// that credential there, and says what became of it. One it could not
+// revoke admits nobody, since no one holds its token, and shows among the
+// devices of the computer the page kept, where the person revokes it.
+async function dropTwin(c: Computer, same: Computer): Promise<string> {
   forget(c)
-  const manages = !!info?.operations?.includes('credentials')
-  const revoked =
-    manages &&
-    (await c.revoke(c.credential.id).then(
-      () => true,
-      () => false,
-    ))
-  return revoked ? `That is ${title(same)}, which the page already works with.` : twice(c, same, manages)
+  const revoked = await c.revoke(c.credential.id).then(
+    () => true,
+    () => false,
+  )
+  const known = `That is ${title(same)}, which the page already works with.`
+  return revoked
+    ? known
+    : `${known} If its devices under Computers still list the credential just made, ${c.credential.id}, revoke it there.`
 }
 
 const hooks: Hooks = {
@@ -88,8 +82,7 @@ const hooks: Hooks = {
   lost: (c, why) => forget(c, { text: `The computer${c.name ? ` ${c.name}` : ''} ${why}`, pair: true }),
   // A computer that says it is one the page already works with, at another
   // address, is forgotten: the one added last, whose credential is revoked
-  // where the instance, as it said just now, serves its credentials. What
-  // the page showed at that address it shows at the other.
+  // there. What the page showed at that address it shows at the other.
   identified: (c) => {
     const same = computers.value.includes(c) && twin(c)
     if (!same) return
@@ -104,7 +97,7 @@ const hooks: Hooks = {
       // forgotten address in between; what the person wrote is the
       // instance's, at either address.
       if (moved) route.value = moved
-      dropped = dropTwin(later, kept, c.info.value)
+      dropped = dropTwin(later, kept)
     })
     if (moved) go(moved, { replace: true })
     void dropped?.then((why) => {
@@ -435,7 +428,7 @@ export interface Left {
  */
 export const recent = computed<Left[]>(() =>
   computers.value.flatMap((c) => {
-    if (!c.can('start')) return []
+    if (!c.serves.value) return []
     const v = c.view.value
     const dirs = [...[...v.sessions.values()].map((s) => s.cwd), ...v.panes.map((p) => (p.agent ? p.cwd : undefined))]
     const occupied = new Set(dirs.flatMap((dir) => (dir ? [treeOf({ dir, repo: c.repoAt(dir) })] : [])))
@@ -467,7 +460,7 @@ export async function add(name: string, code: string): Promise<Computer> {
   keep()
   const info = await c.ask(AbortSignal.timeout(5_000))
   const same = info && twin(c, info.instance)
-  if (same) throw new Twin(await dropTwin(c, same, info))
+  if (same) throw new Twin(await dropTwin(c, same))
   if (info) c.learn(info)
   void c.connect()
   return c

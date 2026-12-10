@@ -72,7 +72,6 @@ const maxOutput = 16 << 20
 
 export class Tmag {
   readonly bin: string
-  #help: Promise<string> | undefined
 
   constructor(bin: string) {
     this.bin = bin
@@ -140,18 +139,6 @@ export class Tmag {
         })
       })
     })
-  }
-
-  // help is tmag's usage text, read once.
-  help(): Promise<string> {
-    this.#help ??= this.run(['--help'], { json: false }).then((r) => r.stdout + r.stderr)
-    return this.#help
-  }
-
-  // hasStartName says whether this tmag names the windows it starts.
-  async hasStartName(): Promise<boolean> {
-    const help = await this.help()
-    return /tmag start\b[^\n]*--name NAME/.test(help)
   }
 }
 

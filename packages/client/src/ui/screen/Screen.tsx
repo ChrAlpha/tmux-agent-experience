@@ -2,7 +2,7 @@ import './screen.css'
 import type { ComponentChildren, RefObject } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { agentName } from '../../agents'
-import { columns, type Run } from '../../ansi'
+import type { Run } from '../../ansi'
 import { Failure } from '../../api'
 import type { Computer, Read } from '../../computer'
 import type { Key, Pane, ScreenDoc, Session } from '../../contract'
@@ -308,9 +308,9 @@ function Screen({
 }) {
   const read = c.screenOf(target).value
   const doc = read.value
-  const lines = useMemo(() => (doc ? linesOf(doc.text, doc.ansi) : []), [doc])
+  const lines = useMemo(() => (doc ? linesOf(doc.ansi) : []), [doc])
   const live = c.live.value
-  const hears = c.can('keys') && !!doc?.screen
+  const hears = !!doc
   const field = useRef<HTMLInputElement>(null)
   useKeys({ '/': hears && live && (() => field.current?.focus()) })
   const e = read.error
@@ -319,8 +319,8 @@ function Screen({
         c,
         target,
         lines,
-        cols: doc.width ?? Math.max(1, ...lines.map((l) => l.reduce((n, r) => n + columns(r.text), 0))),
-        rows: doc.height ?? Math.max(1, lines.length),
+        cols: doc.width,
+        rows: doc.height,
         name,
         place: `${title(c)}${pane ? ` ${pane}` : ''}`,
         stale: e && live ? `Not read again: ${explain(e).replace(/[^.]$/, '$&.')} It shows the screen as it was.` : '',
@@ -410,9 +410,8 @@ export function PaneView({ c, pane }: { c: Computer; pane: string }) {
   const p = found ?? last.current
   // The session it showed, while tmag still knows it.
   const session = p?.session && find(c.view.value, p.session) ? p.session : undefined
-  // What it serves is known once it said which computer it is.
-  const known = !!c.info.value
-  const reads = known && c.can('read')
+  // The pane is read once the computer said what it is.
+  const reads = c.serves.value
   const held = c.draftOf(pane)
   const [moved, setMoved] = useState(false)
   const read = c.screenOf(pane).value
@@ -482,7 +481,7 @@ export function PaneView({ c, pane }: { c: Computer; pane: string }) {
     </span>
   ) : null
   const body = !reads ? (
-    <Empty title="">{known ? 'tmag on this computer does not read a pane.' : 'Reading its screen…'}</Empty>
+    <Empty title="">Reading its screen…</Empty>
   ) : gone && p?.session ? (
     <Empty
       title="Its window closed"
@@ -501,7 +500,7 @@ export function PaneView({ c, pane }: { c: Computer; pane: string }) {
       title="Not started"
       action={
         p?.cwd &&
-        c.can('start') && (
+        c.serves.value && (
           <a class="btn btn-secondary" href={hash({ name: 'start', at: c.name, dir: p.cwd })} onClick={carry}>
             New agent here
           </a>

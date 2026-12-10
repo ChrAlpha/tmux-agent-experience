@@ -149,7 +149,7 @@ colours.
   list of its conversations, on its screen, for you to pick one. It opens
   in a window beside `tmag serve`'s. One that shows no session within 20
   seconds, at a trust dialog say, opens on its pane's screen, with its
-  keys; a tmag of 0.8.0 waits two minutes for it first.
+  keys.
 - **Computers**: those the page works with, how each answers, and the
   devices each admits: pair another device there with a code the page
   shows, or revoke one you lost, with the devices it paired. Forgetting a
@@ -157,25 +157,9 @@ colours.
   and, where it does not, gives the lines that send them through ntfy. And
   the way to add one.
 
-Start, keys, changes, and an agent's asks need a tmag newer than 0.7.0; the
-directories, repositories and templates the page offers, changes since a
-branch, the devices, the agents a computer has, resuming a conversation, a
-running agent's title and whether a computer sends alerts, which turn
-answered an agent, who started a session, windows' names, the tool a session
-runs, what a place left was not committed, showing a session in tmux and
-reading a turn whole, one newer than 0.8.0; the keys past the bar's and
-reading the screen keys made with them, one newer than 0.10.2; earlier
-turns, what an agent wrote on its way to a reply and how long a turn took,
-one newer than 0.11.0. On an older one the page leaves them out, counts
-every turn you have not seen as waiting on you, compares with HEAD, takes a
-directory as a path, among those its sessions run in, offers every agent,
-leaves devices to `tmag auth` on the computer, and shows all of a reply it
-cut, or copies it whole, only while its turn is the latest the session
-finished; else Copy copies what shows, and says it is cut.
-
 ## Set up with Tailscale
 
-You need tmag 0.7.0 or later on the computer, and [Tailscale](https://tailscale.com)
+You need tmag 0.11.0 or later on the computer, and [Tailscale](https://tailscale.com)
 with [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) on the
 computer and the phone. In the commands below, replace `box.tail1234.ts.net`
 with the computer's name in your tailnet: `Self.DNSName` in
@@ -207,8 +191,7 @@ with the computer's name in your tailnet: `Self.DNSName` in
    Reload the configuration and press `prefix + M-r`: tmag serve runs in a
    window of its own, on `127.0.0.1:7777`, until you close that window, and
    gives the page beside its API. On the computer itself the page is then at
-   `http://127.0.0.1:7777/`, paired as step 4 pairs the phone. `--page` needs
-   a tmag newer than 0.8.0: with an older one, leave it out.
+   `http://127.0.0.1:7777/`, paired as step 4 pairs the phone.
 
 3. Serve them on the tailnet:
 
@@ -218,17 +201,6 @@ with the computer's name in your tailnet: `Self.DNSName` in
 
    Tailscale keeps this configuration across restarts; `tailscale serve status`
    shows it. Without `sudo` it needs `sudo tailscale set --operator=$USER` once.
-   A tmag of 0.8.0 or older serves no page: serve the page's directory and the
-   API apart instead,
-
-   ```sh
-   sudo tailscale serve --bg --set-path / "$HOME/tmag-client/web"
-   sudo tailscale serve --bg --set-path /v2 http://127.0.0.1:7777/v2
-   ```
-
-   where Tailscale's macOS app, which cannot serve a directory, takes the
-   page from a server on loopback, for instance `python3 -m http.server --bind 127.0.0.1 --directory ~/tmag-client/web 7778`
-   in a tmux window, with `tailscale serve --bg --set-path / http://127.0.0.1:7778`.
 
 4. Pair the phone. On the computer run
 
@@ -323,8 +295,7 @@ reach needs `--host localhost:5173 --origin http://localhost:5173` (4173 for
 
 `pnpm e2e` builds the page and runs the end-to-end tests in WebKit and
 Chromium, at a phone's size and in a desktop's window, against tmag and the
-fake agents built from this repository, or from the checkout `TMAG_SRC` names,
-in private tmux servers, one for each of two computers: nothing touches your
+fake agents built from this repository, in private tmux servers, one for each of two computers: nothing touches your
 own sessions. They need Go, tmux and
 `pnpm exec playwright install chromium webkit`.
 

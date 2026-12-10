@@ -274,7 +274,7 @@ export function Turns({
   // another, which the transcript does not show yet: what it does now
   // follows it in place of its reply.
   const last = all?.[all.length - 1]
-  const runs = all && c.can('read') ? running(s, last) : undefined
+  const runs = all ? running(s, last) : undefined
   // What the session asks, while it does.
   const asking = !!s && s.state !== 'working' && (d.open.length > 0 || d.gone)
   // What the session does now, what it works on in the turn it runs or
@@ -307,20 +307,14 @@ export function Turns({
   let loose = d.traces
   let unread: Error | undefined
   const parts: ComponentChildren[] = []
-  if (!c.can('read') || !turns || !all) {
+  if (!turns || !all) {
     // A session of a computer that has not answered since the page opened,
     // as one an alert or a reload links to, is not known yet: its turns are
     // read once the computer answers and shows it.
     const unknown = !s && !c.loaded.value && !c.live.value && !!c.problem.value
     parts.push(
       <p key="note" class={cls('doc-note', !!read.error && 'is-error')}>
-        {!c.can('read')
-          ? "tmag on this computer does not read a session's turns."
-          : read.error
-            ? explain(read.error)
-            : unknown
-              ? `Its turns show once ${title(c)} answers.`
-              : 'Reading its turns…'}
+        {read.error ? explain(read.error) : unknown ? `Its turns show once ${title(c)} answers.` : 'Reading its turns…'}
       </p>,
     )
   } else {
@@ -331,8 +325,8 @@ export function Turns({
     const shownTurns = new Set(all.map((t) => t.id))
     loose = d.traces.filter((t) => !t.turn || !shownTurns.has(t.turn))
     // At its top, the way to the turns before those shown, while there
-    // are some; where tmag does not say whether there are, as one of 0.11.0
-    // or before does not, that as many as a read gives may not be all.
+    // are some; where tmag does not say whether there are, as of a declared
+    // agent, whose inbox gives its last turns, that they may not be all.
     if (cursor(earlier, turns))
       parts.push(
         <div key="earlier" class="earlier">
@@ -849,21 +843,18 @@ function Way({
 }
 
 // whole reads the reply of a turn whole, which a read of the turns cut at
-// 16 KiB: as tmag reads the turn whole, or, from a tmag that reads none
-// whole, as it reads the last reply, while that is this turn's: undefined
-// where it reads neither.
-async function whole(c: Computer, id: string, turn: Turn, last: boolean): Promise<string | undefined> {
+// 16 KiB, as tmag reads the turn whole: undefined for a turn it names no id
+// of.
+async function whole(c: Computer, id: string, turn: Turn): Promise<string | undefined> {
   if (!turn.id) return undefined
-  const read = await c.wholeTurn(id, turn.id)
-  if (read) return read.reply
-  return last ? c.reply(id, turn.id) : undefined
+  return (await c.wholeTurn(id, turn.id))?.reply
 }
 
 // Reply is what an agent answered, as Markdown, with a way to copy it as it
 // wrote it, where the browser lets the page write to the clipboard. A reply
-// tmag cut at 16 KiB shows all of it once the person asks, where tmag reads
-// it whole, under where they read, and is copied whole there; else what
-// shows is copied, which says it is cut.
+// tmag cut at 16 KiB shows all of it once the person asks, under where they
+// read, and is copied whole; where it is not read whole, what shows is
+// copied, which says it is cut.
 function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; last: boolean }) {
   // The reply as read whole once the person asked to see all of it.
   const [all, setAll] = useState<string>()
@@ -871,17 +862,13 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
   const text = all ?? turn.reply
   const copies = typeof navigator.clipboard?.writeText === 'function'
   const short = all === undefined && cut(turn)
-  // Where tmag refused to read a turn whole, only the last turn's reply is.
-  const more = short && !!turn.id && (last || c.wholes.value)
+  const more = short && !!turn.id
   const show = () => {
     if (reading) return
     setReading(true)
-    whole(c, id, turn, last)
+    whole(c, id, turn)
       .then(
-        (t) => {
-          if (t === undefined) return say('tmag on this computer reads only its first 16 KiB.', true)
-          setAll(t)
-        },
+        (t) => t !== undefined && setAll(t),
         (e) => say(explain(e), true),
       )
       .finally(() => setReading(false))
@@ -891,7 +878,7 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
   // does.
   const copy = (e: MouseEvent) => {
     const button = e.currentTarget as HTMLElement
-    const read = short ? whole(c, id, turn, last).catch(() => undefined) : Promise.resolve(text)
+    const read = short ? whole(c, id, turn).catch(() => undefined) : Promise.resolve(text)
     const copied = read.then((t) => t ?? text)
     const written =
       short && typeof ClipboardItem === 'function' && typeof navigator.clipboard.write === 'function'
@@ -998,7 +985,7 @@ function Progress({ c, id, s, screen }: { c: Computer; id: string; s: Session; s
           <span class="pr-text">{line}</span>
         </span>
       )}
-      {stoppable(s) && c.can('interrupt') && (
+      {stoppable(s) && (
         <Button size="sm" icon="stop" class="pr-stop" busy={stopping} disabled={!c.live.value} onClick={stop}>
           Stop
         </Button>

@@ -494,7 +494,6 @@ describe('the units plan', () => {
       tmag,
       caller: null,
       deadline: undefined,
-      startName: false,
       say: () => {},
     })
     const flow = rt.flow()

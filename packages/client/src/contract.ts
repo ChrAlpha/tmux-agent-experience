@@ -4,10 +4,12 @@
 // optional here.
 
 /**
- * The oldest tmag whose contract the page needs: `read --turns` came in
- * 0.7.0. README.md and CLIENT_TMAG_REF in .github/workflows/ci.yml name it too.
+ * The tmag release the page needs: the latest when it releases, whose tmag
+ * code is the release commit's, so that the page's tests ran against
+ * exactly it (client-release.yml checks that, reading this line as it is).
+ * README.md names it too. The page keeps no code for a tmag before it.
  */
-export const minimum = '0.7.0'
+export const minimum = '0.11.0'
 
 // older says whether a tmag version comes before another. A version that
 // does not start with major.minor.patch is no older than any.
@@ -167,9 +169,9 @@ export interface Turn {
   id: string
   prompts: Prompt[]
   reply: string
-  /** Set when tmag cut the reply at its bound, where tmag says. */
+  /** Set when tmag cut the reply at its bound. */
   cut?: boolean
-  /** When the transcript's first line of it was written, where tmag says. */
+  /** When the transcript's first line of it was written, where the transcript says. */
   since?: string
   /** When its last line was: when it ended, or, while it runs, when it last wrote. */
   until?: string
@@ -182,29 +184,23 @@ export interface Turn {
 /** `read --turns N --json`, and with `--before TURN` the turns before that one. */
 export interface TurnsDoc {
   turns: Turn[]
-  /** Whether the transcript holds a turn before the first of these, where tmag says. */
+  /** Whether the transcript holds a turn before the first of these; absent for a declared agent, whose inbox gives its turns. */
   earlier?: boolean
 }
 
-/** `read --last --json`: the reply of the session's last turn, whole, and that turn. */
-export interface ReplyDoc {
-  turn: string
-  text: string
-}
-
 /**
- * `read --lines N --json`: what the pane shows, as text and, where tmag gives
- * them, with its terminal's colours and the digest keys are typed against.
+ * `read --lines N --json`: what the pane shows, as text and with its
+ * terminal's colours, and the digest keys are typed against.
  */
 export interface ScreenDoc {
   text: string
   /** The same lines with their SGR escapes. */
-  ansi?: string
-  /** The pane's size in columns and rows, where tmag says. */
-  width?: number
-  height?: number
+  ansi: string
+  /** The pane's size in columns and rows. */
+  width: number
+  height: number
   /** What `keys --screen` takes: this screen, as it was read. */
-  screen?: string
+  screen: string
   /** What the agent says it works on, its pane's title, where tmag says it. */
   title?: string
 }
@@ -220,13 +216,11 @@ export interface RequestDoc {
 export interface InfoDoc {
   version: string
   /** Stable for the computer: two addresses of one computer give the same. */
-  instance?: string
-  /** The resources and verbs it serves: what the page may offer there. */
-  operations?: string[]
-  /** Whether it sends alerts (`@tmag-notify` set, alerts on), where it says. */
+  instance: string
+  /** Whether it sends alerts (`@tmag-notify` set, alerts on), unless serve could not read the options that say so. */
   notify?: boolean
-  /** The keys `keys` presses, by tmux's names, where it says: else keyNames. */
-  keys?: string[]
+  /** The keys `keys` presses, by tmux's names. */
+  keys: string[]
 }
 
 /** The credential `POST /v2/pair` issues; the page keeps it. */
@@ -334,8 +328,8 @@ export interface Template {
   agent: string
   /** Set when the computer has no command the template runs. */
   missing?: boolean
-  /** Whether a start of it with resume opens its agent's picker of conversations, where tmag says. */
-  resume?: boolean
+  /** Whether a start of it with resume opens its agent's picker of conversations. */
+  resume: boolean
 }
 
 /** An agent the computer can start: its command is there, and whether it resumes. */
@@ -346,7 +340,7 @@ export interface Startable {
 
 /** `dirs --json`: where an agent may start, and which agents can. */
 export interface PlacesDoc {
-  places: { home?: string; recent: Place[]; templates: Template[]; agents?: Startable[] }
+  places: { home?: string; recent: Place[]; templates: Template[]; agents: Startable[] }
 }
 
 /** `dirs --json DIR`: a directory's subdirectories and its repository. */
@@ -389,7 +383,7 @@ export interface ResumeDoc {
 /** The agents `start` runs by name. */
 export const startable = ['claude', 'codex', 'pi', 'omp'] as const
 
-/** The keys `keys` presses, by tmux's names, on a computer that does not list them. */
+/** The keys the page's bar presses, by tmux's names. */
 export const keyNames = [
   'Enter',
   'Escape',

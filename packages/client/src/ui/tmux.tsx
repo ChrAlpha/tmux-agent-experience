@@ -20,7 +20,7 @@ export interface Jump {
 // would move a terminal nobody is looking at. A computer that does not
 // answer may have closed the pane.
 export function jumpOf(c: Computer, pane: Pane | undefined, target: string): Jump | null {
-  if (!wide.value || !pane || !c.can('jump')) return null
+  if (!wide.value || !pane) return null
   return {
     show: () => {
       c.act({ verb: 'jump', target }).then(

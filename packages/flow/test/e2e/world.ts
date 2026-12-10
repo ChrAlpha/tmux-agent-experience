@@ -1,7 +1,7 @@
 // A world for end-to-end tests: a private tmux server under a temporary
-// TMUX_TMPDIR, tmag and its fake agent built from this repository or the
-// checkout TMAG_SRC names, and a git repository to run plans in. Nothing
-// reaches the developer's own tmux server, agents or tmag state.
+// TMUX_TMPDIR, tmag and its fake agent built from this repository, and a git
+// repository to run plans in. Nothing reaches the developer's own tmux
+// server, agents or tmag state.
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const packageRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)))
-const src = process.env.TMAG_SRC || resolve(packageRoot, '../..')
+const src = resolve(packageRoot, '../..')
 
 // skip says why the end-to-end tests cannot run here, if they cannot.
 export function skip(): string | false {

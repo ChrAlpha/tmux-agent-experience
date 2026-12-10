@@ -3,7 +3,7 @@ import type { VNode } from 'preact'
 import { useRef } from 'preact/hooks'
 import { pageOf, type Route } from '../route'
 import { computers, go, named, nextAfter, reviewing, route, waits } from '../store'
-import { ComputersSheet, Missing, Nameless, Pair, PairSheet } from './computers/Computers'
+import { ComputersSheet, Missing, Outdated, Pair, PairSheet } from './computers/Computers'
 import { wide } from './frame'
 import { useKeys } from './keys'
 import { Leaving, useLeaving } from './kit/leave'
@@ -86,7 +86,7 @@ function stageOf(r: Route, desk: boolean): VNode {
   if (r.name === 'session' || r.name === 'pane' || r.name === 'place') {
     const c = named(r.at)
     if (!c) return <Missing name={r.at} />
-    if (c.info.value && !c.info.value.instance) return <Nameless c={c} />
+    if (c.outdated.value) return <Outdated c={c} />
     if (r.name === 'session')
       return <SessionView key={`${r.at}/${r.id}`} c={c} id={r.id} request={r.request} view={r.view} />
     if (r.name === 'pane') return <PaneView key={`${r.at}/${r.pane}`} c={c} pane={r.pane} />

@@ -23,10 +23,15 @@ jobs:
         with:
           # The notes are the package's commits since its previous release.
           fetch-depth: 0
+      # The package names as its minimum the latest tmag release, and tmag's
+      # code here is that release's, so its tests on main ran against
+      # exactly the tmag it names.
       - name: Check version
         run: |
           want="${GITHUB_REF_NAME#flow/v}"
           [ "$(jq -r .version packages/flow/package.json)" = "$want" ] || { echo "tag $GITHUB_REF_NAME does not match packages/flow/package.json"; exit 1; }
+          minimum=$(sed -n "s/^export const minimum = '\(.*\)'$/\1/p" packages/flow/src/main.ts)
+          git diff --quiet "v$minimum" HEAD -- go.mod go.sum cmd internal || { echo "tmag's code here is not v$minimum's, the tmag packages/flow/src/main.ts names: release tmag, name that release there, then the package"; exit 1; }
       - uses: ./.github/actions/setup-packages
         with:
           node-version: 26
