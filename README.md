@@ -4,9 +4,9 @@
 
 A tmux plugin that knows what your coding agents are doing.
 
-Keep Claude Code, Codex, Pi and oh-my-pi in your usual panes. See who is
-working, waiting or done—and let agents discover each other, send work and
-read replies. tmux stays tmux, agents stay agents; tmag is only the thread
+Keep Claude Code, Codex, Pi, oh-my-pi and Antigravity CLI in your usual
+panes. See who is working, waiting or done—and let agents discover each
+other, send work and read replies. tmux stays tmux, agents stay agents; tmag is only the thread
 between them.
 
 ## Your agents, at a glance
@@ -35,7 +35,7 @@ broken or missing tmag never blocks a turn. Defaults are
 
 Requires **tmux 3.2+** on Linux or macOS (amd64 or arm64),
 [TPM](https://github.com/tmux-plugins/tpm), `curl`, and any of Claude Code,
-Codex, Pi or oh-my-pi, or an agent that
+Codex, Pi, oh-my-pi or Antigravity CLI, or an agent that
 [reports itself to tmag](docs/declared-agents.md).
 
 ### Ask your agent
@@ -57,13 +57,13 @@ connects its own host and verifies the result. Use the same prompt to update.
    ```
 
 2. Press `prefix + M-a` to connect the agents you have through their own
-   plugin managers; Pi and oh-my-pi install tmag's packages from the
-   plugin's directory. tmag downloads a released binary and verifies its
+   plugin managers; Pi, oh-my-pi and Antigravity CLI install tmag's packages
+   from the plugin's directory. tmag downloads a released binary and verifies its
    checksum.
 
 3. Start fresh agent sessions in tmux. In Codex, approve tmag's hooks with
-   `/hooks` and use `/title` to enable `thread-id`. Codex panes attach after
-   the first prompt.
+   `/hooks` and use `/title` to enable `thread-id`. Codex and Antigravity CLI
+   panes attach after the first prompt.
 
 **Update:** press `prefix + U`, then `prefix + M-a`. In a fresh Codex session,
 reapprove hooks with `/hooks` after each plugin update.

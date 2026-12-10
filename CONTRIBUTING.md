@@ -34,10 +34,10 @@ against the real agent and which version.
 These steps release tmag. A package releases on tags of its own,
 `client/vX.Y.Z` and `flow/vX.Y.Z`, as its AGENTS.md says.
 
-1. Set the new version in `internal/version/version.go` and the eight plugin
-   manifests, `plugins/{claude,codex,pi,omp}/{tmag,tmag-peers}/`
-   (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` or
-   `package.json`).
+1. Set the new version in `internal/version/version.go` and the ten plugin
+   manifests, `plugins/{claude,codex,pi,omp,agy}/{tmag,tmag-peers}/`
+   (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`,
+   `package.json` or `plugin.json`).
 2. Merge to `main`, then tag it: `git tag v0.2.0 && git push origin v0.2.0`.
 3. The release workflow checks the tag against the version, builds Linux and
    macOS binaries and publishes the release with checksums and build
@@ -45,4 +45,5 @@ These steps release tmag. A package releases on tags of its own,
    from the tagged commit.
 4. Check the install paths users take, on Linux and macOS: the TPM install
    (`prefix + I` downloads the new binary, `prefix + M-a` connects the agents,
-   Pi's and oh-my-pi's packages included) and the steps in `SKILL.md`.
+   Pi's, oh-my-pi's and Antigravity CLI's packages included) and the steps
+   in `SKILL.md`.

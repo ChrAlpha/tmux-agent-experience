@@ -14,11 +14,12 @@ layers, in order of importance:
    TPM, it keeps the `tmag` binary in its own directory and gives tmux users
    alerts, key bindings and status placeholders by default.
 2. **Agent plugins** (`plugins/<host>/`), two for each of Claude Code,
-   Codex, Pi and oh-my-pi, beside tmag-flow's skill (`packages/flow`) for
-   Claude Code and Codex. `tmag` is the sensor: hooks that report state by
-   calling `tmag hook` (in Pi and oh-my-pi, which have no hooks, an
-   extension that runs it), and for Claude Code's permission prompts
-   `tmag answer-hook`, which also carries a decision made with `tmag answer`.
+   Codex, Pi, oh-my-pi and Antigravity CLI, beside tmag-flow's skill
+   (`packages/flow`) for Claude Code and Codex. `tmag` is the sensor: hooks
+   that report state by calling `tmag hook` (in Pi and oh-my-pi, which have
+   no hooks, an extension that runs it), and for Claude Code's permission
+   prompts `tmag answer-hook`, which also carries a decision made with `tmag
+   answer`.
    `tmag-peers` is what an agent knows of tmag: the `peers` skill, which
    describes to the model when and how to use tmag's verbs on other agents,
    and a launcher that runs the hooks' binary. Any other agent reports
@@ -144,7 +145,7 @@ promise is documented in the package, and changes with it.
   redeem once.
 - **Nothing edits user configuration.** Install and uninstall go through each
   host's own mechanism (`claude plugin`, `codex plugin`, `pi install`,
-  `omp plugin`, TPM).
+  `omp plugin`, `agy plugin`, TPM).
 - **Before 1.0, a release may break what came before.** A minor release may
   change or remove any CLI flag, JSON field or HTTP route, and what one
   means, under the same schema names (`tmag/v2`, `tmag/http/v2`) and `/v2/`.
@@ -176,7 +177,7 @@ promise is documented in the package, and changes with it.
 | `internal/codexsvc` | One-command client of the Codex daemon's control socket (JSON-RPC over WebSocket) |
 | `internal/inbox` | The socket a session's agent serves for messages and interrupts: dial, proof, Claude Code's envelope and the extension framing, with a declared agent's turns |
 | `internal/answer` | The answer hook's socket, under `/tmp/tmag-<uid>`, its protocol, and the decision it prints for Claude Code |
-| `internal/transcript` | A session's turns, their prompts, what the agent wrote on its way (updates), their replies and when they ran, read backward from Claude Code's JSONL transcript, Codex's rollout or Pi's session file, from its end or before a turn named by its id |
+| `internal/transcript` | A session's turns, their prompts, what the agent wrote on its way (updates), their replies and when they ran, read backward from Claude Code's JSONL transcript, Codex's rollout, Pi's session file or Antigravity CLI's transcript, from its end or before a turn named by its id |
 | `internal/eventlog` | Append-only, sequence-numbered event log, and tails that know when they missed events |
 | `internal/fswatch` | Wakes watch and wait on the kernel's word (inotify and pidfd on Linux, kqueue on macOS), polling where it cannot tell |
 | `internal/tmux` | tmux CLI wrapper; sanitises every free-text field |
@@ -184,7 +185,7 @@ promise is documented in the package, and changes with it.
 | `internal/lockfile` | flock bounded by a context, and the fixed pools of pane and session locks |
 | `internal/binpath` | Where hooks look for the binary; the hook command and the agents' launcher |
 | `internal/e2e` | End-to-end tests with real tmux and a fake agent |
-| `plugins/<host>/tmag` | Agent plugins: hooks for Claude Code and Codex, where Claude's `PermissionRequest` runs `tmag answer-hook`; for Pi and oh-my-pi a package whose extension runs `tmag hook` and serves the session's inbox, interrupts included for Pi |
+| `plugins/<host>/tmag` | Agent plugins: hooks for Claude Code, Codex and Antigravity CLI, where Claude's `PermissionRequest` runs `tmag answer-hook`; for Pi and oh-my-pi a package whose extension runs `tmag hook` and serves the session's inbox, interrupts included for Pi |
 | `plugins/<host>/tmag-peers` | The `peers` skill and the `tmag` launcher (`bin/` in Claude Code, which puts it on `PATH`; the skill's `scripts/` elsewhere) |
 | `plugins/{claude,codex}/tmag-flow` | tmag-flow's `flow` skill, which `packages/flow` keeps; `tmag setup` installs it nowhere |
 | `.claude-plugin/`, `.agents/plugins/` | Marketplace manifests |
@@ -229,7 +230,7 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   wrote once, such as an obligation or the session that started another, is
   lost only to a downgrade.
 - The version lives in `internal/version/version.go` and the manifests of
-  tmag's eight plugins; `TestManifestVersions` keeps them equal.
+  tmag's ten plugins; `TestManifestVersions` keeps them equal.
 - The launchers are `binpath.Launcher()`, the other copies of the skill are
   the Claude copy, and oh-my-pi's `report.ts` is Pi's; tests compare them
   byte for byte, so change the generator or the first copy and copy it
@@ -237,7 +238,9 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
 - Claude Code's and Codex's plugins stay under `plugins/claude` and
   `plugins/codex`: marketplaces added by `tmag setup` check out only those
   paths. Pi and oh-my-pi install `plugins/pi` and `plugins/omp` by path from
-  the tmux plugin's directory, so a package matches the binary it runs.
+  the tmux plugin's directory, so a package matches the binary it runs;
+  Antigravity CLI copies `plugins/agy`'s from there, and `tmag setup` copies
+  them again when their version is not the binary's.
 - Install and update steps live in `SKILL.md` (for agents) and the GitHub Wiki's
   Installation and Updates page (for people), with a quick start in README.md
   and onboarding and best practices on the landing page. Keep them consistent,

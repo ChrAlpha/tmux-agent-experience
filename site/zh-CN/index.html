@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>tmag：让 tmux 知道你的 coding agents 正在做什么</title>
-<meta name="description" content="照常在 tmux panes 中使用 Claude Code、Codex、Pi 和 oh-my-pi。看清谁在工作、等待回应或已经完成，直接跳到需要你的 agent，也让 agents 互相交接工作。">
+<meta name="description" content="照常在 tmux panes 中使用 Claude Code、Codex、Pi、oh-my-pi 和 Antigravity CLI。看清谁在工作、等待回应或已经完成，直接跳到需要你的 agent，也让 agents 互相交接工作。">
 <link rel="canonical" href="https://chralpha.github.io/tmux-agent-experience/zh-CN/">
 <link rel="alternate" hreflang="en" href="https://chralpha.github.io/tmux-agent-experience/">
 <link rel="alternate" hreflang="zh-CN" href="https://chralpha.github.io/tmux-agent-experience/zh-CN/">
@@ -30,7 +30,7 @@
     <div class="hero-copy">
       <p class="kicker">tmux-agent-experience <span aria-hidden="true">·</span> <code>tmag</code></p>
       <h1>让&nbsp;tmux&nbsp;知道<wbr>你的 coding&nbsp;agents 正在做什么。</h1>
-      <p class="lede">Claude Code、Codex、Pi 和 oh-my-pi 照常留在你的 tmux panes 中。看清谁需要你，一键跳过去，也让 agents 互相交接工作。</p>
+      <p class="lede">Claude Code、Codex、Pi、oh-my-pi 和 Antigravity CLI 照常留在你的 tmux panes 中。看清谁需要你，一键跳过去，也让 agents 互相交接工作。</p>
       <p class="cta"><a class="button" href="#install">一段 prompt 完成安装</a> <a class="button quiet" href="https://github.com/ChrAlpha/tmux-agent-experience">GitHub</a></p>
     </div>
 
@@ -116,7 +116,7 @@ work:2.0  cli     %3    pi      idle                  3m   5c2e90b1  ~/cli
     </li>
     <li>
       <h3>开启新的 session</h3>
-      <p>Hooks 在 session 启动时加载，所以请在 tmux panes 中开启新的 agent session。在 Codex 中用 <code>/hooks</code> 批准 tmag 的 hooks，并运行一次 <code>/title</code> 开启 <code>thread-id</code>；Codex pane 在第一个 prompt 之后关联。</p>
+      <p>Hooks 在 session 启动时加载，所以请在 tmux panes 中开启新的 agent session。在 Codex 中用 <code>/hooks</code> 批准 tmag 的 hooks，并运行一次 <code>/title</code> 开启 <code>thread-id</code>；Codex 和 Antigravity CLI 的 pane 在第一个 prompt 之后关联。</p>
     </li>
     <li>
       <h3>检查，然后交接</h3>

@@ -1,6 +1,7 @@
 # Reporting to tmag from an agent it does not know
 
-tmag knows Claude Code, Codex, Pi and oh-my-pi, and ships plugins for them.
+tmag knows Claude Code, Codex, Pi, oh-my-pi and Antigravity CLI, and ships
+plugins for them.
 Any other coding agent can report itself to tmag through the same command
 their hooks run, under its own program's name. Its sessions then show in
 tmag's list, watch, picker, status line and `jump`; other agents and the
@@ -32,7 +33,7 @@ tmag hook PROGRAM < payload.json
   script proves no program, so an agent started that way names its process.
   PROGRAM is lowercase letters, digits, `.`, `_` and `-`, starting with a
   letter or digit, at most 32 characters, and none of `claude`, `codex`,
-  `pi`, `omp` (or a program tmag takes for theirs), a shell or a program
+  `pi`, `omp`, `agy` (or a program tmag takes for theirs), a shell or a program
   that runs one (`sudo`, `env`, `script`, …), an interpreter whose script
   tmag reads (`node`, `bun`, `deno`, `python` and its versions), `tmux` or
   `tmag`.

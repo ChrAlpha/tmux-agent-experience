@@ -1,13 +1,13 @@
 ---
 name: install-tmag
-description: Install, update or verify tmux-agent-experience, the tmux plugin that tracks coding agents, and connect the Claude Code, Codex, Pi or oh-my-pi session you are running in.
+description: Install, update or verify tmux-agent-experience, the tmux plugin that tracks coding agents, and connect the Claude Code, Codex, Pi, oh-my-pi or Antigravity CLI session you are running in.
 ---
 
 # tmux-agent-experience install skill
 
 **Canonical URL**: `https://raw.githubusercontent.com/ChrAlpha/tmux-agent-experience/main/SKILL.md`
-**Audience**: coding agents running in Claude Code, Codex, Pi or oh-my-pi,
-inside tmux.
+**Audience**: coding agents running in Claude Code, Codex, Pi, oh-my-pi or
+Antigravity CLI, inside tmux.
 **Purpose**: install or update the tmux plugin, connect the agent you are
 running in, and verify. Every step is safe to repeat.
 
@@ -24,8 +24,8 @@ A user typically hands you this document with a prompt such as:
    unclear, ask the user one short question and wait.
 2. **Change hosts only through their own commands.** Agent plugins change
    through `tmag setup`, which runs `claude plugin …`, `codex plugin …`,
-   `pi install …` and `omp plugin …`. Never hand-edit agent settings, hook
-   files, `config.toml` or `settings.json`.
+   `pi install …`, `omp plugin …` and `agy plugin …`. Never hand-edit agent
+   settings, hook files, `config.toml` or `settings.json`.
 3. **Ask before touching the user's environment.** Editing tmux.conf,
    installing TPM, and restarting the Codex daemon (it interrupts running
    Codex work) each need an explicit yes. Show the exact change first.
@@ -116,19 +116,26 @@ If it never appears, read `tmux show-messages` and see [Triage](#triage).
 | Codex | You are Codex; `CODEX_THREAD_ID` is set in your shell. |
 | Pi | You are Pi; `PI_CODING_AGENT` is `true` in your shell. |
 | oh-my-pi | You are oh-my-pi; `PI_SESSION_ID` is set and `PI_CODING_AGENT` is not. |
+| Antigravity CLI | You are Antigravity CLI; `ANTIGRAVITY_AGENT` is `1` in your shell. |
 
 ```sh
-"$TMAG" setup --yes --agent claude     # or --agent codex, pi, omp
+"$TMAG" setup --yes --agent claude     # or --agent codex, pi, omp, agy
 ```
+
+In Antigravity CLI's Auto mode, run tmag's commands through `run_command`
+with `BypassSandbox`: in its sandbox tmag cannot see the processes of the
+tmux server, and refuses to work.
 
 `setup` installs or updates tmag's plugins through the agent's own plugin
 manager and prints what is left to do: `tmag`, whose hooks report the agent's
 state, and `tmag-peers`, a skill for working with the other agents through
 tmag. With `@tmag-peers` set to `off` in tmux, it leaves out `tmag-peers`, or
 removes it. Pi and oh-my-pi install both as packages from the plugin's
-directory, so they update with the plugin. If other agents are installed too
-(`command -v claude`, `command -v codex`, `command -v pi`, `command -v omp`),
-ask whether to connect them as well.
+directory, so they update with the plugin; Antigravity CLI copies them from
+there, and `setup` copies them again after the plugin updates. If other
+agents are installed too (`command -v claude`, `command -v codex`,
+`command -v pi`, `command -v omp`, `command -v agy`), ask whether to connect
+them as well.
 Other hosts are not supported: tmag still lists their panes, but cannot know
 their state.
 
@@ -158,6 +165,8 @@ their state.
    - Codex: after the first prompt, evidence `title-id` (or `process` with
      `--no-daemon`). Before it the pane shows `unknown` without an id, which
      is expected.
+   - Antigravity CLI: after the first prompt, evidence `process`. Before it
+     the pane shows `unknown` without an id, which is expected.
 
 Report the final `tmag doctor` lines, and tell the user about the keys:
 `prefix + A` jumps to the agent waiting longest, `prefix + a` lists agents,
@@ -175,9 +184,10 @@ tmag when asked to, and that `set -g @tmag-peers off` followed by
 | `doctor`: tmux plugin version differs from the binary | `tmux source-file CONF` to let the plugin fetch the matching binary. |
 | `doctor`: `tmux` needs 3.2 or newer | Stop; the user upgrades tmux. |
 | `setup` fails on a plugin command | Read the error verbatim. An unknown flag means an outdated host: ask the user to update that agent. |
-| `setup` or `doctor`: Pi or oh-my-pi say tmag's packages come with the tmux plugin | The hooks run a tmag installed some other way. Install the tmux plugin through TPM (Steps 1 and 2), then run setup again. |
+| `setup` or `doctor`: Pi, oh-my-pi or Antigravity CLI say tmag's packages come with the tmux plugin | The hooks run a tmag installed some other way. Install the tmux plugin through TPM (Steps 1 and 2), then run setup again. |
 | `doctor`: a Pi package disabled in Pi's configuration | The user enables it with `pi config`. |
 | `doctor`: Codex hooks not approved, or Codex agents stay `unknown` after a plugin update although an approval is found | Codex honours an approval only for the plugin version it was given for, even when the hooks did not change. After a restart, approve them in Codex with `/hooks`. |
+| tmag says it runs in another process table than its tmux server | You run tmag in a sandbox, as Antigravity CLI's Auto mode does. Run the same command outside it: in Antigravity CLI, through `run_command` with `BypassSandbox`. |
 | `doctor`: hook failures, timeouts or slow hooks recorded | Report the counts; the latest line names the failure. Timeouts and slow hooks warn; historical failures alone stay ok. |
 | `doctor`: `monitor-bell` or `allow-set-title` is off | tmag changes no tmux option. Show the user the `set -g` line doctor names; with their consent, add it to `CONF` and `tmux source-file CONF`. |
 | `tmag list` shows a Codex pane without an id long after a turn, and the session on its own row | The terminal title lacks the thread id. The user runs `/title` in Codex and turns on `thread-id`; the pane attaches at once. |
@@ -197,4 +207,4 @@ confirms; run `"$TMAG" uninstall --purge` first, while the binary exists.
 
 ---
 
-**Last updated**: 2026-11-12
+**Last updated**: 2026-12-10
