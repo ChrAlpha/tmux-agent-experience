@@ -257,6 +257,47 @@ describe('revision evidence', () => {
       assert.deepEqual(rt.o.journal.done(key)?.result, answer)
     }
   })
+
+  it('reads whole a reply that tmag read --turns cut, in whichever turn the tag names', async (t) => {
+    const key = 'review'
+    const session = 's'
+    const prompt = 'Review the files.'
+    const tag = 'tmag-flow run r, step review, attempt 1'
+    const whole = 'x'.repeat(20_000)
+    const reads: (readonly string[])[] = []
+    const tmag = new Tmag('/bin/false')
+    tmag.run = async (args) => {
+      const [verb, , mode] = args
+      assert.ok(verb === 'inspect' || verb === 'read', `unexpected tmag ${verb}`)
+      if (verb === 'read') reads.push(args)
+      const doc =
+        mode === '--turns'
+          ? {
+              session: { state: 'working' },
+              turns: [
+                { id: 't', prompts: [{ text: tag }], reply: whole.slice(0, 100), cut: true },
+                { id: 'u', prompts: [{ text: 'next' }] },
+              ],
+            }
+          : mode === '--turn'
+            ? { session: { state: 'working' }, turns: [{ id: 't', prompts: [{ text: tag }], reply: whole }] }
+            : {}
+      return { code: 0, docs: [doc], stdout: '', stderr: '', error: undefined, message: undefined }
+    }
+    const dir = scratch()
+    const j = Journal.open(dir)
+    j.append({ t: 'intent', key, kind: 'ask', fp: hash('ask', 'reviewer', prompt), attempt: 1, session, tag })
+    j.append({ t: 'send', key, attempt: 1 })
+    j.append({ t: 'send.end', key, attempt: 1, code: 0 })
+    j.append({ t: 'delivered', key, attempt: 1, session })
+    j.close()
+    const rt = runner(dir, tmag)
+    t.after(() => rt.o.journal.close())
+    const flow = rt.flow()
+    const answer = await flow.ask(key, flow.role('reviewer', { agent: 'codex' }), prompt)
+    assert.deepEqual(answer, { text: whole, turn: 't', session })
+    assert.deepEqual(reads.at(-1), ['read', session, '--turn', 't'])
+  })
 })
 
 describe('the run lock', () => {

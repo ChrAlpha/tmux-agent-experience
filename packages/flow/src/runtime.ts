@@ -723,10 +723,11 @@ export class Runtime {
       if (i >= 0) {
         const turn = turns[i] as Doc
         if (i < turns.length - 1 || state === 'idle') {
+          // A reply --turns cut at its bound is read whole.
           let text = (turn.reply as string) ?? ''
-          if (i === turns.length - 1) {
-            const last = await this.o.tmag.run(['read', session, '--last'])
-            if (last.code === exit.ok && last.docs[0]?.turn === turn.id) text = (last.docs[0]?.text as string) ?? text
+          if (turn.cut === true) {
+            const whole = await this.o.tmag.run(['read', session, '--turn', turn.id as string])
+            if (whole.code === exit.ok) text = ((whole.docs[0]?.turns as Doc[])?.[0]?.reply as string) ?? text
           }
           return { text, turn: turn.id as string, session }
         }
