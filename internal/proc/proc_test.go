@@ -297,8 +297,8 @@ func TestGoneTellsAnExitedProcess(t *testing.T) {
 
 // A process that exited and whose parent has yet to reap it, a zombie, runs
 // no more, though its pid still names it: no table holds it, whether read
-// from /proc or from ps, Running says it ended, and so does Gone where it
-// reads the process (Linux).
+// from /proc or from ps, Running says it ended, Find finds none, and so does
+// Gone where it reads the process (Linux).
 func TestAZombieRunsNoMore(t *testing.T) {
 	ctx := context.Background()
 	child := exec.Command("sleep", "60")
@@ -332,6 +332,9 @@ func TestAZombieRunsNoMore(t *testing.T) {
 	}
 	if Running(ctx, p.PID, p.Start) || Running(ctx, p.PID, "") {
 		t.Error("a zombie runs")
+	}
+	if _, ok, err := Find(ctx, p.PID); err != nil || ok {
+		t.Errorf("Find reads a zombie: %v, %v", ok, err)
 	}
 	if runtime.GOOS == "linux" && !Gone(ctx, p.PID, p.Start) {
 		t.Error("a zombie is not gone")
@@ -646,5 +649,28 @@ func TestUnderTmux(t *testing.T) {
 		if got := tb.UnderTmux(pid); got != want {
 			t.Errorf("UnderTmux(%d) = %v, want %v", pid, got, want)
 		}
+	}
+	for pid, want := range map[int]bool{10: true, 30: true, 11: false, 12: false, 1: false} {
+		if p, _ := tb.Get(pid); p.Tmux() != want {
+			t.Errorf("%q runs tmux: %v, want %v", p.Comm, p.Tmux(), want)
+		}
+	}
+}
+
+// Find reads a process this process table shows running, and finds none
+// for a pid that names no process.
+func TestFind(t *testing.T) {
+	ctx := context.Background()
+	me, ok, err := Find(ctx, os.Getpid())
+	if err != nil || !ok || me.PID != os.Getpid() || me.Comm == "" || me.Start == "" || me.Tmux() {
+		t.Fatalf("Find(self) = %+v, %v, %v", me, ok, err)
+	}
+	if p, ok, err := Find(ctx, 1<<30); err != nil || ok {
+		t.Fatalf("Find of a pid no process has = %+v, %v, %v", p, ok, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, ok, err := Find(canceled, os.Getpid()); err == nil || ok {
+		t.Fatalf("Find under a canceled context = %v, %v", ok, err)
 	}
 }

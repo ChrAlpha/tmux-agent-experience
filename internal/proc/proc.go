@@ -388,15 +388,29 @@ func (t *Table) HostOf(pid int) (Host, bool) {
 }
 
 // UnderTmux reports whether a tmux server is among pid's ancestors in t: a
-// process that descends from none runs in no pane. tmux names its server
-// process "tmux: server" on Linux and runs it as tmux elsewhere.
+// process that descends from none runs in no pane.
 func (t *Table) UnderTmux(pid int) bool {
 	for i, a := range t.Ancestors(pid) {
-		if p, ok := t.Get(a); ok && i > 0 && strings.HasPrefix(p.Comm, "tmux") {
+		if p, ok := t.Get(a); ok && i > 0 && p.Tmux() {
 			return true
 		}
 	}
 	return false
+}
+
+// Tmux reports whether p runs tmux, which names its server process
+// "tmux: server" on Linux and runs it as tmux elsewhere.
+func (p Process) Tmux() bool { return strings.HasPrefix(p.Comm, "tmux") }
+
+// Find reads the process with this pid, alone where the platform reads one
+// process (Linux) and from the whole table otherwise. ok is false when this
+// process table shows no such process running, or none it can read; err
+// reports a table it could not read.
+func Find(ctx context.Context, pid int) (p Process, ok bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return Process{}, false, err
+	}
+	return find(ctx, pid)
 }
 
 // claudeWorker reports whether p is a background session's Claude Code
