@@ -81,6 +81,9 @@ func TestAgentKind(t *testing.T) {
 		{"agy", "agy -i hello", Agy},
 		{"agy", "agy --prompt-interactive=hello", Agy},
 		{"agy", "agy -- -p", Agy},
+		// A first prompt's words are no options, though ps splits them.
+		{"agy", "agy -i Explain -p in grep", Agy},
+		{"agy", "agy --prompt-interactive=use --print here", Agy},
 		{"agy", "agy -p hello", ""},
 		{"agy", "agy --model flash --print=hello", ""},
 		{"agy", "agy -prompt hello", ""},
@@ -91,6 +94,13 @@ func TestAgentKind(t *testing.T) {
 	} {
 		if got := AgentKind(Process{Comm: c.comm, Args: c.args}); got != c.want {
 			t.Errorf("AgentKind(%q, %q) = %q, want %q", c.comm, c.args, got, c.want)
+		}
+	}
+	// Where the platform keeps arguments whole, a first prompt is one.
+	for argv, want := range map[string]string{"-i|-p": Agy, "--prompt-interactive|--print": Agy, "-p|-i": ""} {
+		p := Process{Comm: "agy", Argv: append([]string{"agy"}, strings.Split(argv, "|")...)}
+		if got := AgentKind(p); got != want {
+			t.Errorf("AgentKind(agy %q) = %q, want %q", p.Argv[1:], got, want)
 		}
 	}
 }

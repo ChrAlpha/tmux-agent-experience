@@ -560,12 +560,18 @@ func isOMPService(p Process) bool {
 }
 
 // agyPrint are the options of Antigravity CLI 1.5 that run one prompt for a
-// program and exit (print mode), as the flag package spells them.
-var agyPrint = map[string]bool{"p": true, "print": true, "prompt": true}
+// program and exit (print mode), as the flag package spells them; agyFirst
+// are those that give an interactive session its first prompt, which agy
+// refuses beside them.
+var (
+	agyPrint = map[string]bool{"p": true, "print": true, "prompt": true}
+	agyFirst = map[string]bool{"i": true, "prompt-interactive": true}
+)
 
 // isAgyService reports whether p is Antigravity CLI run for another program:
 // in print mode, or as its acp command. Its hooks fire there as in a
-// terminal, and only its arguments tell the two apart.
+// terminal, and only its arguments tell the two apart. What follows a first
+// prompt's option is that prompt's, which ps splits into words.
 func isAgyService(p Process) bool {
 	args := arguments(p)
 	for i, a := range args {
@@ -575,8 +581,13 @@ func isAgyService(p Process) bool {
 		if i == 0 && a == "acp" {
 			return true
 		}
-		name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-"), "=")
-		if strings.HasPrefix(a, "-") && agyPrint[name] {
+		if !strings.HasPrefix(a, "-") {
+			continue
+		}
+		switch name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-"), "="); {
+		case agyFirst[name]:
+			return false
+		case agyPrint[name]:
 			return true
 		}
 	}
