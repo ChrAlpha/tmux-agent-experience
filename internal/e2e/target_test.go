@@ -18,7 +18,7 @@ func TestTmuxTargetsNameAgents(t *testing.T) {
 	h.tmux("rename-window", "-t", pane, "reviewer")
 	target := h.tmux("display-message", "-p", "-t", pane, "#{session_name}:#{window_index}.#{pane_index}")
 	// The person's shell runs in this server.
-	t.Setenv("TMUX", h.tmux("display-message", "-p", "#{socket_path}")+",0,0")
+	t.Setenv("TMUX", h.tmux("display-message", "-p", "#{socket_path},#{pid},0"))
 
 	if r := h.tmag("", "list"); r.code != 0 || !strings.Contains(r.out, target+" ") {
 		t.Fatalf("list does not print %s: %d %s", target, r.code, r.out)
@@ -65,7 +65,7 @@ func TestANameNamesOneWindowExactly(t *testing.T) {
 	h.waitPane(agent, "idle", "process")
 	h.tmux("move-window", "-s", agent, "-t", "=main:") // spawn opened it in the newest session
 	h.tmux("rename-window", "-t", agent, "w-10")
-	t.Setenv("TMUX", h.tmux("display-message", "-p", "#{socket_path}")+",0,0")
+	t.Setenv("TMUX", h.tmux("display-message", "-p", "#{socket_path},#{pid},0"))
 	t.Setenv("TMUX_PANE", h.tmux("display-message", "-p", "-t", "=main:0", "#{pane_id}"))
 
 	if r := h.tmag("", "inspect", "w-10", "--json"); r.code != 0 || !strings.Contains(r.out, `"id":"`+agent+`"`) {

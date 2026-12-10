@@ -2063,7 +2063,7 @@ func TestSymlinkedSocketDirListsEachServerOnce(t *testing.T) {
 	t.Setenv("TMUX_TMPDIR", link)
 	// Run inside the pane's server too, as a user would.
 	sock := strings.Split(h.tmux("display-message", "-p", "#{socket_path}"), "\n")[0]
-	t.Setenv("TMUX", filepath.Join(link, filepath.Base(filepath.Dir(sock)), filepath.Base(sock))+",1,0")
+	t.Setenv("TMUX", filepath.Join(link, filepath.Base(filepath.Dir(sock)), filepath.Base(sock))+","+h.tmux("display-message", "-p", "#{pid}")+",0")
 	defer os.Unsetenv("TMUX")
 	if v := h.view(); len(v.Panes) != 1 || len(v.Sessions) != 1 || len(v.Sessions[0].Panes) != 1 {
 		t.Fatalf("listed %+v", v)
