@@ -554,7 +554,9 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
         {!!agents && !agents.length && (
           <p class="callout is-warn lc-lacks">
             <Icon name="info" size="sm" />
-            <span>None of Claude Code, Codex, Pi or oh-my-pi is on the PATH tmag runs with on {title(c)}.</span>
+            <span>
+              None of Claude Code, Codex, Pi, oh-my-pi or Antigravity CLI is on the PATH tmag runs with on {title(c)}.
+            </span>
           </p>
         )}
         {others.length > 0 && (
