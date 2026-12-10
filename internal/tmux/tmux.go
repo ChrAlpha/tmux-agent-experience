@@ -721,6 +721,20 @@ func (s Server) Version(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// PID reports the server's process id, in the process table the server
+// runs in.
+func (s Server) PID(ctx context.Context) (int, error) {
+	out, err := s.Run(ctx, "display-message", "-p", "#{pid}")
+	if err != nil {
+		return 0, err
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil || pid <= 0 {
+		return 0, fmt.Errorf("tmux server at %s answered pid %q", s.Socket, strings.TrimSpace(string(out)))
+	}
+	return pid, nil
+}
+
 // canonical resolves symlinks in a socket's directory, the way tmux itself
 // does, so one server is always spelled the same (macOS: /tmp -> /private/tmp).
 func canonical(socket string) string {
@@ -750,6 +764,19 @@ func SocketFromEnv(tmuxEnv string) string {
 		tmuxEnv = tmuxEnv[:i]
 	}
 	return canonical(tmuxEnv)
+}
+
+// ServerPIDFromEnv extracts the server's pid from a $TMUX value
+// ("socket,pid,session"), which tmux gives the processes of its panes; ok is
+// false when it names none. Like tmux, it takes the socket to end at the
+// first comma.
+func ServerPIDFromEnv(tmuxEnv string) (pid int, ok bool) {
+	f := strings.SplitN(tmuxEnv, ",", 3)
+	if len(f) != 3 {
+		return 0, false
+	}
+	pid, err := strconv.Atoi(f[1])
+	return pid, err == nil && pid > 0
 }
 
 // ServerByName resolves a socket name (as for tmux -L) or a path to a Server.
