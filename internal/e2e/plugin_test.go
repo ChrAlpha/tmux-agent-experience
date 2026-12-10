@@ -403,15 +403,15 @@ func TestSetupInstallsAgentPlugins(t *testing.T) {
 	h := start(t)
 	log := filepath.Join(h.dir, "plugin-commands")
 	t.Setenv("FAKE_PLUGIN_LOG", log)
-	// Pi and oh-my-pi install tmag's packages from the tmux plugin whose
-	// tmag the hooks run; Pi lists them in its settings.
+	// Pi, oh-my-pi and Antigravity CLI install tmag's packages from the tmux
+	// plugin whose tmag the hooks run; Pi lists them in its settings.
 	tpm := filepath.Join(h.dir, "tpm")
 	plugin := filepath.Join(tpm, "tmux-agent-experience")
 	copyFile(t, filepath.Join(bin, "tmag"), filepath.Join(plugin, "bin", "tmag"))
 	packages := map[string]string{}
-	for _, agent := range []string{"pi", "omp"} {
+	for agent, manifest := range map[string]string{"pi": "package.json", "omp": "package.json", "agy": "plugin.json"} {
 		for _, name := range []string{"tmag", "tmag-peers"} {
-			f := filepath.Join("plugins", agent, name, "package.json")
+			f := filepath.Join("plugins", agent, name, manifest)
 			copyFile(t, filepath.Join("..", "..", f), filepath.Join(plugin, f))
 			packages[agent+" "+name] = filepath.Join(plugin, "plugins", agent, name)
 		}
@@ -460,12 +460,16 @@ func TestSetupInstallsAgentPlugins(t *testing.T) {
 		"pi install " + packages["pi tmag-peers"],
 		"omp plugin install " + packages["omp tmag"],
 		"omp plugin install " + packages["omp tmag-peers"],
+		"agy plugin install " + packages["agy tmag"],
+		"agy plugin install " + packages["agy tmag-peers"],
 	}, "\n") + "\n"
 	if string(got) != want {
 		t.Fatalf("ran:\n%s\nwant:\n%s", got, want)
 	}
 
-	// Once every host reports the current plugins, setup has nothing to do.
+	// Once every host reports the current plugins, setup has nothing to do;
+	// Antigravity CLI reads the fields of its own list that these entries
+	// have.
 	entry := `{"id":"%[1]s@tmux-agent-experience","name":"%[1]s","installed":true,"enabled":true,"version":%[2]q}`
 	t.Setenv("FAKE_PLUGIN_LIST", "["+fmt.Sprintf(entry, "tmag", version.Version)+","+fmt.Sprintf(entry, "tmag-peers", version.Version)+"]")
 	t.Setenv("FAKE_OMP_PLUGIN_LIST", ompInstalled("tmag", "tmag-peers"))
@@ -473,7 +477,7 @@ func TestSetupInstallsAgentPlugins(t *testing.T) {
 	if err := os.Remove(log); err != nil {
 		t.Fatal(err)
 	}
-	if r := h.tmag("", "setup", "--yes"); r.code != 0 || strings.Count(r.out, "tmag and tmag-peers plugins "+version.Version+" are installed and enabled") != 4 {
+	if r := h.tmag("", "setup", "--yes"); r.code != 0 || strings.Count(r.out, "tmag and tmag-peers plugins "+version.Version+" are installed and enabled") != 5 {
 		t.Fatalf("setup when current: %d %s", r.code, r.out)
 	}
 	if _, err := os.Stat(log); err == nil {
@@ -483,7 +487,7 @@ func TestSetupInstallsAgentPlugins(t *testing.T) {
 	// With @tmag-peers off, setup takes tmag-peers out of every host, and
 	// doctor says so until it has.
 	h.tmux("set-option", "-g", "@tmag-peers", "off")
-	if r := h.tmag("", "doctor"); !strings.Contains(r.out, "tmag-peers installed although @tmag-peers is off") {
+	if r := h.tmag("", "doctor"); strings.Count(r.out, "tmag-peers installed although @tmag-peers is off") != 5 {
 		t.Fatalf("doctor with tmag-peers off but installed: %s", r.out)
 	}
 	if r := h.tmag("", "setup", "--yes"); r.code != 0 {
@@ -491,14 +495,14 @@ func TestSetupInstallsAgentPlugins(t *testing.T) {
 	}
 	got, _ = os.ReadFile(log)
 	want = "claude plugin uninstall tmag-peers@tmux-agent-experience\ncodex plugin remove tmag-peers@tmux-agent-experience\n" +
-		"pi remove " + packages["pi tmag-peers"] + "\nomp plugin uninstall tmag-peers\n"
+		"pi remove " + packages["pi tmag-peers"] + "\nomp plugin uninstall tmag-peers\nagy plugin uninstall tmag-peers\n"
 	if string(got) != want {
 		t.Fatalf("ran:\n%s\nwant:\n%s", got, want)
 	}
 	t.Setenv("FAKE_PLUGIN_LIST", "["+fmt.Sprintf(entry, "tmag", version.Version)+"]")
 	t.Setenv("FAKE_OMP_PLUGIN_LIST", ompInstalled("tmag"))
 	piInstalled("tmag")
-	if r := h.tmag("", "setup", "--yes"); r.code != 0 || strings.Count(r.out, "tmag-peers is off (@tmag-peers)") != 4 {
+	if r := h.tmag("", "setup", "--yes"); r.code != 0 || strings.Count(r.out, "tmag-peers is off (@tmag-peers)") != 5 {
 		t.Fatalf("setup when tmag-peers is gone: %d %s", r.code, r.out)
 	}
 }

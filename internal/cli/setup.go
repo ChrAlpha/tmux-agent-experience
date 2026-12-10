@@ -28,8 +28,7 @@ func setupPlan(h host, peers bool) [][]string {
 	want := map[string]bool{pluginName: true, peersName: peers}
 	var plan [][]string
 	add := func(argv ...string) { plan = append(plan, argv) }
-	switch h.CLI {
-	case "pi", "omp":
+	if h.fromTmuxPlugin() {
 		packagesPlan(h, want, add)
 		return plan
 	}
@@ -76,9 +75,9 @@ func setupPlan(h host, peers bool) [][]string {
 	return plan
 }
 
-// packagesPlan installs tmag's plugins in Pi or oh-my-pi from the tmux
-// plugin's directory, after removing any installed from another, and
-// removes those not wanted. Only oh-my-pi enables a plugin from its CLI.
+// packagesPlan installs tmag's plugins in Pi, oh-my-pi or Antigravity CLI
+// from the tmux plugin's directory, after removing any installed from
+// another, and removes those not wanted. Pi enables no plugin from its CLI.
 func packagesPlan(h host, want map[string]bool, add func(...string)) {
 	if h.Packages == "" {
 		return
@@ -97,13 +96,21 @@ func packagesPlan(h host, want map[string]bool, add func(...string)) {
 			}
 			continue
 		}
-		switch {
-		case want[name] && !p.Installed:
-			add("omp", "plugin", "install", dir) // links it anew where it links elsewhere
-		case want[name] && !p.Enabled:
-			add("omp", "plugin", "enable", name)
-		case !want[name] && (p.Installed || len(p.Elsewhere) > 0):
-			add("omp", "plugin", "uninstall", name)
+		if !want[name] {
+			if p.Installed || len(p.Elsewhere) > 0 {
+				add(h.CLI, "plugin", "uninstall", name)
+			}
+			continue
+		}
+		// oh-my-pi links a plugin anew where it links elsewhere. agy runs a
+		// copy, which an update of the tmux plugin leaves as it was:
+		// installing copies it anew over the old one, and keeps it disabled
+		// if it was.
+		if !p.Installed || h.CLI == "agy" && p.outdated() {
+			add(h.CLI, "plugin", "install", dir)
+		}
+		if p.Installed && !p.Enabled {
+			add(h.CLI, "plugin", "enable", name)
 		}
 	}
 }
@@ -153,7 +160,7 @@ func (a *app) cmdSetup(args []string) int {
 			fmt.Fprintf(a.stdout, "%s: not installed, skipped\n", h.Name)
 		case !h.Listed:
 			fmt.Fprintf(a.stdout, "%s: cannot list its plugins; is %s up to date?\n", h.Name, h.CLI)
-		case h.Packages == "" && (h.CLI == "pi" || h.CLI == "omp"):
+		case h.Packages == "" && h.fromTmuxPlugin():
 			fmt.Fprintf(a.stdout, "%s: %s\n", h.Name, noPackages)
 		case len(plan) == 0:
 			fmt.Fprintf(a.stdout, "%s: %s\n", h.Name, setupState(h, peers))
@@ -246,7 +253,7 @@ func (a *app) setupNotes(ctx context.Context, hosts []host) {
 					fmt.Fprintln(a.stdout, "Codex: "+problem)
 				}
 			}
-		case "pi", "omp":
+		case "pi", "omp", "agy":
 			if h.Packages != "" {
 				fmt.Fprintln(a.stdout, h.Name+": start a new session in a tmux pane to load tmag's packages.")
 			}
@@ -254,8 +261,8 @@ func (a *app) setupNotes(ctx context.Context, hosts []host) {
 	}
 }
 
-// noPackages says why Pi and oh-my-pi cannot be connected: tmag's packages
-// for them come with the tmux plugin.
+// noPackages says why Pi, oh-my-pi and Antigravity CLI cannot be connected:
+// tmag's packages for them come with the tmux plugin.
 const noPackages = "tmag's packages for it come with the tmux plugin, and agent hooks run no tmux plugin's tmag; install the tmux plugin with TPM"
 
 func interactive() bool {

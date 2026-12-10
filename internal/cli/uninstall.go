@@ -81,7 +81,9 @@ func (a *app) cmdUninstall(args []string) int {
 	if len(paths) > 0 {
 		removals = append(removals, "pi remove "+strings.Join(paths, " && pi remove "))
 	}
-	removals = append(removals, fmt.Sprintf("omp plugin uninstall %s && omp plugin uninstall %s", peersName, pluginName))
+	removals = append(removals,
+		fmt.Sprintf("omp plugin uninstall %s && omp plugin uninstall %s", peersName, pluginName),
+		fmt.Sprintf("agy plugin uninstall %s && agy plugin uninstall %s", peersName, pluginName))
 	fmt.Fprintf(a.stdout, `Remove tmag in this order. Running agents and tmux sessions are not affected.
 Close tmag serve's window first, if it runs.
 
