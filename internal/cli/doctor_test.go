@@ -34,11 +34,11 @@ func TestDoctorReportsUnreadableRecordsContactAndIncompleteProbe(t *testing.T) {
 	if err := os.Remove(bad); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "hook.log"), []byte(time.Now().UTC().Format(time.RFC3339)+" notify private legacy stderr sentinel\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "hook.log"), []byte(time.Now().UTC().Format(time.RFC3339)+" notify private stderr sentinel\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.checkHookErrors(ctx); strings.Contains(got.Detail, "sentinel") || !strings.Contains(got.Detail, "redacted") {
-		t.Fatalf("legacy log content escaped: %+v", got)
+	if got := a.checkHookErrors(ctx); strings.Contains(got.Detail, "sentinel") || got.Detail != "no hook failures in the last 24h" {
+		t.Fatalf("a line outside the log's format counted or escaped: %+v", got)
 	}
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
@@ -48,7 +48,8 @@ func TestDoctorReportsUnreadableRecordsContactAndIncompleteProbe(t *testing.T) {
 }
 
 // doctor counts hook.log entries per category: historical failures stay ok,
-// timeouts and slow hooks warn, and legacy lines stay redacted.
+// timeouts and slow hooks warn, and a line outside the log's format counts
+// for nothing and shows nowhere.
 func TestDoctorCountsHookCategories(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
@@ -75,10 +76,10 @@ func TestDoctorCountsHookCategories(t *testing.T) {
 	if got.Status != "warn" || !strings.Contains(got.Detail, "1 slow") {
 		t.Fatalf("slow alone: %+v", got)
 	}
-	write(now + " notify private legacy sentinel")
+	write(now+" claude slow", now+" notify private sentinel")
 	got = a.checkHookErrors(ctx)
-	if got.Status != "ok" || !strings.Contains(got.Detail, "1 legacy") || !strings.Contains(got.Detail, "redacted") || strings.Contains(got.Detail, "sentinel") {
-		t.Fatalf("legacy line: %+v", got)
+	if got.Status != "warn" || !strings.HasPrefix(got.Detail, "1 slow in the last 24h;") || !strings.Contains(got.Detail, "latest: claude slow") || strings.Contains(got.Detail, "sentinel") {
+		t.Fatalf("a line outside the log's format: %+v", got)
 	}
 }
 

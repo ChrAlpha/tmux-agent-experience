@@ -217,25 +217,22 @@ func (a *app) checkHookErrors(ctx context.Context) check {
 		if ctx.Err() != nil {
 			return check{"hooks", "warn", "hook log probe incomplete"}
 		}
+		// A line is its time, its source and its category; doctor counts
+		// those and prints nothing else of the log.
 		fields := strings.Fields(line)
-		if len(fields) < 2 {
+		known := len(fields) == 3 && (proc.IsKind(fields[1]) || fields[1] == "notify" || fields[1] == "hook") && hookCategory(fields[2])
+		if !known {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, fields[0])
 		if err != nil || !at.After(cutoff) {
 			continue
 		}
-		category := "legacy"
-		if len(fields) == 3 && (proc.IsKind(fields[1]) || fields[1] == "notify" || fields[1] == "hook") && hookCategory(fields[2]) {
-			category = fields[2]
-			latest = fields[1] + " " + fields[2]
-		} else {
-			latest = "legacy record (message redacted)"
-		}
-		counts[category]++
+		counts[fields[2]]++
+		latest = fields[1] + " " + fields[2]
 	}
 	var parts []string
-	for _, category := range []string{"failed", "timeout", "canceled", "records_unavailable", "limited", "slow", "legacy"} {
+	for _, category := range []string{"failed", "timeout", "canceled", "records_unavailable", "limited", "slow"} {
 		if n := counts[category]; n > 0 {
 			parts = append(parts, fmt.Sprintf("%d %s", n, category))
 		}
@@ -253,7 +250,7 @@ func (a *app) checkHookErrors(ctx context.Context) check {
 }
 
 // hookCategory reports whether category is one of the fixed hook.log
-// categories; anything else is a legacy line whose message doctor redacts.
+// categories.
 func hookCategory(category string) bool {
 	switch category {
 	case "failed", "timeout", "canceled", "records_unavailable", "limited", "slow":
