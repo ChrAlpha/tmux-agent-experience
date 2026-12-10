@@ -192,12 +192,16 @@ var stateless = map[string]bool{"version": true, "--version": true, "-V": true, 
 // process table (query.Caller, proc.Realm), and in that one it can prove
 // neither an agent nor the person.
 type elsewhere struct {
-	socket string
-	server int // the server's pid, as it answered
+	socket string // the server's socket, when the server named its pid
+	server int    // the server's pid, as it or else $TMUX named it
 }
 
 func (e elsewhere) Error() string {
-	return fmt.Sprintf("the tmux server at %s runs as pid %d, which this process table does not show running tmux: tmag runs in another process table than its tmux server, a sandbox's say, where it can prove neither an agent nor the person", e.socket, e.server)
+	server := fmt.Sprintf("$TMUX names tmux server pid %d", e.server)
+	if e.socket != "" {
+		server = fmt.Sprintf("the tmux server at %s runs as pid %d", e.socket, e.server)
+	}
+	return server + ", which this process table does not show running tmux: tmag runs in another process table than its tmux server, a sandbox's say, where it can prove neither an agent nor the person"
 }
 
 // sameTable fails with elsewhere when the tmux server that tmuxEnv's socket
@@ -206,23 +210,29 @@ func (e elsewhere) Error() string {
 // The pid $TMUX names passes when find shows it running tmux, without a
 // word to the server; otherwise the server, asked, names its own, as $TMUX
 // may have outlived the server that wrote it while its socket reaches
-// another. A refusal only takes away, so the server's word suffices; a
-// server that does not answer, or a table find cannot read, refuses
-// nothing, and leaves the command to meet what it can.
+// another. A server that does not answer, as none does where no tmux runs
+// for the command, leaves the pid $TMUX names. A refusal only takes away,
+// so either word suffices; no pid named at all, or a table find cannot
+// read, refuses nothing, and leaves the command to meet what it can.
 func sameTable(ctx context.Context, tmuxEnv string, find func(context.Context, int) (proc.Process, bool, error), ask func(tmux.Server, context.Context) (int, error)) error {
 	if tmuxEnv == "" {
 		return nil
 	}
-	if pid, ok := tmux.ServerPIDFromEnv(tmuxEnv); ok {
-		if p, shown, err := find(ctx, pid); err == nil && shown && p.Tmux() {
+	named, ok := tmux.ServerPIDFromEnv(tmuxEnv)
+	if ok {
+		if p, shown, err := find(ctx, named); err == nil && shown && p.Tmux() {
 			return nil
 		}
 	}
 	server := tmux.Server{Socket: tmux.SocketFromEnv(tmuxEnv)}
+	e := elsewhere{server: named}
 	if pid, err := ask(server, ctx); err == nil {
-		if p, shown, err := find(ctx, pid); err == nil && (!shown || !p.Tmux()) {
-			return elsewhere{socket: server.Socket, server: pid}
-		}
+		e = elsewhere{socket: server.Socket, server: pid}
+	} else if !ok {
+		return nil
+	}
+	if p, shown, err := find(ctx, e.server); err == nil && (!shown || !p.Tmux()) {
+		return e
 	}
 	return nil
 }
