@@ -308,7 +308,7 @@ function Screen({
 }) {
   const read = c.screenOf(target).value
   const doc = read.value
-  const lines = useMemo(() => (doc ? linesOf(doc.text, doc.ansi) : []), [doc])
+  const lines = useMemo(() => (doc ? linesOf(doc.ansi) : []), [doc])
   const live = c.live.value
   const hears = !!doc
   const field = useRef<HTMLInputElement>(null)

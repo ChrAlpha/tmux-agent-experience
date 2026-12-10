@@ -5,11 +5,11 @@ import { type Colour, columns, type Run, runs } from '../../ansi'
 // columns a terminal gives it, so that a glyph the mono face lacks, drawn
 // by another face, moves no column after it.
 
-/** The lines of a screen, in the colours its escapes name where it has them, else its text as it is. */
-export function linesOf(text: string, ansi?: string): Run[][] {
-  const lines = ansi === undefined ? text.split('\n').map((t) => (t ? [{ text: t, style: {} }] : [])) : runs(ansi)
+/** The lines of a screen, in the colours its escapes name. */
+export function linesOf(ansi: string): Run[][] {
+  const lines = runs(ansi)
   // A screen ends its last line with a newline, after which no line is.
-  if ((ansi ?? text).endsWith('\n') && !lines.at(-1)?.length) lines.pop()
+  if (ansi.endsWith('\n') && !lines.at(-1)?.length) lines.pop()
   return lines
 }
 

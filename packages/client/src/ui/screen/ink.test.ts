@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { cells, colour, linesOf } from './ink'
 
 describe('linesOf', () => {
-  it('reads a screen with escapes into styled runs, and one without as its text', () => {
-    expect(linesOf('ok\nno', '\x1b[1mok\x1b[0m\nno')).toEqual([
+  it('reads a screen into styled runs, a line with no escape as its text', () => {
+    expect(linesOf('\x1b[1mok\x1b[0m\nno')).toEqual([
       [{ text: 'ok', style: { bold: true } }],
       [{ text: 'no', style: {} }],
     ])
@@ -11,7 +11,7 @@ describe('linesOf', () => {
   })
 
   it('ends with the last line, not after the newline that ends it', () => {
-    expect(linesOf('ready\n', 'ready\n')).toHaveLength(1)
+    expect(linesOf('ready\n')).toHaveLength(1)
     expect(linesOf('ready\n\n')).toHaveLength(2)
     expect(linesOf('')).toEqual([[]])
   })
