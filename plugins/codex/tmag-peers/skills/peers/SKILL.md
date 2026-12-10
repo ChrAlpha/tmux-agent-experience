@@ -14,15 +14,15 @@ record who acted. Use them for every interaction with another agent.
 
 - In Claude Code, `tmag` is on your `PATH`, from this plugin.
 - In Codex, Pi, oh-my-pi and Antigravity CLI, run `scripts/tmag` from this
-  skill's directory, by its absolute path.
+  skill's directory, by its absolute path. In Antigravity CLI, run it
+  through `run_command` with `BypassSandbox`: its sandbox hides tmag.
 
 Both run the tmag binary your own hooks run. Exit 127 with `tmag: not
 installed` means the tmux plugin is missing: tell the user, and do not install
 anything yourself. If your sandbox stops tmag (permission denied on the tmux
 socket or on tmag's state directory, `~/.local/state/tmag`, or tmag saying it
 runs in another process table than its tmux server), run the same command
-again outside the sandbox, or with the permissions it needs: in Antigravity
-CLI, through `run_command` with `BypassSandbox`.
+again outside the sandbox, or with the permissions it needs.
 
 ## Rules
 

@@ -58,6 +58,9 @@ echo "$TMUX"                               # non-empty: you run inside tmux
 tmux show-environment -g TMUX_PLUGIN_MANAGER_PATH
 ```
 
+- In Antigravity CLI, run every command of this procedure through
+  `run_command` with `BypassSandbox`: its sandbox hides most of your home
+  directory, the plugin and often tmux among it.
 - Windows is supported only inside WSL. If tmux is missing or older than 3.2,
   stop: installing tmux is the user's call. If `$TMUX` is empty, ask the user
   to start you in a tmux pane.
@@ -122,10 +125,6 @@ If it never appears, read `tmux show-messages` and see [Triage](#triage).
 "$TMAG" setup --yes --agent claude     # or --agent codex, pi, omp, agy
 ```
 
-In Antigravity CLI's Auto mode, run tmag's commands through `run_command`
-with `BypassSandbox`: in its sandbox tmag cannot see the processes of the
-tmux server, and refuses to work.
-
 `setup` installs or updates tmag's plugins through the agent's own plugin
 manager and prints what is left to do: `tmag`, whose hooks report the agent's
 state, and `tmag-peers`, a skill for working with the other agents through
@@ -187,7 +186,7 @@ tmag when asked to, and that `set -g @tmag-peers off` followed by
 | `setup` or `doctor`: Pi, oh-my-pi or Antigravity CLI say tmag's packages come with the tmux plugin | The hooks run a tmag installed some other way. Install the tmux plugin through TPM (Steps 1 and 2), then run setup again. |
 | `doctor`: a Pi package disabled in Pi's configuration | The user enables it with `pi config`. |
 | `doctor`: Codex hooks not approved, or Codex agents stay `unknown` after a plugin update although an approval is found | Codex honours an approval only for the plugin version it was given for, even when the hooks did not change. After a restart, approve them in Codex with `/hooks`. |
-| tmag says it runs in another process table than its tmux server | You run tmag in a sandbox, as Antigravity CLI's Auto mode does. Run the same command outside it: in Antigravity CLI, through `run_command` with `BypassSandbox`. |
+| tmag says it runs in another process table than its tmux server | You run tmag in a sandbox. Run the same command outside it: in Antigravity CLI, through `run_command` with `BypassSandbox`. |
 | `doctor`: hook failures, timeouts or slow hooks recorded | Report the counts; the latest line names the failure. Timeouts and slow hooks warn; historical failures alone stay ok. |
 | `doctor`: `monitor-bell` or `allow-set-title` is off | tmag changes no tmux option. Show the user the `set -g` line doctor names; with their consent, add it to `CONF` and `tmux source-file CONF`. |
 | `tmag list` shows a Codex pane without an id long after a turn, and the session on its own row | The terminal title lacks the thread id. The user runs `/title` in Codex and turns on `thread-id`; the pane attaches at once. |
