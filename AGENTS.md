@@ -394,6 +394,20 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   server in `~/.omp/agent/models.yml` serves as its model. Started with
   `env -i`, keep `TMUX_TMPDIR` in its environment: its hooks would otherwise
   reconcile the developer's tmux server against the scratch state.
+- Antigravity CLI: tmag reads agy 1.5.25's hooks. Copy
+  `plugins/agy/tmag/hooks.json` to a scratch workspace's `.agents/hooks.json`
+  (or `agy plugin install ./plugins/agy/tmag` under a scratch `HOME`: plugin
+  commands need no sign-in, turns need the person's) and start `agy` there in
+  a private server whose global environment holds `TMAG_STATE_DIR` and
+  `TMUX_PLUGIN_MANAGER_PATH`: hooks run as `sh -c` right under the agy
+  process, in its environment, and a conversation's first prompt fires its
+  `SessionStart`. agy records each workspace it trusts in
+  `~/.gemini/antigravity-cli/settings.json` (`trustedWorkspaces`): remove
+  that entry, and only that, afterwards. Its Auto mode runs tool commands in
+  a sandbox with a process table of its own that hides most of the home
+  directory: an agent's tmag runs through `run_command` with `BypassSandbox`,
+  and one in the sandbox is refused. Escape, Ctrl+C and a denied permission
+  fire no hook, and a permission dialog fires none while it waits.
 - Pi and oh-my-pi inboxes: the package's extension serves
   `/tmp/tmag-<uid>/inbox/<agent>-<pid>.sock`; `tmag send` reaches it with
   `sendUserMessage`, as `steer` in Pi and `aside` in oh-my-pi.
@@ -420,10 +434,15 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   1.7.0's and oh-my-pi 18.18.6's session files (an entry per message, each
   with its time, a user message's entry id naming its turn, and an
   assistant message that calls a tool written with its `toolCall` blocks
-  and the stop reason `toolUse`). Before changing it, run turns, one with a
-  message on its way, and check that `tmag read ID --last` and the last of
-  `tmag read ID --turns N` name the turn `tmag list --json` reports, and
-  that `--json` gives its updates and times.
+  and the stop reason `toolUse`), and Antigravity CLI 1.5.25's
+  `transcript_full.jsonl` (a line per step with its `step_index`, `type`,
+  `status` and `created_at`; a turn is an execution, from a `USER_INPUT` or
+  `SYSTEM_MESSAGE` step after the last one ended to a `PLANNER_RESPONSE`
+  `DONE` without `tool_calls` or any `CANCELED` or `ERROR` step, named by
+  its first `PreInvocation`'s `initialNumSteps`). Before changing it, run
+  turns, one with a message on its way, and check that `tmag read ID --last`
+  and the last of `tmag read ID --turns N` name the turn `tmag list --json`
+  reports, and that `--json` gives its updates and times.
 - Clean up afterwards: test threads (`codex delete --force <id>`), session
-  transcripts, Pi's and oh-my-pi's scratch homes, scratch servers and
-  directories.
+  transcripts, Pi's, oh-my-pi's and Antigravity CLI's scratch homes, scratch
+  servers and directories.
