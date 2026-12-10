@@ -20,10 +20,15 @@ jobs:
         with:
           # The notes are the package's commits since its previous release.
           fetch-depth: 0
+      # The page names as its minimum the latest tmag release, and tmag's
+      # code here is that release's, so its tests on main ran against
+      # exactly the tmag it names.
       - name: Check version
         run: |
           want="${GITHUB_REF_NAME#client/v}"
           [ "$(jq -r .version packages/client/package.json)" = "$want" ] || { echo "tag $GITHUB_REF_NAME does not match packages/client/package.json"; exit 1; }
+          minimum=$(sed -n "s/^export const minimum = '\(.*\)'$/\1/p" packages/client/src/contract.ts)
+          git diff --quiet "v$minimum" HEAD -- go.mod go.sum cmd internal || { echo "tmag's code here is not v$minimum's, the tmag packages/client/src/contract.ts names: release tmag, name that release there, then the page"; exit 1; }
       - uses: ./.github/actions/setup-packages
         with:
           node-version: 24

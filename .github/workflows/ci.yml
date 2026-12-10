@@ -14,12 +14,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The oldest tmag each package works with, the release its README.md names:
-# its end-to-end tests run against that release and against this commit.
-env:
-  CLIENT_TMAG_REF: v0.7.0
-  FLOW_TMAG_REF: v0.8.0
-
 defaults:
   run:
     shell: bash
@@ -154,19 +148,9 @@ jobs:
   client-e2e:
     needs: plan
     if: needs.plan.outputs.client == 'true'
-    name: client-e2e (tmag ${{ matrix.tmag }})
     runs-on: ubuntu-26.04
-    strategy:
-      fail-fast: false
-      matrix:
-        tmag: [commit, oldest]
     steps:
       - uses: actions/checkout@v7
-      - if: matrix.tmag == 'oldest'
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ env.CLIENT_TMAG_REF }}
-          path: oldest
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ needs.plan.outputs.go }}
@@ -177,13 +161,11 @@ jobs:
       - working-directory: packages/client
         run: pnpm exec playwright install --with-deps chromium webkit
       - working-directory: packages/client
-        env:
-          TMAG_SRC: ${{ matrix.tmag == 'oldest' && format('{0}/oldest', github.workspace) || '' }}
         run: pnpm e2e
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: client-test-results-${{ matrix.tmag }}
+          name: client-test-results
           path: packages/client/test-results/
 
   flow-check:
@@ -207,24 +189,17 @@ jobs:
   flow-e2e:
     needs: plan
     if: needs.plan.outputs.flow == 'true'
-    name: flow-e2e (${{ matrix.os }}, tmag ${{ matrix.tmag }}${{ matrix.packaged && ', packaged' || '' }})
+    name: flow-e2e (${{ matrix.os }}${{ matrix.packaged && ', packaged' || '' }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-26.04, macos-26]
-        tmag: [commit, oldest]
         include:
           - os: ubuntu-26.04
-            tmag: commit
             packaged: true
     steps:
       - uses: actions/checkout@v7
-      - if: matrix.tmag == 'oldest'
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ env.FLOW_TMAG_REF }}
-          path: oldest
       - uses: ./.github/actions/setup-go
         with:
           go-version: ${{ needs.plan.outputs.go }}
@@ -240,8 +215,6 @@ jobs:
           npm install -g --prefix "$RUNNER_TEMP/pkg" ./tmag-flow-*.tgz
           echo "TMAG_FLOW_CLI=$RUNNER_TEMP/pkg/bin/tmag-flow" >> "$GITHUB_ENV"
       - working-directory: packages/flow
-        env:
-          TMAG_SRC: ${{ matrix.tmag == 'oldest' && format('{0}/oldest', github.workspace) || '' }}
         run: pnpm e2e
 
   # The one check to require: it passes when every job passed, or when the
