@@ -1517,8 +1517,8 @@ func (d *fakeDaemon) decided(m svctest.Message) {
 // hostCLI imitates the agent's own command line for tmag setup and doctor.
 func hostCLI(args []string) {
 	if args[0] == "--version" {
-		// Pi and oh-my-pi are known by their version lines.
-		version, ok := map[string]string{"pi": "1.5.0", "omp": "omp/18.18.6"}[filepath.Base(os.Args[0])]
+		// Pi, oh-my-pi and Antigravity CLI are known by their version lines.
+		version, ok := map[string]string{"pi": "1.5.0", "omp": "omp/18.18.6", "agy": "1.5.25"}[filepath.Base(os.Args[0])]
 		if !ok {
 			version = "fake 1.0"
 		}

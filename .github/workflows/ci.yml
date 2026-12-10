@@ -129,7 +129,8 @@ jobs:
           for f in .claude-plugin/marketplace.json .agents/plugins/marketplace.json \
                    plugins/claude/*/.claude-plugin/plugin.json plugins/claude/tmag/hooks/hooks.json \
                    plugins/codex/*/.codex-plugin/plugin.json plugins/codex/tmag/hooks/hooks.json \
-                   plugins/pi/*/package.json plugins/omp/*/package.json; do
+                   plugins/pi/*/package.json plugins/omp/*/package.json \
+                   plugins/agy/*/plugin.json plugins/agy/tmag/hooks.json; do
             jq empty "$f" || { echo "invalid JSON: $f"; exit 1; }
           done
 

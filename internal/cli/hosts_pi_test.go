@@ -10,10 +10,10 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/version"
 )
 
-// piWorld lays out a tmux plugin with tmag's packages for Pi and oh-my-pi,
-// and a fake host CLI named agent, alone on PATH, that prints out (with no
-// single quote) for every command but --version, which prints the agent's
-// version line. It returns the plugin's directory.
+// piWorld lays out a tmux plugin with tmag's packages for Pi, oh-my-pi and
+// Antigravity CLI, and a fake host CLI named agent, alone on PATH, that
+// prints out (with no single quote) for every command but --version, which
+// prints the agent's version line. It returns the plugin's directory.
 func piWorld(t *testing.T, agent, out string) string {
 	t.Helper()
 	write := func(path, data string, mode os.FileMode) {
@@ -28,13 +28,13 @@ func piWorld(t *testing.T, agent, out string) string {
 	tpm := t.TempDir()
 	root := filepath.Join(tpm, "tmux-agent-experience")
 	write(filepath.Join(root, "bin", "tmag"), "#!/bin/sh\n", 0o755)
-	for _, host := range []string{"pi", "omp"} {
+	for host, manifest := range map[string]string{"pi": "package.json", "omp": "package.json", "agy": "plugin.json"} {
 		for _, name := range []string{pluginName, peersName} {
-			write(filepath.Join(root, "plugins", host, name, "package.json"), `{"name":"`+name+`","version":"`+version.Version+`"}`, 0o644)
+			write(filepath.Join(root, "plugins", host, name, manifest), `{"name":"`+name+`","version":"`+version.Version+`"}`, 0o644)
 		}
 	}
 	bin := t.TempDir()
-	version := map[string]string{"pi": "1.5.0", "omp": "omp/18.18.6"}[agent]
+	version := map[string]string{"pi": "1.5.0", "omp": "omp/18.18.6", "agy": "1.5.25"}[agent]
 	write(filepath.Join(bin, agent), "#!/bin/sh\ncase $1 in --version) echo "+version+";; *) printf '%s\\n' '"+out+"';; esac\n", 0o755)
 	t.Setenv("TMUX_PLUGIN_MANAGER_PATH", tpm)
 	t.Setenv("HOME", t.TempDir())
@@ -147,16 +147,16 @@ func TestPiSelects(t *testing.T) {
 	}
 }
 
-// Another program named pi or omp is no host of tmag's.
+// Another program named pi, omp or agy is no host of tmag's.
 func TestOtherProgramsNamedLikeTheAgents(t *testing.T) {
 	bin := t.TempDir()
-	for name, line := range map[string]string{"pi": "pi 0.4 (digits of π)", "omp": "omp: version 2"} {
+	for name, line := range map[string]string{"pi": "pi 0.4 (digits of π)", "omp": "omp: version 2", "agy": "agy v2"} {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho '"+line+"'\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("PATH", bin)
-	for _, h := range []host{piHostContext(context.Background()), ompHostContext(context.Background())} {
+	for _, h := range []host{piHostContext(context.Background()), ompHostContext(context.Background()), agyHostContext(context.Background())} {
 		if h.Present || h.Unavailable || setupPlan(h, true) != nil {
 			t.Errorf("%s probed as %+v", h.CLI, h)
 		}

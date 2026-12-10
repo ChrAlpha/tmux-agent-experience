@@ -44,7 +44,7 @@ func packagesDir(getenv binpath.Getenv, agent string) string {
 		return ""
 	}
 	dir := filepath.Join(root, "plugins", agent)
-	if _, err := os.Stat(filepath.Join(dir, pluginName, "package.json")); err != nil {
+	if st, err := os.Stat(filepath.Join(dir, pluginName)); err != nil || !st.IsDir() {
 		return ""
 	}
 	return dir
@@ -64,10 +64,11 @@ func packageVersion(ctx context.Context, dir string) string {
 // samePath reports whether two paths name one directory.
 func samePath(a, b string) bool { return canonical(filepath.Clean(a)) == canonical(filepath.Clean(b)) }
 
-// The version lines of Pi 1.5 ("1.5.0") and oh-my-pi 18.18 ("omp/18.18.6"):
-// another program of the same name is no host of tmag's.
+// The version lines of Pi 1.5 and Antigravity CLI 1.5 ("1.5.0", "1.5.25")
+// and oh-my-pi 18.18 ("omp/18.18.6"): another program of the same name is no
+// host of tmag's.
 var (
-	piVersionRE  = regexp.MustCompile(`^\d+\.\d+\.\d+`)
+	versionRE    = regexp.MustCompile(`^\d+\.\d+\.\d+`)
 	ompVersionRE = regexp.MustCompile(`^omp/\d+\.\d+`)
 )
 
@@ -82,7 +83,7 @@ func agentProbe(ctx context.Context, h host, version *regexp.Regexp) host {
 }
 
 func piHostContext(ctx context.Context) host {
-	h := agentProbe(ctx, host{Name: "Pi", CLI: "pi"}, piVersionRE)
+	h := agentProbe(ctx, host{Name: "Pi", CLI: "pi"}, versionRE)
 	if !h.Present || h.Unavailable {
 		return h
 	}

@@ -117,9 +117,10 @@ type host struct {
 	Listed  bool   // the plugin list could be read
 	Tmag    plugin // the hooks, or the extension that runs them
 	Peers   plugin // the skill
-	// Packages is where Pi or oh-my-pi install tmag's plugins from: their
-	// directory in the tmux plugin whose tmag agent hooks run, so that
-	// they come and go with it; "" when hooks run a tmag of no plugin.
+	// Packages is where Pi, oh-my-pi or Antigravity CLI install tmag's
+	// plugins from: their directory in the tmux plugin whose tmag agent
+	// hooks run, so that they match it; "" when hooks run a tmag of no
+	// plugin.
 	Packages string
 	// Codex: config.toml records an approval of the plugin's hooks. Codex
 	// honours it only while it matches the hashes of the current hooks, which
@@ -128,6 +129,10 @@ type host struct {
 	Unavailable     bool
 	ApprovalUnknown bool
 }
+
+// fromTmuxPlugin reports whether the host installs tmag's plugins from the
+// tmux plugin's directory, Packages: Pi, oh-my-pi and Antigravity CLI.
+func (h host) fromTmuxPlugin() bool { return h.CLI == "pi" || h.CLI == "omp" || h.CLI == "agy" }
 
 // of returns the host's record of the named plugin.
 func (h *host) of(name string) *plugin {
@@ -172,6 +177,7 @@ func claudeHostContext(ctx context.Context) host {
 // hostProbes probe the host of each agent tmag has plugins for.
 var hostProbes = map[string]func(context.Context) host{
 	proc.Claude: claudeHostContext, proc.Codex: codexHostContext, proc.Pi: piHostContext, proc.OMP: ompHostContext,
+	proc.Agy: agyHostContext,
 }
 
 // probeHosts probes the hosts, all of them or only the one named, at once,
