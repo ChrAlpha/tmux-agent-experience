@@ -1,7 +1,8 @@
 // Command fakeagent impersonates an interactive coding agent in end-to-end
-// tests. Install it as "claude", "claude.exe", "codex", "pi" or "omp"; the name
-// selects the agent, and with it the names its hooks give events (for Pi and oh-my-pi,
-// those tmag's extensions report) and its transcript's format. Installed
+// tests. Install it as "claude", "claude.exe", "codex", "pi", "omp" or "agy";
+// the name selects the agent, and with it the names its hooks give events (for
+// Pi and oh-my-pi, those tmag's extensions report) and its transcript's
+// format. Installed
 // under any other name a declared agent could have, it is an agent tmag does
 // not know: its hooks run `tmag hook NAME` with Codex's event names, its
 // inbox speaks the extension framing and answers a turns request from the
@@ -87,6 +88,26 @@
 // toolCall. Every line written there carries its time, as the agents'; a
 // declared agent holds its updates with its turns.
 //
+// As agy it is Antigravity CLI 1.5: its hooks send their own camelCase
+// payloads, the conversation for a session, and report its start only at
+// its first prompt, none when its command resumes one (--conversation ID,
+// -c); an execution is PreInvocation (invocationNum 0, initialNumSteps the
+// steps written so far, which names the turn), a model call that calls a
+// tool, PreToolUse and PostToolUse about its toolCall and PreInvocation
+// again, and Stop (terminationReason NO_TOOL_CALL) once the model answers;
+// nothing is reported of /quit or an end of input. Its transcript is
+// transcript_full.jsonl, one step a line, under
+// .gemini/antigravity-cli/brain/SESSION/.system_generated/logs in its
+// working directory. A line typed while a turn runs waits for the turn to
+// end, and Escape interrupts the turn with no hook at all, writing the
+// step it cancelled and leaving such lines unsent, "draft LINE" each in
+// FAKE_OUT. -i TEXT gives it its first prompt, and -p TEXT runs TEXT for a
+// program: a session whose turn's reply it prints, exiting as the turn
+// ends. The prompt "subagent" calls invoke_subagent, which starts a
+// subagent, SESSION-sub, that reports under its own conversation and
+// transcript and runs on after the turn until "/end" ends it; its message
+// then starts a turn of the session's, a SYSTEM_MESSAGE step.
+//
 // Run as "codex app-server ..." it imitates Codex's shared daemon instead: it
 // runs `tmag hook codex` for every JSON payload line on stdin, as its own
 // child, outside any pane's agent, and serves the control socket under
@@ -115,6 +136,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -164,6 +186,8 @@ var eventNames = map[string]names{
 	"codex":  {"SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PermissionRequest", ""},
 	"pi":     {"session_start", "session_shutdown", "message_end", "tool_execution_start", "tool_execution_end", "agent_settled", "ui_prompt_start", "ui_prompt_end"},
 	"omp":    {"session_start", "session_shutdown", "message_end", "tool_execution_start", "tool_execution_end", "agent_end", "tool_approval_requested", "tool_approval_resolved"},
+	// Antigravity CLI reports no session's end, prompt or dialog.
+	"agy": {"SessionStart", "", "PreInvocation", "PreToolUse", "PostToolUse", "Stop", "", ""},
 }
 
 // piLike reports whether agent writes Pi's session format, and reports to
@@ -277,8 +301,16 @@ func main() {
 		fakeInbox = inbox
 	}
 	transcript := filepath.Join(cwd, session+".jsonl")
+	if agent == "agy" {
+		transcript = agyTranscript(cwd, session)
+	}
 	payloadOf := func(event string, extra map[string]any) []byte {
 		payload := map[string]any{"hook_event_name": event, "session_id": session, "cwd": cwd, "transcript_path": transcript}
+		if agent == "agy" {
+			// A subagent's events give its own conversation and transcript.
+			payload = map[string]any{"hookEventName": event, "conversationId": session, "rootConversationId": session, "cwd": cwd,
+				"workspacePaths": []string{cwd}, "transcriptPath": transcript, "artifactDirectoryPath": agyBrain(cwd, session), "modelName": "fake"}
+		}
 		if mode := os.Getenv("FAKE_MODE"); mode != "" {
 			payload["mode"] = mode
 		}
@@ -300,10 +332,25 @@ func main() {
 		}
 		cmd := exec.Command(os.Getenv("TMAG_BIN"), "hook", agent)
 		cmd.Stdin = strings.NewReader(string(payloadOf(event, extra)))
-		if agent == "claude" && inbox != "" {
+		switch {
+		case agent == "claude" && inbox != "":
 			cmd.Env = setEnv(os.Environ(), "CLAUDE_CODE_MESSAGING_SOCKET", inbox)
+		case agent == "agy":
+			// Antigravity CLI gives its hooks the conversation they are about.
+			conversation, ok := extra["conversationId"].(string)
+			if !ok {
+				conversation = session
+			}
+			cmd.Env = setEnv(os.Environ(), toolVars[agent], conversation)
 		}
 		_ = cmd.Run()
+	}
+	// agy is Antigravity CLI's conversation, as its hooks and transcript
+	// tell of it.
+	agy := &agyConversation{session: session, cwd: cwd, log: agyLog{path: transcript}, hook: hook}
+	if agent == "agy" {
+		// A conversation it resumes numbers on from the steps it holds.
+		agy.log.steps = agy.log.count()
 	}
 	turnKey := "turn_id"
 	if agent == "claude" {
@@ -328,7 +375,13 @@ func main() {
 	if agent == "codex" {
 		resume = "resume"
 	}
-	picking := slices.Contains(os.Args[1:], resume)
+	// Antigravity CLI opens no picker: it resumes the conversation its
+	// command names.
+	picking := agent != "agy" && slices.Contains(os.Args[1:], resume)
+	first, printing := argvPrompt(os.Args[1:]), false
+	if agent == "agy" {
+		first, printing, agy.resumed = agyArgs(os.Args[1:])
+	}
 	if picking {
 		fmt.Printf("Resume a session\n> %s  answered earlier\nEnter resumes it\n", session)
 		if _, ok := <-input; !ok {
@@ -340,9 +393,14 @@ func main() {
 	if ms, err := strconv.Atoi(os.Getenv("FAKE_START_MS")); err == nil {
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 	}
-	hook(ev.start, map[string]any{"source": source})
-	fmt.Print("\033[?2004h")
-	fmt.Println("ready")
+	if agent != "agy" {
+		// Antigravity CLI reports its conversation's start at its first prompt.
+		hook(ev.start, map[string]any{"source": source})
+	}
+	if !printing {
+		fmt.Print("\033[?2004h")
+		fmt.Println("ready")
+	}
 
 	record := func(line string) {
 		if out := os.Getenv("FAKE_OUT"); out != "" {
@@ -380,6 +438,9 @@ func main() {
 		line := in.line
 		turn, asked = fmt.Sprintf("t%d", n), line
 		switch {
+		case agent == "agy":
+			turn = agy.prompt(line)
+			return
 		case declared:
 			held.begin(turn, line)
 		case agent == "claude" && in.pasted:
@@ -405,9 +466,16 @@ func main() {
 			hook("PostToolBatch", map[string]any{turnKey: turn})
 			allowed = nil
 		}
-		if declared {
+		switch {
+		case agent == "agy":
+			agy.answer(reply(asked))
+			if printing {
+				fmt.Println(reply(asked))
+			}
+			return
+		case declared:
 			held.end(reply(asked))
-		} else {
+		default:
 			writeTurn(agent, session, transcript, turn, "", reply(asked))
 		}
 		stopped(turn, "stop")
@@ -421,11 +489,16 @@ func main() {
 			return
 		}
 		updates++
-		if declared {
+		switch {
+		case declared:
 			held.update(text)
-			return
+		case agent == "agy":
+			// The call it makes runs until the agent writes again.
+			agy.done()
+			agy.call(text, "run_command")
+		default:
+			writeUpdate(agent, transcript, turn, fmt.Sprintf("%s-u%d", turn, updates), text)
 		}
-		writeUpdate(agent, transcript, turn, fmt.Sprintf("%s-u%d", turn, updates), text)
 	}
 	// ask opens a dialog like Claude Code's for each input, about calls of
 	// tool that start at once, as parallel calls do: the calls start, the
@@ -522,10 +595,18 @@ func main() {
 	toolTurn := func(prompt keyInput, command string) {
 		begin(prompt)
 		call := map[string]any{turnKey: turn, "tool_name": "Bash", "tool_use_id": fmt.Sprintf("u%d", n)}
-		hook(ev.toolStart, call)
+		if agent == "agy" {
+			agy.call("", "run_command")
+		} else {
+			hook(ev.toolStart, call)
+		}
 		code, out := tool(agent, session, strings.Fields(command)[1:])
 		record(fmt.Sprintf("tool %d %s", code, strings.Join(strings.Fields(out), " ")))
-		hook(ev.toolEnd, call)
+		if agent == "agy" {
+			agy.done()
+		} else {
+			hook(ev.toolEnd, call)
+		}
 		ends = time.After(time.Duration(turnMS) * time.Millisecond)
 	}
 	handle := func(in keyInput) {
@@ -589,26 +670,35 @@ func main() {
 			ends = time.After(time.Minute)
 		case strings.HasPrefix(lastLine(line), "tmag "):
 			toolTurn(in, lastLine(line))
+		case agent == "agy" && lastLine(line) == "subagent":
+			begin(in)
+			agy.spawn()
+			ends = time.After(time.Duration(turnMS) * time.Millisecond)
 		default:
 			begin(in)
 			ends = time.After(time.Duration(turnMS) * time.Millisecond)
 		}
 	}
-	if prompt := argvPrompt(os.Args[1:]); prompt != "" && !picking {
+	if first != "" && !picking {
 		ms, _ := strconv.Atoi(os.Getenv("FAKE_FIRST_MS"))
 		time.Sleep(time.Duration(ms) * time.Millisecond)
-		handle(keyInput{line: prompt})
+		handle(keyInput{line: first})
 	}
 loop:
-	for {
+	// A program's prompt ends the agent with its turn.
+	for !printing || ends != nil {
 		select {
 		case in, ok := <-input:
 			switch {
+			case !ok && printing:
+				input = nil // a program may give it nothing to read
 			case !ok:
 				break loop
 			case in.escape && ends != nil:
 				// Claude Code reports an interrupt to no hook; Codex does,
-				// and Pi and oh-my-pi end the turn aborted.
+				// and Pi and oh-my-pi end the turn aborted. Antigravity CLI
+				// reports none either, and puts what waited for the turn
+				// back in its prompt box, unsent.
 				ends, allowed = nil, nil
 				writeStatus("idle", "")
 				record("interrupted")
@@ -617,6 +707,12 @@ loop:
 					hook("Interrupt", map[string]any{turnKey: turn})
 				case piLike(agent):
 					stopped(turn, "aborted")
+				case agent == "agy":
+					agy.cancel()
+					for _, w := range waiting {
+						record("draft " + w.line)
+					}
+					waiting = nil
 				}
 			case in.escape:
 				record("escape")
@@ -628,6 +724,11 @@ loop:
 			case ends != nil && strings.HasPrefix(in.line, "/say "):
 				record(in.line)
 				update(strings.TrimPrefix(in.line, "/say "))
+			case ends == nil && in.line == "/end" && agy.sub != "":
+				// The subagent ends, and its message starts a turn.
+				record(in.line)
+				turn, asked = agy.reap(), agySubagentDone
+				ends = time.After(time.Duration(turnMS) * time.Millisecond)
 			case ends == nil && in.line == "/quit":
 				record(in.line)
 				break loop
@@ -733,7 +834,9 @@ loop:
 	if piLike(agent) {
 		reason = "quit"
 	}
-	hook(ev.end, map[string]any{"reason": reason})
+	if ev.end != "" {
+		hook(ev.end, map[string]any{"reason": reason})
+	}
 }
 
 // reply is the fake's answer to a prompt.
@@ -835,7 +938,7 @@ func appendLine(path string, entry map[string]any) {
 }
 
 // toolVars are the variables each agent sets for its tools' commands.
-var toolVars = map[string]string{"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID", "pi": "PI_SESSION_ID", "omp": "PI_SESSION_ID"}
+var toolVars = map[string]string{"claude": "CLAUDE_CODE_SESSION_ID", "codex": "CODEX_THREAD_ID", "pi": "PI_SESSION_ID", "omp": "PI_SESSION_ID", "agy": "ANTIGRAVITY_CONVERSATION_ID"}
 
 // fakeInbox is the Claude inbox this fake serves, if any, for its Bash tool.
 var fakeInbox string
@@ -891,6 +994,195 @@ func tool(agent, session string, args []string) (int, string) {
 	}
 	out, _ := cmd.CombinedOutput()
 	return cmd.ProcessState.ExitCode(), string(out)
+}
+
+// agyBrain is the directory where Antigravity CLI keeps a conversation's
+// files, under the agent's working directory rather than the person's home.
+func agyBrain(cwd, conversation string) string {
+	return filepath.Join(cwd, ".gemini", "antigravity-cli", "brain", conversation)
+}
+
+// agyTranscript is a conversation's transcript, which its hooks name.
+func agyTranscript(cwd, conversation string) string {
+	return filepath.Join(agyBrain(cwd, conversation), ".system_generated", "logs", "transcript_full.jsonl")
+}
+
+// agyArgs reads Antigravity CLI's command line: the prompt -i gives an
+// interactive session first or -p runs for a program, and whether it
+// resumes a conversation it names.
+func agyArgs(args []string) (prompt string, printing, resumed bool) {
+	for i, a := range args {
+		switch a {
+		case "-i", "--prompt-interactive", "-p", "--print", "--prompt":
+			if i+1 < len(args) {
+				prompt = args[i+1]
+			}
+			printing = printing || a == "-p" || a == "--print" || a == "--prompt"
+		case "--conversation", "-c":
+			resumed = true
+		}
+	}
+	return prompt, printing, resumed
+}
+
+// agySubagentDone is the message a subagent's end gives the session.
+const agySubagentDone = "subagent done"
+
+// agyLog is Antigravity CLI's transcript: one step a line, numbered from 0.
+type agyLog struct {
+	path  string
+	steps int // the steps written, the next one's number
+}
+
+// count is the number of steps the transcript holds.
+func (l *agyLog) count() int {
+	b, _ := os.ReadFile(l.path)
+	return bytes.Count(b, []byte("\n"))
+}
+
+// step writes a step of typ and status, with fields, as Antigravity CLI
+// does: a time in seconds, and the source each type has. It returns the
+// step's number.
+func (l *agyLog) step(typ, status string, fields map[string]any) int {
+	source := map[string]string{"USER_INPUT": "USER_EXPLICIT", "SYSTEM_MESSAGE": "SYSTEM"}[typ]
+	if source == "" {
+		source = "MODEL"
+	}
+	entry := withFields(fields, map[string]any{"step_index": l.steps, "source": source, "type": typ, "status": status,
+		"created_at": time.Now().UTC().Format(time.RFC3339)})
+	b, _ := json.Marshal(entry)
+	if err := os.MkdirAll(filepath.Dir(l.path), 0o700); err == nil {
+		if f, err := os.OpenFile(l.path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			_, _ = f.Write(append(b, '\n'))
+			f.Close()
+		}
+	}
+	l.steps++
+	return l.steps - 1
+}
+
+// withFields is fields with more added.
+func withFields(fields, more map[string]any) map[string]any {
+	out := maps.Clone(fields)
+	if out == nil {
+		out = map[string]any{}
+	}
+	maps.Copy(out, more)
+	return out
+}
+
+// agyConversation is an Antigravity CLI conversation: the execution it
+// runs, the tool call that runs in it and the subagent it started, as its
+// hooks and its transcript tell of them.
+type agyConversation struct {
+	session, cwd string
+	log          agyLog
+	hook         func(event string, extra map[string]any)
+	resumed      bool           // its command named it, so its start is never reported
+	opened       bool           // it has run an execution
+	began        int            // the steps written as the execution began
+	invoked      int            // the execution's model calls past its first
+	executions   int            // the executions it ended
+	calls        int            // the tool calls it made
+	calling      map[string]any // the tool call that runs, if any
+	sub          string         // the subagent that runs, if any
+}
+
+// prompt begins an execution on the person's prompt, written first, and
+// reports the conversation's start before its first. Its turn is named by
+// the steps past the prompt.
+func (a *agyConversation) prompt(text string) string {
+	a.log.step("USER_INPUT", "DONE", map[string]any{"content": "<USER_REQUEST>\n" + text + "\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe current local time is: " +
+		time.Now().Format(time.RFC3339) + ".\n</ADDITIONAL_METADATA>"})
+	if !a.opened && !a.resumed {
+		a.hook("SessionStart", nil)
+	}
+	a.opened = true
+	return a.execute(map[string]any{"lastUserInput": text})
+}
+
+// execute begins an execution: its first model call names its turn by the
+// steps written so far.
+func (a *agyConversation) execute(extra map[string]any) string {
+	a.began, a.invoked = a.log.steps, 0
+	a.hook("PreInvocation", withFields(extra, map[string]any{"invocationNum": 0, "initialNumSteps": a.began}))
+	return strconv.Itoa(a.began)
+}
+
+// call has the model write text, if any, and call tool, which runs until
+// done ends it.
+func (a *agyConversation) call(text, tool string) {
+	fields := map[string]any{"model": "fake", "tool_calls": []map[string]any{{"name": tool, "args": map[string]any{}}}}
+	if text != "" {
+		fields["content"] = text
+	}
+	step := a.log.step("PLANNER_RESPONSE", "DONE", fields)
+	a.calls++
+	a.calling = map[string]any{"id": fmt.Sprintf("call-%d", a.calls), "name": tool, "args": map[string]any{}}
+	a.hook("PreToolUse", map[string]any{"toolCall": a.calling, "stepIdx": step})
+}
+
+// done ends the tool call that runs, if any, and calls the model again.
+func (a *agyConversation) done() {
+	if a.calling == nil {
+		return
+	}
+	step := a.log.step("GENERIC", "DONE", map[string]any{"content": "Output: done"})
+	a.hook("PostToolUse", map[string]any{"toolCall": a.calling, "stepIdx": step, "error": ""})
+	a.calling = nil
+	a.invoked++
+	a.hook("PreInvocation", map[string]any{"invocationNum": a.invoked, "initialNumSteps": a.began})
+}
+
+// answer ends the execution with the model's reply, which calls no tool:
+// fully idle unless a subagent runs on.
+func (a *agyConversation) answer(reply string) {
+	a.done()
+	a.log.step("PLANNER_RESPONSE", "DONE", map[string]any{"model": "fake", "content": reply})
+	a.executions++
+	a.hook("Stop", map[string]any{"executionNum": a.executions, "terminationReason": "NO_TOOL_CALL", "error": "", "fullyIdle": a.sub == "", "continuationActive": false})
+}
+
+// cancel ends the execution as an interrupt does, reporting nothing: the
+// tool call that runs, or else the model's response, is cancelled.
+func (a *agyConversation) cancel() {
+	if a.calling != nil {
+		a.log.step("GENERIC", "CANCELED", nil)
+		a.calling = nil
+		return
+	}
+	a.log.step("PLANNER_RESPONSE", "CANCELED", map[string]any{"model": "fake"})
+}
+
+// subHook reports an event of the subagent, under its own conversation and
+// transcript, rooted at the session's.
+func (a *agyConversation) subHook(event string, extra map[string]any) {
+	a.hook(event, withFields(extra, map[string]any{"conversationId": a.sub, "transcriptPath": agyTranscript(a.cwd, a.sub),
+		"artifactDirectoryPath": agyBrain(a.cwd, a.sub)}))
+}
+
+// spawn has the model call invoke_subagent, which starts a subagent and
+// returns while it runs on.
+func (a *agyConversation) spawn() {
+	a.call("", "invoke_subagent")
+	a.sub = a.session + "-sub"
+	a.subHook("SessionStart", nil)
+	a.subHook("PreInvocation", map[string]any{"invocationNum": 0, "initialNumSteps": 1})
+	a.done()
+}
+
+// reap ends the subagent, whose message then begins an execution of the
+// session's: the message, written once the execution began, is its first
+// step and names its turn, which reap returns.
+func (a *agyConversation) reap() string {
+	a.subHook("Stop", map[string]any{"executionNum": 1, "terminationReason": "NO_TOOL_CALL", "error": "", "fullyIdle": true, "continuationActive": false})
+	sender := a.session + "/" + a.sub
+	a.sub = ""
+	turn := a.execute(nil)
+	a.log.step("SYSTEM_MESSAGE", "DONE", map[string]any{"content": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. " +
+		"It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=" +
+		time.Now().UTC().Format(time.RFC3339) + " sender=" + sender + " priority=MESSAGE_PRIORITY_HIGH content=" + agySubagentDone + "\n</SYSTEM_MESSAGE>"})
+	return turn
 }
 
 // history is the turns a declared agent holds: the prompts each was given
