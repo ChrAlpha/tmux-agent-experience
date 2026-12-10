@@ -103,7 +103,7 @@ func TestADeclaredAgentIsOnlyWhatItsProcessProves(t *testing.T) {
 	if log, _ := os.ReadFile(filepath.Join(h.state, "hook.log")); !strings.Contains(string(log), " "+declared+" failed\n") {
 		t.Fatalf("hook.log = %q", log)
 	}
-	if r := h.tmag(string(b), "hook", "bash"); r.code != 0 || !strings.Contains(r.out, "usage: tmag hook <claude|codex|pi|omp|PROGRAM>") {
+	if r := h.tmag(string(b), "hook", "bash"); r.code != 0 || !strings.Contains(r.out, "usage: tmag hook <claude|codex|pi|omp|agy|PROGRAM>") {
 		t.Fatalf("hook bash: %d %q", r.code, r.out)
 	}
 }
