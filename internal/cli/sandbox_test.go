@@ -142,6 +142,13 @@ func TestMainRefusesOutsideItsTmuxServersTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := sock + ",1073741824,0"
+	// Without tmux on PATH ps stays, which reads the table off Linux.
+	bare := t.TempDir()
+	if ps, err := exec.LookPath("ps"); err == nil {
+		if err := os.Symlink(ps, filepath.Join(bare, "ps")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	answering := func(pid int) []string {
 		return []string{"PATH=" + fake + string(os.PathListSeparator) + os.Getenv("PATH"), "FAKE_TMUX_PID=" + strconv.Itoa(pid)}
 	}
@@ -153,7 +160,7 @@ func TestMainRefusesOutsideItsTmuxServersTable(t *testing.T) {
 		{"its server answering this test's pid", answering(os.Getpid()), "the tmux server at " + tmux.SocketFromEnv(env) + " runs as pid " + strconv.Itoa(os.Getpid())},
 		{"its server answering a pid no process has", answering(1 << 30), "the tmux server at " + tmux.SocketFromEnv(env) + " runs as pid 1073741824"},
 		{"no server on its socket", nil, "$TMUX names tmux server pid 1073741824"},
-		{"no tmux on PATH", []string{"PATH=" + t.TempDir()}, "$TMUX names tmux server pid 1073741824"},
+		{"no tmux on PATH", []string{"PATH=" + bare}, "$TMUX names tmux server pid 1073741824"},
 	} {
 		for _, args := range []string{"list --json", "send abcd hello", "keys abcd --screen x Enter", "wait abcd --timeout 1s", "auth list", "notify"} {
 			cmd := strings.Fields(args)[0]
