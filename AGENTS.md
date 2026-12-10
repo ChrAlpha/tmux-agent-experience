@@ -268,13 +268,24 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
 - E2E tests start private servers (`tmux -L e2e` under a temporary
   `TMUX_TMPDIR`) and run `internal/e2e/fakeagent` installed as `claude`,
   `claude.exe` (as Claude Code's npm package runs), `codex`, `pi`, `omp`,
-  `acme` and `zeta`, first on `PATH`, so process names and
+  `agy`, `acme` and `zeta`, first on `PATH`, so process names and
   `pane_current_command` match real agents and no agent's name reaches the
   developer's own, in a window opened
   from a pane either: tmux gives it the `PATH` of the client that asks; a
   last argument that is no option is its first prompt, as `codex TASK`
   takes one, but `--resume` (`resume` as `codex`) opens a resume picker;
-  as `pi` and `omp` it reports what tmag's extensions report, and as `acme`
+  as `pi` and `omp` it reports what tmag's extensions report; as `agy` it
+  is Antigravity CLI, which takes its first prompt with `-i TEXT` and opens
+  no picker: camelCase payloads, a conversation's start reported only at
+  its first prompt (none when `--conversation ID` or `-c` resumes one),
+  executions from `PreInvocation` to `Stop` named by `initialNumSteps`,
+  `transcript_full.jsonl` steps under `.gemini/antigravity-cli/brain/` in
+  its working directory, nothing reported of `/quit` or of Escape, which
+  writes a `CANCELED` step and leaves what was typed meanwhile unsent
+  (`draft LINE`), `-p TEXT` run for a program, printing the reply and
+  exiting as the turn ends, and the prompt `subagent` starting a subagent
+  under a conversation and transcript of its own that runs on after the
+  turn until `/end`, whose message then starts a turn; as `acme`
   it is a declared agent, reporting with Codex's event names and answering
   a turns request from its inbox, while as `zeta`, without `FAKE_HOOKS`, it
   is an agent that reports nothing. Run
