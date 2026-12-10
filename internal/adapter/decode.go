@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 	"unicode/utf16"
@@ -49,13 +50,7 @@ type decoder struct {
 // nothing but whitespace may follow.
 func decode(r io.Reader, limit int64) (Payload, error) {
 	var p Payload
-	d := &decoder{src: r, limit: limit}
-	if c, err := d.next(); err != nil {
-		return p, err
-	} else if c != '{' {
-		return p, d.unexpected("an object")
-	}
-	err := d.object(func(key []byte) error {
+	err := (&decoder{src: r, limit: limit}).payload(func(d *decoder, key []byte) error {
 		if s := p.textField(key); s != nil {
 			return d.text(s)
 		}
@@ -64,16 +59,27 @@ func decode(r io.Reader, limit int64) (Payload, error) {
 		}
 		return d.skip(1) // inside the payload
 	})
-	if err != nil {
-		return p, err
+	return p, err
+}
+
+// payload reads the payload's object, member reading each member's value,
+// and checks that nothing but whitespace follows it.
+func (d *decoder) payload(member func(d *decoder, key []byte) error) error {
+	if c, err := d.next(); err != nil {
+		return err
+	} else if c != '{' {
+		return d.unexpected("an object")
+	}
+	if err := d.object(func(key []byte) error { return member(d, key) }); err != nil {
+		return err
 	}
 	if c, err := d.next(); err == nil {
-		return p, fmt.Errorf("invalid character %q after top-level value", c)
+		return fmt.Errorf("invalid character %q after top-level value", c)
 	}
 	if !errors.Is(d.err, io.EOF) {
-		return p, d.err
+		return d.err
 	}
-	return p, nil
+	return nil
 }
 
 // textField is the string field of p that key names, nil if none.
@@ -451,6 +457,55 @@ func (d *decoder) put(r rune) {
 	var b [utf8.UTFMax]byte
 	n := utf8.EncodeRune(b[:], r)
 	d.held = append(d.held, b[:min(n, cap(d.held)-len(d.held))]...)
+}
+
+// integer reads a number into *n as encoding/json decodes one into an int:
+// null leaves it as it is, and a number an int cannot hold exactly, with a
+// fraction or an exponent too, fails.
+func (d *decoder) integer(n *int) error {
+	c, err := d.next()
+	switch {
+	case err != nil:
+		return err
+	case c == 'n':
+		return d.literal("null")
+	case c != '-' && (c < '0' || '9' < c):
+		return d.unexpected("a number")
+	}
+	neg := d.optional('-')
+	var v uint64
+	exact := true
+	if !d.optional('0') {
+		digits := 0
+		for c, ok := d.peek(); ok && '0' <= c && c <= '9'; c, ok = d.peek() {
+			d.pos++
+			digits++
+			if v > (math.MaxUint64-9)/10 {
+				exact = false
+			} else {
+				v = v*10 + uint64(c-'0')
+			}
+		}
+		if digits == 0 {
+			return d.unexpected("a value")
+		}
+	}
+	limit := uint64(math.MaxInt)
+	if neg {
+		limit++
+	}
+	if c, ok := d.peek(); ok && (c == '.' || c == 'e' || c == 'E') || !exact || v > limit {
+		return errors.New("json: cannot unmarshal number into Go value of type int")
+	}
+	switch {
+	case !neg:
+		*n = int(v)
+	case v > 0:
+		*n = -int(v-1) - 1
+	default:
+		*n = 0
+	}
+	return nil
 }
 
 // literal reads word, d.pos at its first byte.

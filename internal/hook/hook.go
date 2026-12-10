@@ -161,7 +161,11 @@ func Run(parent context.Context, in Input) error {
 	if !proc.IsKind(in.Agent) {
 		return fmt.Errorf("unknown agent %q", in.Agent)
 	}
-	p, err := adapter.DecodeReader(in.Payload, maxPayload)
+	decode := adapter.DecodeReader
+	if in.Agent == proc.Agy {
+		decode = adapter.DecodeAgyReader
+	}
+	p, err := decode(in.Payload, maxPayload)
 	if err != nil {
 		return err
 	}

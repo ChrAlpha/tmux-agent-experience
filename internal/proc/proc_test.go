@@ -73,6 +73,20 @@ func TestAgentKind(t *testing.T) {
 		{"omp", "/home/me/.local/bin/omp acp", ""},
 		{"omp", "/home/me/.local/bin/omp --mode json -p hello", OMP},
 		{"omp", "/home/me/.local/bin/omp __omp_worker_daemon_broker", ""},
+		// Antigravity CLI 1.5 runs its antigravity binary through the agy
+		// link, under that name; antigravity alone also names the IDE's
+		// launcher, and its command sandbox helper is exe.
+		{"agy", "/home/me/.local/share/mise/installs/antigravity-cli/latest/agy", Agy},
+		{"agy", "agy --conversation=f4d86692-d8cd-415a-8346-d5a98abb80d7", Agy},
+		{"agy", "agy -i hello", Agy},
+		{"agy", "agy --prompt-interactive=hello", Agy},
+		{"agy", "agy -- -p", Agy},
+		{"agy", "agy -p hello", ""},
+		{"agy", "agy --model flash --print=hello", ""},
+		{"agy", "agy -prompt hello", ""},
+		{"agy", "agy acp", ""},
+		{"antigravity", "/opt/antigravity/antigravity .", ""},
+		{"exe", "/home/me/.local/share/mise/installs/antigravity-cli/1.5.25/antigravity", ""},
 		{"zsh", "-zsh", ""},
 	} {
 		if got := AgentKind(Process{Comm: c.comm, Args: c.args}); got != c.want {
@@ -122,9 +136,9 @@ func TestAPromptNamesNoProgram(t *testing.T) {
 	}
 }
 
-// Pi's and oh-my-pi's modes that serve another program host sessions no
-// person types into; their helper processes host none.
-func TestPiServices(t *testing.T) {
+// Pi's, oh-my-pi's and Antigravity CLI's modes that serve another program
+// host sessions no person types into; their helper processes host none.
+func TestTerminalAgentServices(t *testing.T) {
 	for _, c := range []struct {
 		comm, args, want string
 	}{
@@ -135,6 +149,11 @@ func TestPiServices(t *testing.T) {
 		{"omp", "/home/me/.local/bin/omp", ""},
 		{"omp", "/home/me/.local/bin/omp __omp_worker_lsp_mux", ""},
 		{"omp", "/home/me/.local/bin/omp explain acp", ""},
+		{"agy", "agy -p hello", Agy},
+		{"agy", "agy --print hello", Agy},
+		{"agy", "agy acp", Agy},
+		{"agy", "agy", ""},
+		{"agy", "agy -i acp", ""},
 	} {
 		if got := ServiceKind(Process{Comm: c.comm, Args: c.args}); got != c.want {
 			t.Errorf("ServiceKind(%q, %q) = %q, want %q", c.comm, c.args, got, c.want)
@@ -409,7 +428,7 @@ func TestLineageIsIncompleteAndCoversTheHook(t *testing.T) {
 }
 
 func TestCandidateCommandsCoverEveryAgentAndLauncher(t *testing.T) {
-	for _, comm := range []string{"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp", "node", "MainThread", "node-MainThread", "bun", "deno", "python3", "claude-code-rou"} {
+	for _, comm := range []string{"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp", "agy", "node", "MainThread", "node-MainThread", "bun", "deno", "python3", "claude-code-rou"} {
 		if !candidateCommand(comm) {
 			t.Errorf("%s is not read for its arguments", comm)
 		}

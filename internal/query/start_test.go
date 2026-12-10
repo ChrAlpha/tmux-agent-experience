@@ -88,7 +88,7 @@ func TestARelativePathEntryIsLookedUpFromTheWindowsDirectory(t *testing.T) {
 	if _, _, err := startCommand(ctx, tmux.Server{}, StartOptions{Agent: "codex"}, window); !errors.As(err, &missing) {
 		t.Errorf("a start of codex, which only tmag's directory has: %v", err)
 	}
-	want := []Installed{{Name: "claude", Resume: true}, {Name: "codex", Resume: true}, {Name: "pi", Resume: true}, {Name: "omp", Resume: true}}
+	want := []Installed{{Name: "claude", Resume: true}, {Name: "codex", Resume: true}, {Name: "pi", Resume: true}, {Name: "omp", Resume: true}, {Name: "agy"}}
 	if got := installedAgents(); !reflect.DeepEqual(got, want) {
 		t.Errorf("with a relative entry, dirs lists %+v", got)
 	}
@@ -177,10 +177,13 @@ func TestAResumeAppendsWhatOpensThePicker(t *testing.T) {
 			t.Errorf("resume of %q: %q, %v; want %q", c.command, got, err, c.want)
 		}
 	}
-	// A declared agent's program, missing from resumes, which dirs lists
-	// with resume false, is refused a picker.
-	if got, err := resumeCommand("amp", "amp"); !IsUsage(err) {
-		t.Errorf("a resume of an agent tmag opens no picker of: %q, %v", got, err)
+	// Antigravity CLI, which opens no picker from its command line, and a
+	// declared agent's program, both missing from resumes, which dirs
+	// lists with resume false, are refused a picker.
+	for _, agent := range []string{"agy", "amp"} {
+		if got, err := resumeCommand(agent, agent); !IsUsage(err) {
+			t.Errorf("a resume of %s, which tmag opens no picker of: %q, %v", agent, got, err)
+		}
 	}
 }
 

@@ -21,7 +21,7 @@ func TestDeclarable(t *testing.T) {
 	}
 	for _, name := range []string{
 		// Agents tmag knows, and programs it takes for theirs.
-		"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp",
+		"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp", "agy",
 		// Shells, interpreters, tmux and tmag.
 		"sh", "ash", "bash", "zsh", "fish", "busybox", "sudo", "script", "node", "bun", "deno", "python", "python3", "python3.12", "python3.13t", "tmux", "tmag",
 		// Not a program name tmag keeps literally.

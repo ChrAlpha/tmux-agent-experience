@@ -58,7 +58,8 @@ func permissionClass(mode string) string {
 func (p Payload) PermissionClass() string { return permissionClass(p.PermissionMode) }
 
 // Payload is the subset of hook input tmag reads. Claude Code and Codex share
-// these field names, and tmag's extensions for Pi and oh-my-pi use them too.
+// these field names, and tmag's extensions for Pi and oh-my-pi use them too;
+// Antigravity CLI's own are decoded into them (see agyPayload).
 type Payload struct {
 	HookEventName string `json:"hook_event_name"`
 	SessionID     string `json:"session_id"`
@@ -67,7 +68,8 @@ type Payload struct {
 	Source string `json:"source"`
 	Reason string `json:"reason"`
 	// StopReason is how the last model response of a turn ended, as Pi and
-	// oh-my-pi name it ("stop", "aborted", "error", ...).
+	// oh-my-pi name it ("stop", "aborted", "error", ...), or why Antigravity
+	// CLI's execution did ("NO_TOOL_CALL", "ERROR", ...).
 	StopReason string `json:"stop_reason"`
 	// Mode is how Pi or oh-my-pi runs: "tui" for a person at its terminal,
 	// or for a program (rpc, json, print).
@@ -330,6 +332,8 @@ func Map(agent string, p Payload) Transition {
 		return mapPi(p)
 	case proc.OMP:
 		return mapOMP(p)
+	case proc.Agy:
+		return mapAgy(p)
 	}
 	if proc.Declarable(agent) {
 		return mapDeclared(p)
