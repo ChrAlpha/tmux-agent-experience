@@ -1056,10 +1056,11 @@ test("goes to the line over the screen's keys with /, and puts there what the ag
       await page.keyboard.press('Escape')
       await expect(type).not.toBeFocused()
       expect(new URL(page.url()).hash).toBe(`#/s/${session}/screen`)
-      // A character the computer does not type, as it types none but ASCII,
-      // goes to the line, which takes the focus and what is typed next.
+      // A character the computer does not type, one outside ASCII as a
+      // keyboard's layout gives it, goes to the line, which takes the focus
+      // and what is typed next.
       await terminal.click()
-      await page.keyboard.press('é')
+      await terminal.dispatchEvent('keydown', { key: 'é', bubbles: true, cancelable: true })
       await expect(type).toBeFocused()
       await expect(type).toHaveValue('é')
       await page.keyboard.type('1')
