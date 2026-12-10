@@ -140,7 +140,8 @@ colours.
   name; a key you hold acts once, but `j` and `k`, which step on.
 - **New agent**: a sentence whose words you change, Start [an agent] in [a
   directory] on [a computer]: one of the agents the computer has (Claude
-  Code, Codex, Pi or oh-my-pi, those on the `PATH` tmag runs with), or a
+  Code, Codex, Pi, oh-my-pi or Antigravity CLI, those on the `PATH` tmag
+  runs with), or a
   template you set as `@tmag-start-NAME` in tmux, in a directory you choose
   from where agents ran lately, or type with the directories it completes
   in, with a first prompt. Where an agent already runs in that work tree,

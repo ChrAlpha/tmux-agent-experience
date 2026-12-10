@@ -33,7 +33,7 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/version"
 )
 
-var bin string // directory holding tmag and the fake claude, codex, pi and omp
+var bin string // directory holding tmag and the fake claude, codex, pi, omp and agy
 
 func TestMain(m *testing.M) {
 	// A crashing child (a pane shell, the tmux server, an agent) would write
@@ -64,7 +64,7 @@ func TestMain(m *testing.M) {
 	}
 	build("github.com/ChrAlpha/tmux-agent-experience/cmd/tmag", "tmag")
 	build("github.com/ChrAlpha/tmux-agent-experience/internal/e2e/fakeagent", "claude")
-	for _, agent := range []string{"claude.exe", "codex", "pi", "omp", declared, unaware} {
+	for _, agent := range []string{"claude.exe", "codex", "pi", "omp", "agy", declared, unaware} {
 		if err := os.Link(filepath.Join(dir, "claude"), filepath.Join(dir, agent)); err != nil {
 			panic(err)
 		}
@@ -2063,7 +2063,7 @@ func TestSymlinkedSocketDirListsEachServerOnce(t *testing.T) {
 	t.Setenv("TMUX_TMPDIR", link)
 	// Run inside the pane's server too, as a user would.
 	sock := strings.Split(h.tmux("display-message", "-p", "#{socket_path}"), "\n")[0]
-	t.Setenv("TMUX", filepath.Join(link, filepath.Base(filepath.Dir(sock)), filepath.Base(sock))+",1,0")
+	t.Setenv("TMUX", filepath.Join(link, filepath.Base(filepath.Dir(sock)), filepath.Base(sock))+","+h.tmux("display-message", "-p", "#{pid}")+",0")
 	defer os.Unsetenv("TMUX")
 	if v := h.view(); len(v.Panes) != 1 || len(v.Sessions) != 1 || len(v.Sessions[0].Panes) != 1 {
 		t.Fatalf("listed %+v", v)

@@ -17,8 +17,10 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/contextio"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/hook"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/version"
 )
 
@@ -79,11 +81,12 @@ Usage:
   tmag auth     issue|pair LABEL [--ttl D] [--json]
                 list [--json] | revoke ID|--all [--json]
                                                manage owner client credentials
-  tmag setup    [--yes] [--dry-run] [--agent claude|codex|pi|omp]
+  tmag setup    [--yes] [--dry-run] [--agent claude|codex|pi|omp|agy]
                                                install or update the agent plugins
   tmag doctor   [--json]                       check the installation
   tmag uninstall [--purge]                     print removal steps; --purge clears tmag state
-  tmag hook     <claude|codex|pi|omp|PROGRAM>  agent hook entry point (reads stdin)
+  tmag hook     <claude|codex|pi|omp|agy|PROGRAM>
+                                               agent hook entry point (reads stdin)
   tmag answer-hook <claude>                    Claude's PermissionRequest hook: waits for answer
   tmag version
 
@@ -154,6 +157,12 @@ func Main(args []string) int {
 	if len(args) == 0 || stateless[args[0]] {
 		return a.run(args)
 	}
+	// Hooks run where their agents run them, and fail open.
+	if a.setup == nil {
+		if err := sameTable(ctx, os.Getenv("TMUX"), proc.Find, tmux.Server.PID); err != nil {
+			return a.fail(args[0], err)
+		}
+	}
 	// In hook invocations the budget and final cutoff already cover realm
 	// discovery, including its filesystem accesses.
 	discovery := ctx
@@ -175,6 +184,57 @@ func Main(args []string) int {
 // stateless are the commands that read no state, and need no state
 // directory found.
 var stateless = map[string]bool{"version": true, "--version": true, "-V": true, "help": true, "--help": true, "-h": true}
+
+// elsewhere is the error of a command that runs in another process table
+// than its tmux server: a sandbox's, say, in which an agent runs its tools.
+// tmag proves who runs a command, and finds its state directory, from the
+// process table (query.Caller, proc.Realm), and in that one it can prove
+// neither an agent nor the person.
+type elsewhere struct {
+	socket string // the server's socket, when the server named its pid
+	server int    // the server's pid, as it or else $TMUX named it
+}
+
+func (e elsewhere) Error() string {
+	server := fmt.Sprintf("$TMUX names tmux server pid %d", e.server)
+	if e.socket != "" {
+		server = fmt.Sprintf("the tmux server at %s runs as pid %d", e.socket, e.server)
+	}
+	return server + ", which this process table does not show running tmux: tmag runs in another process table than its tmux server, a sandbox's say, where it can prove neither an agent nor the person"
+}
+
+// sameTable fails with elsewhere when the tmux server that tmuxEnv's socket
+// reaches, $TMUX as tmux gives it to the processes of its panes, runs as a
+// pid that find, reading this process table, does not show running tmux.
+// The pid $TMUX names passes when find shows it running tmux, without a
+// word to the server; otherwise the server, asked, names its own, as $TMUX
+// may have outlived the server that wrote it while its socket reaches
+// another. A server that does not answer, as none does where no tmux runs
+// for the command, leaves the pid $TMUX names. A refusal only takes away,
+// so either word suffices; no pid named at all, or a table find cannot
+// read, refuses nothing, and leaves the command to meet what it can.
+func sameTable(ctx context.Context, tmuxEnv string, find func(context.Context, int) (proc.Process, bool, error), ask func(tmux.Server, context.Context) (int, error)) error {
+	if tmuxEnv == "" {
+		return nil
+	}
+	named, ok := tmux.ServerPIDFromEnv(tmuxEnv)
+	if ok {
+		if p, shown, err := find(ctx, named); err == nil && shown && p.Tmux() {
+			return nil
+		}
+	}
+	server := tmux.Server{Socket: tmux.SocketFromEnv(tmuxEnv)}
+	e := elsewhere{server: named}
+	if pid, err := ask(server, ctx); err == nil {
+		e = elsewhere{socket: server.Socket, server: pid}
+	} else if !ok {
+		return nil
+	}
+	if p, shown, err := find(ctx, e.server); err == nil && (!shown || !p.Tmux()) {
+		return e
+	}
+	return nil
+}
 
 // endOnSecondSignal ends the process as a second signal ends any program.
 // The first cancels the command's context, which a command blocked in a

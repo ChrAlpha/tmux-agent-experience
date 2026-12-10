@@ -36,6 +36,7 @@ const (
 	ClaudeJSONL  = "claude-jsonl"
 	CodexRollout = "codex-rollout"
 	PiJSONL      = "pi-jsonl"
+	AgyJSONL     = "agy-jsonl"
 )
 
 // ErrNoTurn reports a transcript that holds no turn yet, or none of the id
@@ -242,6 +243,8 @@ func read[S selection](ctx context.Context, path, format string, max int64, fres
 		r = &claudeTurns{}
 	case PiJSONL:
 		r = &piTurns{}
+	case AgyJSONL:
+		r = &agyTurns{}
 	case CodexRollout:
 		if err := scan(ctx, f, info.Size(), max, codexStarts{}, sel.take); err != nil {
 			return sel, err

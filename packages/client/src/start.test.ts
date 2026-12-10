@@ -52,6 +52,7 @@ const every = [
   { agent: 'codex', resume: false },
   { agent: 'pi', resume: false },
   { agent: 'omp', resume: false },
+  { agent: 'agy', resume: false },
 ]
 
 describe('offers', () => {

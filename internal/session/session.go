@@ -405,6 +405,8 @@ func (r Record) TranscriptRef() *eventlog.Transcript {
 		format = "codex-rollout"
 	case proc.Pi, proc.OMP:
 		format = "pi-jsonl"
+	case proc.Agy:
+		format = "agy-jsonl"
 	}
 	return &eventlog.Transcript{Path: r.Transcript, Format: format}
 }

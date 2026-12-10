@@ -22,6 +22,7 @@ var skills = []string{
 	"plugins/codex/tmag-peers/skills/peers/SKILL.md",
 	"plugins/pi/tmag-peers/skills/peers/SKILL.md",
 	"plugins/omp/tmag-peers/skills/peers/SKILL.md",
+	"plugins/agy/tmag-peers/skills/peers/SKILL.md",
 }
 
 func readSkill(t *testing.T) string {
@@ -118,7 +119,7 @@ func TestEveryRefusalSaysWhatNext(t *testing.T) {
 			}
 		}
 	}
-	for _, err := range []error{query.ErrEnded, query.ErrNoReply, query.ErrNotFound, query.ErrAmbiguous, query.ErrUnlisted} {
+	for _, err := range []error{query.ErrEnded, query.ErrNoReply, query.ErrNotFound, query.ErrAmbiguous, query.ErrUnlisted, elsewhere{server: 4242}} {
 		if next("send", "abcd", err) == "" {
 			t.Errorf("%v says nothing about what to do next", err)
 		}

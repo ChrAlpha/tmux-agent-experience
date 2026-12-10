@@ -106,6 +106,9 @@ func TestSetupPlan(t *testing.T) {
 	omp := func(tmag, peers plugin) host {
 		return host{CLI: "omp", Present: true, Listed: true, Packages: "/p/plugins/omp", Tmag: tmag, Peers: peers}
 	}
+	agy := func(tmag, peers plugin) host {
+		return host{CLI: "agy", Present: true, Listed: true, Packages: "/p/plugins/agy", Tmag: tmag, Peers: peers}
+	}
 	cm, xm := "claude plugin marketplace ", "codex plugin marketplace "
 	ci, xi := "claude plugin ", "codex plugin "
 	tmag, peers := pluginID(pluginName), pluginID(peersName)
@@ -146,6 +149,16 @@ func TestSetupPlan(t *testing.T) {
 		{"omp linked elsewhere", omp(plugin{Elsewhere: []string{"tmag"}}, cur), true, []string{"omp plugin install /p/plugins/omp/tmag"}},
 		{"omp peers turned off", omp(cur, cur), false, []string{"omp plugin uninstall tmag-peers"}},
 		{"omp peers off, linked elsewhere", omp(cur, plugin{Elsewhere: []string{"tmag-peers"}}), false, []string{"omp plugin uninstall tmag-peers"}},
+		// Antigravity CLI copies them, and copies an outdated one anew,
+		// which keeps it disabled if it was.
+		{"agy install", agy(plugin{}, plugin{}), true, []string{"agy plugin install /p/plugins/agy/tmag", "agy plugin install /p/plugins/agy/tmag-peers"}},
+		{"agy current", agy(cur, cur), true, nil},
+		{"agy disabled", agy(off, cur), true, []string{"agy plugin enable tmag"}},
+		{"agy outdated", agy(old, old), true, []string{"agy plugin install /p/plugins/agy/tmag", "agy plugin install /p/plugins/agy/tmag-peers"}},
+		{"agy outdated and disabled", agy(plugin{Installed: true, Version: "0.0.1"}, cur), true, []string{"agy plugin install /p/plugins/agy/tmag", "agy plugin enable tmag"}},
+		{"agy peers turned off", agy(cur, cur), false, []string{"agy plugin uninstall tmag-peers"}},
+		{"agy current without peers", agy(cur, plugin{}), false, nil},
+		{"agy without the tmux plugin", host{CLI: "agy", Present: true, Listed: true}, true, nil},
 	} {
 		var got []string
 		for _, argv := range setupPlan(c.h, c.peers) {

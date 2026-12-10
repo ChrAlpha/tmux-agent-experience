@@ -166,10 +166,11 @@ const (
 	Codex  = "codex"
 	Pi     = "pi"
 	OMP    = "omp" // oh-my-pi
+	Agy    = "agy" // Antigravity CLI
 )
 
 // Agents lists every agent kind, in the order tmag reports them.
-var Agents = []string{Claude, Codex, Pi, OMP}
+var Agents = []string{Claude, Codex, Pi, OMP, Agy}
 
 // IsAgent reports whether kind names an agent tmag supports.
 func IsAgent(kind string) bool { return slices.Contains(Agents, kind) }
@@ -202,6 +203,10 @@ func ProgramKind(p Process) string {
 		// oh-my-pi names its process omp on Linux; elsewhere ps shows the
 		// command it was started as.
 		return OMP
+	case p.Comm == "agy" || filepath.Base(argv0(p)) == "agy":
+		// Antigravity CLI's binary is antigravity, run through its agy link;
+		// antigravity alone also names the Antigravity IDE's launcher.
+		return Agy
 	case runtimeOf(p) == "node" || runtimeOf(p) == "bun":
 		script, _ := launcherScript(p)
 		return launcherKind(script)
@@ -275,14 +280,17 @@ func serves(kind string, p Process) bool {
 		return p.Comm == piRPC
 	case OMP:
 		return isOMPService(p)
+	case Agy:
+		return isAgyService(p)
 	}
 	return false
 }
 
 // ServiceKind names the agent whose background service p is, or returns "":
 // a shared Codex app-server, Claude's supervisor and the per-session hosts it
-// runs background sessions in, or Pi or oh-my-pi serving another program
-// over their standard input instead of a person at a terminal.
+// runs background sessions in, Pi or oh-my-pi serving another program over
+// their standard input instead of a person at a terminal, or Antigravity CLI
+// run for one prompt or as an ACP server.
 func ServiceKind(p Process) string {
 	if p.Uncertain {
 		return ""
@@ -293,7 +301,7 @@ func ServiceKind(p Process) string {
 	case IsCodexService(p):
 		return Codex
 	}
-	if kind := ProgramKind(p); (kind == Pi || kind == OMP) && serves(kind, p) {
+	if kind := ProgramKind(p); (kind == Pi || kind == OMP || kind == Agy) && serves(kind, p) {
 		return kind
 	}
 	return ""
@@ -388,15 +396,29 @@ func (t *Table) HostOf(pid int) (Host, bool) {
 }
 
 // UnderTmux reports whether a tmux server is among pid's ancestors in t: a
-// process that descends from none runs in no pane. tmux names its server
-// process "tmux: server" on Linux and runs it as tmux elsewhere.
+// process that descends from none runs in no pane.
 func (t *Table) UnderTmux(pid int) bool {
 	for i, a := range t.Ancestors(pid) {
-		if p, ok := t.Get(a); ok && i > 0 && strings.HasPrefix(p.Comm, "tmux") {
+		if p, ok := t.Get(a); ok && i > 0 && p.Tmux() {
 			return true
 		}
 	}
 	return false
+}
+
+// Tmux reports whether p runs tmux, which names its server process
+// "tmux: server" on Linux and runs it as tmux elsewhere.
+func (p Process) Tmux() bool { return strings.HasPrefix(p.Comm, "tmux") }
+
+// Find reads the process with this pid, alone where the platform reads one
+// process (Linux) and from the whole table otherwise. ok is false when this
+// process table shows no such process running, or none it can read; err
+// reports a table it could not read.
+func Find(ctx context.Context, pid int) (p Process, ok bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return Process{}, false, err
+	}
+	return find(ctx, pid)
 }
 
 // claudeWorker reports whether p is a background session's Claude Code
@@ -537,6 +559,41 @@ func isOMPService(p Process) bool {
 	return false
 }
 
+// agyPrint are the options of Antigravity CLI 1.5 that run one prompt for a
+// program and exit (print mode), as the flag package spells them; agyFirst
+// are those that give an interactive session its first prompt, which agy
+// refuses beside them.
+var (
+	agyPrint = map[string]bool{"p": true, "print": true, "prompt": true}
+	agyFirst = map[string]bool{"i": true, "prompt-interactive": true}
+)
+
+// isAgyService reports whether p is Antigravity CLI run for another program:
+// in print mode, or as its acp command. Its hooks fire there as in a
+// terminal, and only its arguments tell the two apart. What follows a first
+// prompt's option is that prompt's, which ps splits into words.
+func isAgyService(p Process) bool {
+	args := arguments(p)
+	for i, a := range args {
+		if a == "--" {
+			break
+		}
+		if i == 0 && a == "acp" {
+			return true
+		}
+		if !strings.HasPrefix(a, "-") {
+			continue
+		}
+		switch name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(a, "-"), "-"), "="); {
+		case agyFirst[name]:
+			return false
+		case agyPrint[name]:
+			return true
+		}
+	}
+	return false
+}
+
 // codexServices are the Codex subcommands that run a background service
 // rather than an interactive client.
 var codexServices = map[string]bool{"app-server": true, "exec-server": true, "code-mode-host": true}
@@ -663,7 +720,7 @@ func zombie(state string) bool { return strings.HasPrefix(state, "Z") || strings
 func candidateCommand(comm string) bool {
 	switch {
 	case comm == "claude", comm == "claude.exe",
-		comm == "pi", comm == "pi-rpc", comm == "omp",
+		comm == "pi", comm == "pi-rpc", comm == "omp", comm == "agy",
 		interpreter(comm), nodeThreads[comm], len(comm) == commLen:
 		return true
 	case strings.HasPrefix(comm, "codex"):

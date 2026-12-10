@@ -73,10 +73,34 @@ func TestAgentKind(t *testing.T) {
 		{"omp", "/home/me/.local/bin/omp acp", ""},
 		{"omp", "/home/me/.local/bin/omp --mode json -p hello", OMP},
 		{"omp", "/home/me/.local/bin/omp __omp_worker_daemon_broker", ""},
+		// Antigravity CLI 1.5 runs its antigravity binary through the agy
+		// link, under that name; antigravity alone also names the IDE's
+		// launcher, and its command sandbox helper is exe.
+		{"agy", "/home/me/.local/share/mise/installs/antigravity-cli/latest/agy", Agy},
+		{"agy", "agy --conversation=f4d86692-d8cd-415a-8346-d5a98abb80d7", Agy},
+		{"agy", "agy -i hello", Agy},
+		{"agy", "agy --prompt-interactive=hello", Agy},
+		{"agy", "agy -- -p", Agy},
+		// A first prompt's words are no options, though ps splits them.
+		{"agy", "agy -i Explain -p in grep", Agy},
+		{"agy", "agy --prompt-interactive=use --print here", Agy},
+		{"agy", "agy -p hello", ""},
+		{"agy", "agy --model flash --print=hello", ""},
+		{"agy", "agy -prompt hello", ""},
+		{"agy", "agy acp", ""},
+		{"antigravity", "/opt/antigravity/antigravity .", ""},
+		{"exe", "/home/me/.local/share/mise/installs/antigravity-cli/1.5.25/antigravity", ""},
 		{"zsh", "-zsh", ""},
 	} {
 		if got := AgentKind(Process{Comm: c.comm, Args: c.args}); got != c.want {
 			t.Errorf("AgentKind(%q, %q) = %q, want %q", c.comm, c.args, got, c.want)
+		}
+	}
+	// Where the platform keeps arguments whole, a first prompt is one.
+	for argv, want := range map[string]string{"-i|-p": Agy, "--prompt-interactive|--print": Agy, "-p|-i": ""} {
+		p := Process{Comm: "agy", Argv: append([]string{"agy"}, strings.Split(argv, "|")...)}
+		if got := AgentKind(p); got != want {
+			t.Errorf("AgentKind(agy %q) = %q, want %q", p.Argv[1:], got, want)
 		}
 	}
 }
@@ -122,9 +146,9 @@ func TestAPromptNamesNoProgram(t *testing.T) {
 	}
 }
 
-// Pi's and oh-my-pi's modes that serve another program host sessions no
-// person types into; their helper processes host none.
-func TestPiServices(t *testing.T) {
+// Pi's, oh-my-pi's and Antigravity CLI's modes that serve another program
+// host sessions no person types into; their helper processes host none.
+func TestTerminalAgentServices(t *testing.T) {
 	for _, c := range []struct {
 		comm, args, want string
 	}{
@@ -135,6 +159,11 @@ func TestPiServices(t *testing.T) {
 		{"omp", "/home/me/.local/bin/omp", ""},
 		{"omp", "/home/me/.local/bin/omp __omp_worker_lsp_mux", ""},
 		{"omp", "/home/me/.local/bin/omp explain acp", ""},
+		{"agy", "agy -p hello", Agy},
+		{"agy", "agy --print hello", Agy},
+		{"agy", "agy acp", Agy},
+		{"agy", "agy", ""},
+		{"agy", "agy -i acp", ""},
 	} {
 		if got := ServiceKind(Process{Comm: c.comm, Args: c.args}); got != c.want {
 			t.Errorf("ServiceKind(%q, %q) = %q, want %q", c.comm, c.args, got, c.want)
@@ -297,8 +326,8 @@ func TestGoneTellsAnExitedProcess(t *testing.T) {
 
 // A process that exited and whose parent has yet to reap it, a zombie, runs
 // no more, though its pid still names it: no table holds it, whether read
-// from /proc or from ps, Running says it ended, and so does Gone where it
-// reads the process (Linux).
+// from /proc or from ps, Running says it ended, Find finds none, and so does
+// Gone where it reads the process (Linux).
 func TestAZombieRunsNoMore(t *testing.T) {
 	ctx := context.Background()
 	child := exec.Command("sleep", "60")
@@ -332,6 +361,9 @@ func TestAZombieRunsNoMore(t *testing.T) {
 	}
 	if Running(ctx, p.PID, p.Start) || Running(ctx, p.PID, "") {
 		t.Error("a zombie runs")
+	}
+	if _, ok, err := Find(ctx, p.PID); err != nil || ok {
+		t.Errorf("Find reads a zombie: %v, %v", ok, err)
 	}
 	if runtime.GOOS == "linux" && !Gone(ctx, p.PID, p.Start) {
 		t.Error("a zombie is not gone")
@@ -409,7 +441,7 @@ func TestLineageIsIncompleteAndCoversTheHook(t *testing.T) {
 }
 
 func TestCandidateCommandsCoverEveryAgentAndLauncher(t *testing.T) {
-	for _, comm := range []string{"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp", "node", "MainThread", "node-MainThread", "bun", "deno", "python3", "claude-code-rou"} {
+	for _, comm := range []string{"claude", "claude.exe", "codex", "codex-code-mode", "pi", "pi-rpc", "omp", "agy", "node", "MainThread", "node-MainThread", "bun", "deno", "python3", "claude-code-rou"} {
 		if !candidateCommand(comm) {
 			t.Errorf("%s is not read for its arguments", comm)
 		}
@@ -646,5 +678,28 @@ func TestUnderTmux(t *testing.T) {
 		if got := tb.UnderTmux(pid); got != want {
 			t.Errorf("UnderTmux(%d) = %v, want %v", pid, got, want)
 		}
+	}
+	for pid, want := range map[int]bool{10: true, 30: true, 11: false, 12: false, 1: false} {
+		if p, _ := tb.Get(pid); p.Tmux() != want {
+			t.Errorf("%q runs tmux: %v, want %v", p.Comm, p.Tmux(), want)
+		}
+	}
+}
+
+// Find reads a process this process table shows running, and finds none
+// for a pid that names no process.
+func TestFind(t *testing.T) {
+	ctx := context.Background()
+	me, ok, err := Find(ctx, os.Getpid())
+	if err != nil || !ok || me.PID != os.Getpid() || me.Comm == "" || me.Start == "" || me.Tmux() {
+		t.Fatalf("Find(self) = %+v, %v, %v", me, ok, err)
+	}
+	if p, ok, err := Find(ctx, 1<<30); err != nil || ok {
+		t.Fatalf("Find of a pid no process has = %+v, %v, %v", p, ok, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, ok, err := Find(canceled, os.Getpid()); err == nil || ok {
+		t.Fatalf("Find under a canceled context = %v, %v", ok, err)
 	}
 }

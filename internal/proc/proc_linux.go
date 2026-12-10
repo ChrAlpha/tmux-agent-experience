@@ -140,6 +140,19 @@ func running(ctx context.Context, pid int, start string) bool {
 // gone reads the one process.
 func gone(ctx context.Context, pid int, start string) bool { return !running(ctx, pid, start) }
 
+// find reads one /proc entry. One of a process that exited, which its
+// parent has yet to reap, runs no more.
+func find(ctx context.Context, pid int) (Process, bool, error) {
+	p, ok := readProcEntry(ctx, pid, false)
+	if err := ctx.Err(); err != nil {
+		return Process{}, false, err
+	}
+	if !ok || p.exited {
+		return Process{}, false, nil
+	}
+	return p, true, nil
+}
+
 // readProcEntry reads one /proc entry: stat always, cmdline when all asks
 // for it or the executable name can be an agent or launcher.
 func readProcEntry(ctx context.Context, pid int, all bool) (Process, bool) {

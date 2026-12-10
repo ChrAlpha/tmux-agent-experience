@@ -336,9 +336,10 @@ func pluginNote(h host, peers bool) (status, note string) {
 		case !p.Enabled:
 			status = "warn"
 			notes = append(notes, name+" plugin disabled; run tmag setup to enable it")
-		case p.outdated() && h.Packages != "":
-			// It is the tmux plugin's own, of the version the plugin check
-			// compares with the binary's.
+		case p.outdated() && h.Packages != "" && h.CLI != "agy":
+			// Pi and oh-my-pi load the tmux plugin's own, of the version
+			// the plugin check compares with the binary's; agy loads a
+			// copy, which setup updates.
 			notes = append(notes, name+" plugin "+p.Version+" enabled")
 		case p.outdated():
 			status = "warn"
@@ -350,7 +351,8 @@ func pluginNote(h host, peers bool) (status, note string) {
 	return status, strings.Join(notes, "; ")
 }
 
-// hostCheck reports tmag's plugins in Claude Code, Pi or oh-my-pi.
+// hostCheck reports tmag's plugins in Claude Code, Pi, oh-my-pi or
+// Antigravity CLI.
 func hostCheck(ctx context.Context, h host, peers bool) check {
 	if h.Unavailable || ctx.Err() != nil {
 		return check{h.CLI, "warn", "host probe incomplete; installation status unknown"}
@@ -358,7 +360,7 @@ func hostCheck(ctx context.Context, h host, peers bool) check {
 	if !h.Present {
 		return check{h.CLI, "skip", h.Name + " not installed"}
 	}
-	if h.Packages == "" && (h.CLI == "pi" || h.CLI == "omp") {
+	if h.Packages == "" && h.fromTmuxPlugin() {
 		return check{h.CLI, "warn", h.Version + "; " + noPackages}
 	}
 	status, note := pluginNote(h, peers)

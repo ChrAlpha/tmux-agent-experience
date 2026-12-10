@@ -591,7 +591,7 @@ test('offers the agents the computer has and its templates, and starts none it l
   }))
   await page.reload()
   await expect(sheet(page).locator('.lc-lacks')).toHaveText(
-    'None of Claude Code, Codex, Pi or oh-my-pi is on the PATH tmag runs with on localhost.',
+    'None of Claude Code, Codex, Pi, oh-my-pi or Antigravity CLI is on the PATH tmag runs with on localhost.',
   )
   await expect(agentToken(page)).toHaveAccessibleName('Agent, choose one')
   await agentToken(page).click()

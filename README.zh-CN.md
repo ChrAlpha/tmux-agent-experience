@@ -4,7 +4,7 @@
 
 让 tmux 知道你的 coding agents 正在做什么。
 
-照常在 tmux panes 中使用 Claude Code、Codex、Pi 和 oh-my-pi。看清谁在工作、等待回应或已经完成，也让 agents 发现彼此、发送任务并读取回复。tmux 还是 tmux，agent 还是 agent；tmag 只是它们之间的那根线。
+照常在 tmux panes 中使用 Claude Code、Codex、Pi、oh-my-pi 和 Antigravity CLI。看清谁在工作、等待回应或已经完成，也让 agents 发现彼此、发送任务并读取回复。tmux 还是 tmux，agent 还是 agent；tmag 只是它们之间的那根线。
 
 ## Agent 动态，一目了然
 
@@ -18,7 +18,7 @@
 
 ## 安装
 
-需要 Linux 或 macOS（amd64 或 arm64）、**tmux 3.2+**、[TPM](https://github.com/tmux-plugins/tpm)、`curl`，以及 Claude Code、Codex、Pi、oh-my-pi 中的任意一个或多个，或一个[自行向 tmag 报告](docs/declared-agents.md)的 agent。
+需要 Linux 或 macOS（amd64 或 arm64）、**tmux 3.2+**、[TPM](https://github.com/tmux-plugins/tpm)、`curl`，以及 Claude Code、Codex、Pi、oh-my-pi、Antigravity CLI 中的任意一个或多个，或一个[自行向 tmag 报告](docs/declared-agents.md)的 agent。
 
 ### 交给 agent 安装
 
@@ -36,9 +36,9 @@ Agent 会先征得你同意再修改 tmux 配置，随后安装插件、接入�
    set -g @plugin 'ChrAlpha/tmux-agent-experience'
    ```
 
-2. 按 `prefix + M-a`，通过已安装的各个 agent 自己的 plugin manager 接入；Pi 和 oh-my-pi 从插件目录安装 tmag 的 packages。tmag 使用已发布的 binary，并校验 checksum。
+2. 按 `prefix + M-a`，通过已安装的各个 agent 自己的 plugin manager 接入；Pi、oh-my-pi 和 Antigravity CLI 从插件目录安装 tmag 的 packages。tmag 使用已发布的 binary，并校验 checksum。
 
-3. 在 tmux 中启动新的 agent sessions。Codex 中通过 `/hooks` 批准 tmag 的 hooks，并通过 `/title` 启用 `thread-id`。Codex pane 会在第一个 prompt 后关联到对应 session。
+3. 在 tmux 中启动新的 agent sessions。Codex 中通过 `/hooks` 批准 tmag 的 hooks，并通过 `/title` 启用 `thread-id`。Codex 和 Antigravity CLI 的 pane 会在第一个 prompt 后关联到对应 session。
 
 **更新：** 按 `prefix + U`，再按 `prefix + M-a`。每次插件更新后，都需在新的 Codex session 中通过 `/hooks` 重新批准 hooks。
 

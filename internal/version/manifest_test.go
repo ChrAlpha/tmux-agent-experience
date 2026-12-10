@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"testing"
 	"time"
 
@@ -25,6 +26,8 @@ var manifests = []string{
 	"plugins/pi/tmag-peers/package.json",
 	"plugins/omp/tmag/package.json",
 	"plugins/omp/tmag-peers/package.json",
+	"plugins/agy/tmag/plugin.json",
+	"plugins/agy/tmag-peers/plugin.json",
 }
 
 // Every plugin manifest ships the binary's version.
@@ -184,6 +187,64 @@ func TestPiPackages(t *testing.T) {
 				t.Errorf("%s/package.json also has a %s manifest", dir, other)
 			}
 		}
+	}
+}
+
+// Antigravity CLI's plugins are named after their directories, which agy
+// plugin install copies under those names. tmag's hooks.json, at its root,
+// holds one named hook, tmag, which runs exactly binpath.HookCommand, with
+// the whole of hook.Deadline, on the events tmag maps, as agy reads them:
+// the tool events in a group matching every tool, the others in a flat
+// list. PostInvocation is left out: every hook holds up agy's loop.
+func TestAgyPlugins(t *testing.T) {
+	for _, name := range []string{"tmag", "tmag-peers"} {
+		var m struct{ Name string }
+		if err := json.Unmarshal(readRepo(t, filepath.Join("plugins", "agy", name, "plugin.json")), &m); err != nil || m.Name != name {
+			t.Errorf("plugins/agy/%s/plugin.json is named %q: %v", name, m.Name, err)
+		}
+	}
+	type command struct {
+		Type, Command string
+		Timeout       int
+	}
+	var doc map[string]map[string][]struct {
+		command
+		Matcher string
+		Hooks   []command
+	}
+	if err := json.Unmarshal(readRepo(t, "plugins/agy/tmag/hooks.json"), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc) != 1 || doc["tmag"] == nil {
+		t.Fatalf("hooks.json holds %d named hooks, want tmag alone", len(doc))
+	}
+	want := command{"command", binpath.HookCommand("agy"), 10}
+	if time.Duration(want.Timeout)*time.Second < hook.Deadline {
+		t.Errorf("timeout %d s is shorter than hook.Deadline", want.Timeout)
+	}
+	var events []string
+	for event, entries := range doc["tmag"] {
+		events = append(events, event)
+		for _, e := range entries {
+			commands := []command{e.command}
+			if event == "PreToolUse" || event == "PostToolUse" {
+				if e.Matcher != "*" || e.command != (command{}) {
+					t.Errorf("%s: %+v is no group matching every tool", event, e)
+				}
+				commands = e.Hooks
+			} else if e.Matcher != "" || e.Hooks != nil {
+				t.Errorf("%s: %+v is a group: agy reads a command there, and skips the whole file", event, e)
+			}
+			for _, c := range commands {
+				if c != want {
+					t.Errorf("%s: %+v", event, c)
+				}
+			}
+		}
+	}
+	slices.Sort(events)
+	if want := []string{"PostToolUse", "PreInvocation", "PreToolUse", "SessionStart", "Stop"}; !slices.Equal(events, want) {
+		t.Errorf("hooks.json hooks %v, want %v", events, want)
 	}
 }
 

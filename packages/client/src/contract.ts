@@ -381,7 +381,7 @@ export interface ResumeDoc {
 }
 
 /** The agents `start` runs by name. */
-export const startable = ['claude', 'codex', 'pi', 'omp'] as const
+export const startable = ['claude', 'codex', 'pi', 'omp', 'agy'] as const
 
 /** The keys the page's bar presses, by tmux's names. */
 export type Key =
