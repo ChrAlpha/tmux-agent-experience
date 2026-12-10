@@ -68,7 +68,6 @@ Usage:
   tmag wait     [<target>...] [--asked] [--all] [--for STATES] [--timeout D] [--json]
                                                wait for a state (default idle,blocked), or for
                                                the agents you asked to answer; any, or --all
-  tmag status   [--tmux] [--server S]          one-line summary for the status line
   tmag prune    [--server S]                   reconcile panes with the sessions
   tmag jump     [--client C] [--server S] [--from %N] [--json]
                                                go to the agent waiting longest
@@ -244,8 +243,6 @@ func (a *app) run(args []string) int {
 		return a.cmdAnswerHook(rest)
 	case "wait":
 		return a.cmdWait(rest)
-	case "status":
-		return a.cmdStatus(rest)
 	case "prune":
 		return a.cmdPrune(rest)
 	case "jump":

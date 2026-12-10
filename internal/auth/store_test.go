@@ -134,6 +134,45 @@ func TestAuthorizationDirectoryIsIndependentOfRealm(t *testing.T) {
 	}
 }
 
+// A store of version 1, as tmag wrote it before, holds no pairing: its
+// credentials authenticate as they are, and the next write makes it version 2.
+func TestReadsAStoreOfVersionOne(t *testing.T) {
+	ctx := context.Background()
+	s := Store{Dir: t.TempDir()}
+	desk, err := s.Issue(ctx, "desk", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.Dir, "credentials.json")
+	read := func() map[string]any {
+		t.Helper()
+		var d map[string]any
+		b, _ := os.ReadFile(path)
+		if err := json.Unmarshal(b, &d); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	d := read()
+	if d["version"] != 2.0 {
+		t.Fatalf("a store is written as version %v", d["version"])
+	}
+	d["version"] = 1
+	b, _ := json.Marshal(d)
+	if err := os.WriteFile(path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if g, err := s.Authenticate(ctx, desk.Token); err != nil || g.ID() != desk.ID {
+		t.Fatalf("a credential of a store of version 1: %v", err)
+	}
+	if _, err := s.Issue(ctx, "phone", 0); err != nil {
+		t.Fatal(err)
+	}
+	if v := read()["version"]; v != 2.0 {
+		t.Fatalf("a store of version 1 is written again as version %v", v)
+	}
+}
+
 // A credential pairs a device on its own account: revoking it revokes what
 // it paired, and what that paired, and its open invitation; what it pairs
 // lives no longer than it does; and a credential revoked or expired pairs
@@ -160,34 +199,19 @@ func TestRevokingRevokesWhatItPaired(t *testing.T) {
 		}
 		return c
 	}
-	version := func() int {
-		t.Helper()
-		var d database
-		b, _ := os.ReadFile(filepath.Join(s.Dir, "credentials.json"))
-		if err := json.Unmarshal(b, &d); err != nil {
-			t.Fatal(err)
-		}
-		return d.Version
-	}
 	desk, err := s.Issue(ctx, "desk", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version() != 1 {
-		t.Fatalf("a store that holds no pairing is version %d", version())
-	}
 	invited, err := s.PairAs(ctx, grant(desk), "phone")
-	if err != nil || version() != 2 {
-		t.Fatalf("a store whose open invitation a credential made is version %d, %v", version(), err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	phone := redeem(invited, nil)
 	tablet := redeem(s.PairAs(ctx, grant(phone), "tablet"))
 	laptop := redeem(s.Pair(ctx, "laptop", 0))
 	if phone.PairedBy != desk.ID || tablet.PairedBy != phone.ID || laptop.PairedBy != "" {
 		t.Fatalf("paired by %q, %q, %q", phone.PairedBy, tablet.PairedBy, laptop.PairedBy)
-	}
-	if version() != 2 {
-		t.Fatalf("a store that holds who paired whom is version %d", version())
 	}
 	open, err := s.PairAs(ctx, grant(tablet), "watch")
 	if err != nil {
@@ -198,8 +222,8 @@ func TestRevokingRevokesWhatItPaired(t *testing.T) {
 		t.Fatalf("revoked with desk: %v, %v", paired, err)
 	}
 	_, list, _ := s.List(ctx)
-	if len(list) != 1 || list[0].ID != laptop.ID || version() != 1 {
-		t.Fatalf("left %+v, version %d", list, version())
+	if len(list) != 1 || list[0].ID != laptop.ID {
+		t.Fatalf("left %+v", list)
 	}
 	if _, err := s.Redeem(ctx, open.Code); !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("an invitation of a revoked credential redeemed: %v", err)

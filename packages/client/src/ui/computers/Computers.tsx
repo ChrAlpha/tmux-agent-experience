@@ -156,10 +156,10 @@ function leave(c: Computer) {
 
 // Machine is one computer: whether it answers, with which tmag, how many
 // sessions it runs and where the page reaches it; and the way to forget it.
-// One that serves its credentials revokes this device's first, with the
-// devices it paired, which the confirmation names as the devices read again
-// when it opens show; one that does not, or that could not, leaves that to
-// the person, in the terminal there, and says why it could not as it does.
+// One the page works with revokes this device's first, with the devices it
+// paired, which the confirmation names as the devices read again when it
+// opens show; one it does not, or that could not, leaves that to the
+// person, in the terminal there, and says why it could not as it does.
 function Machine({ c }: { c: Computer }) {
   const s = state(c)
   const manages = c.serves.value
@@ -251,9 +251,9 @@ function Machine({ c }: { c: Computer }) {
   )
 }
 
-// Access is who a computer admits: the devices, where it serves its
-// credentials, read when they show and again once its watch delivers; else
-// the credential this device holds there.
+// Access is who a computer admits: the devices, where the page works with
+// it, read when they show and again once its watch delivers; else the
+// credential this device holds there.
 function Access({ c, several }: { c: Computer; several: boolean }) {
   const manages = c.serves.value
   const live = c.live.value
@@ -271,30 +271,22 @@ function Access({ c, several }: { c: Computer; several: boolean }) {
   )
 }
 
-// ThisDevice is the credential this device holds on a computer that does
-// not serve its credentials, or has not said yet what it serves, with the id
-// tmag auth names it by there; one that said so pairs and revokes devices in
-// its terminal only.
+// ThisDevice is the credential this device holds on a computer the page
+// does not work with, or has not heard from yet, with the id tmag auth names
+// it by there.
 function ThisDevice({ c }: { c: Computer }) {
   return (
-    <>
-      <ul class="cgroup">
-        <li class="crow this-device">
-          <span class="crow-main">
-            <span class="crow-t">
-              <span class="label">{c.credential.label}</span>
-              <span class="pill">this device</span>
-            </span>
-            <span class="crow-s mono">{c.credential.id}</span>
+    <ul class="cgroup">
+      <li class="crow this-device">
+        <span class="crow-main">
+          <span class="crow-t">
+            <span class="label">{c.credential.label}</span>
+            <span class="pill">this device</span>
           </span>
-        </li>
-      </ul>
-      {c.info.value && (
-        <p class="fld-note">
-          Its devices are paired and revoked in its terminal, with <span class="mono">tmag auth</span>.
-        </p>
-      )}
-    </>
+          <span class="crow-s mono">{c.credential.id}</span>
+        </span>
+      </li>
+    </ul>
   )
 }
 

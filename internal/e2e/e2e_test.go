@@ -1069,7 +1069,7 @@ func TestCodexDaemonSessions(t *testing.T) {
 
 	// Showing another thread moves the pane to it.
 	h.tmux("select-pane", "-t", byID, "-T", codexTitle("other", sidC))
-	h.tmag("", "status") // any reconciliation records the move
+	h.tmag("", "prune") // any reconciliation records the move
 	if _, s := h.waitPane(byID, "blocked", "title-id"); s.ID != sidC {
 		t.Fatalf("pane shows %s after switching threads", s.ID)
 	}
@@ -1083,7 +1083,7 @@ func TestCodexDaemonSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = d.cmd.Wait()
-	h.tmag("", "status")
+	h.tmag("", "prune")
 	for _, id := range []string{sidB, sidC} {
 		if got := h.eventNames(id); !strings.Contains(got, "Exit:") {
 			t.Fatalf("%s events after the daemon exited: %s", id, got)
@@ -1982,9 +1982,9 @@ func TestStaleAttachmentIsClearedForTmuxDisplays(t *testing.T) {
 	// Pane borders and the picker read @tmag_* options straight from tmux,
 	// checking only that the pane still runs a command of the recorded name.
 	for trigger, clear := range map[string]func(h *harness){
-		"status job": func(h *harness) {
-			if r := h.tmag("", "status", "--tmux"); r.code != 0 {
-				h.t.Fatalf("status: %d %s", r.code, r.out)
+		"prune": func(h *harness) {
+			if r := h.tmag("", "prune"); r.code != 0 {
+				h.t.Fatalf("prune: %d %s", r.code, r.out)
 			}
 		},
 		"another agent's hook": func(h *harness) {
