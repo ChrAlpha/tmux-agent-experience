@@ -64,8 +64,8 @@ tmux set-option -g @tmag-worktrees "$(option @tmag-worktrees .worktrees)"
 # A pane is live only while its agent still runs in it: a dead pane retained by
 # remain-on-exit, a pane another program took, and a pane of the same name that
 # replaced an agent without its exit all show nothing. A same-name replacement
-# is cleared at the next reconciling read (a session start or end hook, tmag
-# status, prune or the picker), not by a tool hook or the pure status format.
+# is cleared at the next reconciling read (a session start or end hook, prune
+# or the picker), not by a tool hook or the pure status format.
 live='#{&&:#{@tmag_state},#{==:#{pane_current_command}|#{pane_dead},#{@tmag_cmd}|0}}'
 
 # A pane's live state, for pane-border-format and friends.

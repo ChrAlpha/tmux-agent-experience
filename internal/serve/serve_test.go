@@ -78,13 +78,8 @@ func TestAdmissionAndIndependentContract(t *testing.T) {
 	if !strings.Contains(info.Body.String(), Schema) || !strings.Contains(info.Body.String(), "instance") {
 		t.Fatal("missing public contract discovery")
 	}
-	if !strings.Contains(info.Body.String(), `"send"`) {
-		t.Fatal("send is not among the operations")
-	}
-	for _, path := range []string{"/app.js", "/", "/api/machines"} {
-		if got := call(s, "GET", path, "", c.Token, "", ""); got.Code != 404 {
-			t.Errorf("client route %s is still served", path)
-		}
+	if got := call(s, "GET", "/", "", c.Token, "", ""); got.Code != 404 {
+		t.Errorf("serve without a page serves / (%d)", got.Code)
 	}
 	preflight := call(s, "OPTIONS", "/v2/act", "", "", "box.example", "https://client.example")
 	if preflight.Code != 204 || preflight.Header().Get("Access-Control-Allow-Origin") != "https://client.example" {

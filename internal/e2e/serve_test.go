@@ -141,7 +141,7 @@ func TestServeGivesThePageAndJumps(t *testing.T) {
 		b, _ := io.ReadAll(res.Body)
 		return res.StatusCode, string(b)
 	}
-	if code, body := get("/v2/info", issued.Token); code != http.StatusOK || !strings.Contains(body, `"jump"`) {
+	if code, body := get("/v2/info", issued.Token); code != http.StatusOK {
 		t.Fatalf("info: %d %s", code, body)
 	}
 	if code, body := act(`{"verb":"jump","target":"` + sidA + `"}`); code != 422 || !strings.Contains(body, `"code":"not_found"`) {

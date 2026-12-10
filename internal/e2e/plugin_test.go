@@ -169,7 +169,7 @@ func TestPluginInstallsBinaryAndSetsUp(t *testing.T) {
 }
 
 // The status line counts panes, not sessions: the same session in two panes
-// counts twice, while `tmag status` counts the session once.
+// counts twice.
 func TestStatusFormatCountsPanes(t *testing.T) {
 	h := start(t)
 	h.tmux("set-option", "-g", "status-right", "#{tmag_status}")
@@ -178,10 +178,6 @@ func TestStatusFormatCountsPanes(t *testing.T) {
 	second := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1"}, "sh", "-c", filepath.Join(bin, "claude")+"; exec sleep 600")
 	h.waitPane(first, "idle", "process")
 	h.waitPane(second, "idle", "process")
-	sock := h.tmux("display-message", "-p", "#{socket_path}")
-	if r := h.tmag("", "status", "--server", sock); strings.TrimSpace(r.out) != "1 idle" {
-		t.Fatalf("tmag status = %q", r.out)
-	}
 	right := h.tmux("show-option", "-gqv", "status-right")
 	if got := h.tmux("display-message", "-p", right); strings.TrimSpace(got) != "2 idle" {
 		t.Fatalf("status line = %q", got)
@@ -190,9 +186,6 @@ func TestStatusFormatCountsPanes(t *testing.T) {
 	h.waitPane(first, "blocked", "process")
 	if r := h.tmag("", "prune"); r.code != 0 {
 		t.Fatalf("prune: %d %s", r.code, r.out)
-	}
-	if r := h.tmag("", "status", "--server", sock); strings.TrimSpace(r.out) != "1 blocked" {
-		t.Fatalf("tmag status after block = %q", r.out)
 	}
 	if got := h.tmux("display-message", "-p", right); !strings.HasPrefix(got, "#[fg=red,bold]2 blocked#[default]") {
 		t.Fatalf("styled status line = %q", got)
@@ -321,7 +314,7 @@ func TestDoctorNamesTmuxOptionsThatUndoAlerts(t *testing.T) {
 	}
 }
 
-func TestJumpAndStatus(t *testing.T) {
+func TestJump(t *testing.T) {
 	h := start(t)
 	sock := h.tmux("display-message", "-p", "#{socket_path}")
 	blocked := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1"}, filepath.Join(bin, "claude"))
@@ -336,9 +329,6 @@ func TestJumpAndStatus(t *testing.T) {
 	}
 	if r := h.tmag("", "jump", "--server", sock, "--from", blocked); strings.TrimSpace(r.out) != sock+":"+idle {
 		t.Fatalf("jump from the blocked pane = %q, want %s", r.out, idle)
-	}
-	if r := h.tmag("", "status", "--server", sock); strings.TrimSpace(r.out) != "1 blocked · 1 idle" {
-		t.Fatalf("status = %q", r.out)
 	}
 }
 

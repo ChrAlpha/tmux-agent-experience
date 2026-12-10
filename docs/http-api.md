@@ -59,7 +59,7 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 
 | Method/path | Input | Result |
 | --- | --- | --- |
-| GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, supported operation names, `keys`, every key a keys action presses (the named keys, then each printable ASCII character but space, `!` to `~`), and `notify`: true when serve's tmux server tells the person of alerts away from the terminal, its `@tmag-notify` set and its `@tmag-alert` naming an alert, false when it does not, and absent when serve could not read those options; never the command, which may hold a secret |
+| GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, `keys`, every key a keys action presses (the named keys, then each printable ASCII character but space, `!` to `~`), and `notify`: true when serve's tmux server tells the person of alerts away from the terminal, its `@tmag-notify` set and its `@tmag-alert` naming an alert, false when it does not, and absent when serve could not read those options; never the command, which may hold a secret |
 | GET /v2/list | optional calls=1 | `list --json`; with calls=1, `list --json --calls`: each session also carries `calls`, the tool calls it runs as inspect gives them, an empty array when none, and `title`, what its first pane's title says it works on, as inspect gives it, and the document `at`, when tmag read them: no event reports them, so a client reads them here for every session at once |
 | GET /v2/inspect | target | `inspect --json`; for a session, `calls` lists the tool calls it runs, oldest first, each its `tool`, the subagent that called it as `agent`, and `since`, when tmag saw it start: no event reports them, so a client reads them here |
 | GET /v2/request | target, request | `request --json` |
@@ -146,8 +146,7 @@ redeemed once. Its optional `--ttl` controls the issued credential's lifetime.
 There is one invitation at a time: a new one replaces it. One that
 `/v2/credentials/pair` makes pairs the device that redeems it by the request's
 credential, as `paired_by` names it; its credential lives as long as that
-one, until revoked. An older tmag refuses an authorization store that records
-who paired whom, rather than drop that record.
+one, until revoked.
 Revoking a credential revokes those it paired, and those they paired, and its
 open invitation, so a device whose token was taken keeps none of what that
 token paired. Invalid, consumed or expired invitations, and those whose
