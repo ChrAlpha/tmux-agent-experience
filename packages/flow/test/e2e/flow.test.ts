@@ -728,12 +728,8 @@ exec ${join(w.bin, 'agents', 'pi')} "$@"
     )
   })
 
-  it('names the windows it starts, when tmag can', async (t) => {
+  it('names the windows it starts', async () => {
     w = new World()
-    if (!/tmag start\b[^\n]*--name NAME/.test(execFileSync(join(w.bin, 'tmag'), ['--help'], { encoding: 'utf8' }))) {
-      t.skip('this tmag names no windows')
-      return
-    }
     const r = await w.person(`tmag-flow start ${plan('pair')} --run n1`)
     assert.equal(r.code, 0, r.out)
     const windows = w.tmux('list-windows', '-F', '#{window_name}').split('\n')

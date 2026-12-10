@@ -103,12 +103,17 @@ pnpm build                                          # dist/, what the package sh
   (`flow-release.yml`), never as the repository's latest release. npm takes
   it through trusted publishing, from that workflow file by name: renaming
   it needs the same change in the package's trusted publisher on npmjs.com.
+- `minimum` in `src/main.ts` is the tmag release tmag-flow needs, and
+  README.md names it (a test keeps them equal). A release names the latest
+  tmag release, and tmag's code at the release commit is that release's
+  (`flow-release.yml` checks it), so the end-to-end tests ran against
+  exactly it: release tmag first. tmag-flow keeps no code for an older tmag.
 
 ## Testing
 
-- `test/e2e/world.ts` builds tmag and its fake agent from this repository, or
-  the checkout `TMAG_SRC` names, runs a tmux server of its own under a
-  temporary `TMUX_TMPDIR`, and runs `tmag-flow` as a person in its windows.
+- `test/e2e/world.ts` builds tmag and its fake agent from this repository,
+  runs a tmux server of its own under a temporary `TMUX_TMPDIR`, and runs
+  `tmag-flow` as a person in its windows.
   Never point a test at the developer's tmux server, agents or tmag state.
 - The fake agent answers each prompt with `answered: ` and the prompt's last
   line. Its templates give each start a session id of its own; `FAKE_SLOW`
@@ -118,5 +123,5 @@ pnpm build                                          # dist/, what the package sh
   tmag-flow (`is the agent whose tool runs it`).
 - `TMAG_FLOW_CLI` runs the end-to-end tests against an installed package.
 - CI (`ci.yml`'s flow jobs) runs the end-to-end tests on Linux and macOS
-  against the oldest tmag README names and tmag of the same commit, and once
-  against the packed package.
+  against tmag of the same commit, the Linux run against the packed
+  package.

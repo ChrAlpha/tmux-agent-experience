@@ -126,7 +126,6 @@ describe('revision evidence', () => {
       budget: { concurrency: 1, agents: 1, askTimeout: 60_000 },
       deadline: undefined,
       caller: null,
-      startName: false,
       say: () => {},
     })
   }
@@ -402,7 +401,6 @@ describe('a role whose agent shows no session yet', () => {
       budget: { concurrency: 1, agents: 4, askTimeout: 60_000 },
       deadline: undefined,
       caller: null,
-      startName: false,
       say: () => {},
     })
     const flow = rt.flow()
@@ -449,7 +447,6 @@ describe('a role whose agent shows no session yet', () => {
       budget: { concurrency: 1, agents: 4, askTimeout: 60_000 },
       deadline: undefined,
       caller: null,
-      startName: false,
       say: () => {},
     })
     const flow = rt.flow()
