@@ -66,7 +66,7 @@ type StartOptions struct {
 
 // Started is what a start opened: the agent's pane, the session it shows,
 // and the delivery of its first prompt, if one went through tmag's verbs
-// (Codex takes its first prompt with its command). A resume opened the
+// (Codex and Antigravity CLI take theirs with their command). A resume opened the
 // agent's picker, which shows no session yet.
 type Started struct {
 	Pane     eventlog.PaneRef `json:"pane"`
@@ -77,10 +77,15 @@ type Started struct {
 	Delivery *Delivery        `json:"-"`
 }
 
-// codexFirst is the first prompt tmag gives a Codex it starts, with its
-// command: Codex shows its session only from its first prompt, so its task
-// follows, through send, once it does.
-const codexFirst = "tmag started you in this tmux window. Reply ready, and wait for the next prompt."
+// firstPrompt is the first prompt tmag gives, with its command, an agent
+// it starts that shows its session only from its first prompt, as Codex
+// and Antigravity CLI do; its task follows, through send, once that turn
+// ends.
+const firstPrompt = "tmag started you in this tmux window. Reply ready, and wait for the next prompt."
+
+// firstPrompts are what such an agent's command takes before its first
+// prompt.
+var firstPrompts = map[string]string{proc.Codex: "--", proc.Agy: "-i"}
 
 // Start opens a window for the agent o names in o.Dir, waits until its pane
 // shows its session, logs the Start event, and gives it o.Text as send
@@ -156,8 +161,9 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 			return Started{}, err
 		}
 	}
-	if agent == proc.Codex && !o.Resume {
-		command += " -- " + tmux.Quote(codexFirst)
+	first, unshown := firstPrompts[agent]
+	if unshown && !o.Resume {
+		command += " " + first + " " + tmux.Quote(firstPrompt)
 	}
 	taken := fmt.Errorf("%w: a window of tmux session %s is named %s already, and a name names one window", errUsage, here.Session, o.Name)
 	if o.Name != "" && o.Worktree != "" {
@@ -228,7 +234,7 @@ func Start(ctx context.Context, log *eventlog.Log, o StartOptions) (Started, err
 	if text == "" {
 		return st, nil
 	}
-	if agent == proc.Codex {
+	if unshown {
 		// Its task waits for the turn of its first prompt to end; the pane
 		// may show the session before that turn starts.
 		if _, err := Wait(ctx, store, st.Session, WaitOptions{States: []string{adapter.Idle}, Turned: true}); err != nil {
@@ -358,6 +364,7 @@ func startCommand(ctx context.Context, srv tmux.Server, o StartOptions, dir stri
 // there, in Claude Code 2.1.332, Codex 0.172, Pi 1.7.0 and oh-my-pi
 // 18.18.6. Codex's is a subcommand, after which it still takes the options
 // a template gives before it, as -c and --no-daemon were seen to.
+// Antigravity CLI 1.5 resumes only a conversation its command names.
 var resumes = map[string]string{proc.Claude: "--resume", proc.Codex: "resume", proc.Pi: "--resume", proc.OMP: "--resume"}
 
 // resumeCommand is command, the agent's own or a template's, made to open

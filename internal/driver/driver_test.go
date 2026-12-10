@@ -28,6 +28,10 @@ func TestSendPlan(t *testing.T) {
 		{"a working Codex in a pane is busy", "codex", "terminal", Agent, false, false, Plan{Busy: true}},
 		{"the Codex daemon takes every prompt", "codex", "service", Person, false, true, Plan{Try: svc}},
 		{"the Codex daemon takes an agent's wait", "codex", "service", Agent, true, false, Plan{Try: svc}},
+		{"a person's idle agy prompt is typed", "agy", "terminal", Person, false, true, Plan{Try: pane}},
+		{"an agent's idle agy wait is typed", "agy", "terminal", Agent, true, true, Plan{Try: pane}},
+		{"a working agy is busy", "agy", "terminal", Person, false, false, Plan{Busy: true}},
+		{"agy serving a program takes no prompt", "agy", "service", Agent, false, true, Plan{}},
 		{"a person's working Pi prompt goes to its inbox", "pi", "terminal", Person, false, false, Plan{Try: inbox, Busy: true}},
 		{"an agent's idle oh-my-pi prompt tries its inbox, then the pane", "omp", "terminal", Agent, false, true, Plan{Try: []string{Inbox, Pane}}},
 		{"Pi serving a program takes no prompt", "pi", "service", Agent, false, true, Plan{}},
@@ -59,6 +63,8 @@ func TestInterruptPlanAndAnswerChannel(t *testing.T) {
 		{"pi", "service", nil, ""},
 		{"omp", "terminal", []string{Pane}, ""},
 		{"omp", "service", nil, ""},
+		{"agy", "terminal", []string{Pane}, ""},
+		{"agy", "service", nil, ""},
 		{"gemini", "terminal", []string{Inbox}, ""},
 		{"gemini", "service", nil, ""},
 		{"bash", "terminal", nil, ""},
@@ -80,6 +86,7 @@ func TestTurnsChannel(t *testing.T) {
 		{"gemini", "service", ""},
 		{"claude", "terminal", ""},
 		{"pi", "terminal", ""},
+		{"agy", "terminal", ""},
 	} {
 		if got := TurnsChannel(c.agent, c.runtime); got != c.want {
 			t.Errorf("TurnsChannel(%s, %s) = %q, want %q", c.agent, c.runtime, got, c.want)
@@ -100,6 +107,8 @@ func TestCapabilities(t *testing.T) {
 		{"pi", "service", nil},
 		{"omp", "terminal", []string{Send, Interrupt}},
 		{"omp", "service", nil},
+		{"agy", "terminal", []string{Send, Interrupt}},
+		{"agy", "service", nil},
 		{"gemini", "terminal", []string{Send, Interrupt}},
 		{"gemini", "service", nil},
 	} {
@@ -111,7 +120,7 @@ func TestCapabilities(t *testing.T) {
 			t.Errorf("%s %s takes %v, want %v", c.agent, c.runtime, got, c.want)
 		}
 	}
-	for agent, reports := range map[string]bool{"claude": false, "codex": true, "pi": true, "omp": true, "gemini": true} {
+	for agent, reports := range map[string]bool{"claude": false, "codex": true, "pi": true, "omp": true, "agy": false, "gemini": true} {
 		if ReportsInterrupt(agent) != reports {
 			t.Errorf("ReportsInterrupt(%s) = %v", agent, !reports)
 		}

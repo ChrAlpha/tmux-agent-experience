@@ -19,13 +19,15 @@ import (
 const sock = "/tmp/tmux-1/default"
 
 // callers is a world with a Claude Code pane, a person's pane, an oh-my-pi
-// pane and a Codex daemon outside them, each running a tmag command.
+// pane, an Antigravity CLI pane and a Codex daemon outside them, each
+// running a tmag command.
 func callers() (View, *attach.World) {
 	w := &attach.World{
 		Panes: []tmux.Pane{
 			{Server: sock, ID: "%1", PID: 10, Command: "claude"},
 			{Server: sock, ID: "%2", PID: 30, Command: "zsh"},
 			{Server: sock, ID: "%3", PID: 40, Command: "omp"},
+			{Server: sock, ID: "%4", PID: 50, Command: "agy"},
 		},
 		Proc: proc.NewTable([]proc.Process{
 			{PID: 1, Comm: "init"},
@@ -46,6 +48,11 @@ func callers() (View, *attach.World) {
 			{PID: 40, PPID: 1, Comm: "zsh"},
 			{PID: 41, PPID: 40, Comm: "omp", Args: "omp", Start: "o"},
 			{PID: 42, PPID: 41, Comm: "tmag"},
+			// Antigravity CLI in %4 runs its tool's command in bash.
+			{PID: 50, PPID: 1, Comm: "zsh"},
+			{PID: 51, PPID: 50, Comm: "agy", Args: "agy", Start: "a"},
+			{PID: 52, PPID: 51, Comm: "bash"},
+			{PID: 53, PPID: 52, Comm: "tmag"},
 		}),
 	}
 	recs := []session.Record{
@@ -53,6 +60,7 @@ func callers() (View, *attach.World) {
 		{Agent: proc.Codex, ID: "th1", Main: adapter.Working, Subagents: []string{"sub1"}, Host: session.Host{PID: 20, Start: "d", Role: proc.Service}},
 		{Agent: proc.Codex, ID: "th2", Main: adapter.Idle, Host: session.Host{PID: 20, Start: "d", Role: proc.Service}},
 		{Agent: proc.OMP, ID: "o1", Main: adapter.Working, Host: session.Host{PID: 41, Start: "o", Role: proc.Terminal}},
+		{Agent: proc.Agy, ID: "c1", Main: adapter.Working, Subagents: []string{"c2"}, Host: session.Host{PID: 51, Start: "a", Role: proc.Terminal}},
 	}
 	return Build(w, recs), w
 }
@@ -84,6 +92,11 @@ func TestCallerIsProvenByAncestry(t *testing.T) {
 		{"codex with claude's variable", 23, map[string]string{"CLAUDE_CODE_SESSION_ID": "th1"}, Caller{By: &eventlog.Actor{Agent: proc.Codex}}},
 		{"oh-my-pi naming its session", 42, map[string]string{"PI_SESSION_ID": "o1"}, Caller{Pane: pane("%3"), By: &eventlog.Actor{Agent: proc.OMP, Session: "o1"}}},
 		{"oh-my-pi naming another", 42, map[string]string{"PI_SESSION_ID": "s1"}, Caller{Pane: pane("%3"), By: &eventlog.Actor{Agent: proc.OMP}}},
+		// Antigravity CLI names the conversation whose call runs the
+		// command: a subagent's is its own, under its root's session.
+		{"agy", 53, map[string]string{"ANTIGRAVITY_CONVERSATION_ID": "c1"}, Caller{Pane: pane("%4"), By: &eventlog.Actor{Agent: proc.Agy, Session: "c1"}}},
+		{"agy subagent", 53, map[string]string{"ANTIGRAVITY_CONVERSATION_ID": "c2"}, Caller{Pane: pane("%4"), By: &eventlog.Actor{Agent: proc.Agy, Session: "c1", Subagent: "c2"}}},
+		{"agy naming another", 53, map[string]string{"ANTIGRAVITY_CONVERSATION_ID": "o1"}, Caller{Pane: pane("%4"), By: &eventlog.Actor{Agent: proc.Agy}}},
 	} {
 		if got := identify(v, w, c.pid, env(c.vars), nil); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v (by %+v), want %+v (by %+v)", c.name, got, got.By, c.want, c.want.By)

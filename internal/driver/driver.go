@@ -21,8 +21,8 @@ var Verbs = []string{Send, Interrupt, Answer}
 // Channels a verb travels by.
 const (
 	// Pane types into the one pane that shows the session: the only input of
-	// an interactive Claude Code, Pi or oh-my-pi session and of Codex run
-	// with --no-daemon.
+	// an interactive Claude Code, Pi, oh-my-pi or Antigravity CLI session and
+	// of Codex run with --no-daemon.
 	Pane = "pane"
 	// Service talks to the agent service the session runs in: the Codex
 	// daemon's control socket.
@@ -70,9 +70,12 @@ type Plan struct {
 // state, and through the pane while the session is idle. A person's or
 // owner's prompt keeps the person's authority: typed through the pane while
 // idle or for a turn of its own, and through the session's channel while it
-// works. A session in a service has no pane: a Codex daemon takes prompts
-// itself, Claude Code's supervisor through the session's inbox, and Pi or
-// oh-my-pi serving a program none.
+// works. Codex in a pane and Antigravity CLI have no such channel: their
+// pane takes a prompt only while they are idle (Antigravity CLI queues one
+// typed while it works, and an interrupt puts it back in its prompt box
+// unsent). A session in a service has no pane: a Codex daemon takes
+// prompts itself, Claude Code's supervisor through the session's inbox,
+// and Pi, oh-my-pi or Antigravity CLI serving a program none.
 func SendPlan(agent, runtime string, caller Caller, wait, idle bool) Plan {
 	if proc.Declarable(agent) {
 		return declared(runtime)
@@ -88,7 +91,7 @@ func SendPlan(agent, runtime string, caller Caller, wait, idle bool) Plan {
 	}
 	var try []string
 	switch agent {
-	case proc.Codex:
+	case proc.Codex, proc.Agy:
 		if idle {
 			try = []string{Pane}
 		}
@@ -127,7 +130,7 @@ func InterruptPlan(agent, runtime string) Plan {
 	switch agent {
 	case proc.Pi:
 		return Plan{Try: []string{Inbox, Pane}}
-	case proc.Claude, proc.Codex, proc.OMP:
+	case proc.Claude, proc.Codex, proc.OMP, proc.Agy:
 		return Plan{Try: []string{Pane}}
 	}
 	return Plan{}
@@ -169,8 +172,8 @@ func AnswerChannel(agent, runtime string) string {
 // hooks. Codex does (Interrupt), and so do Pi and oh-my-pi, whose aborted
 // runs end as any other, and a declared agent, whose inbox stops a turn only
 // as its Stop or Interrupt then reports; Claude Code reports nothing, not
-// even its idle notification, so tmag records the interrupt it delivered
-// itself.
+// even its idle notification, and Antigravity CLI ends an interrupted turn
+// without a hook, so tmag records the interrupt it delivered itself.
 func ReportsInterrupt(agent string) bool {
 	return agent == proc.Codex || agent == proc.Pi || agent == proc.OMP || proc.Declarable(agent)
 }
