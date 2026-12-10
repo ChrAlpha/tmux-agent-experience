@@ -36,6 +36,15 @@ func agyTurns(t *testing.T, h *harness, sid, n string) []transcript.Turn {
 	return doc.Turns
 }
 
+// agyAnswered waits until the session in pane has answered line, its first
+// prompt: Antigravity CLI reports its start right before that prompt's
+// turn, so its pane shows it idle a moment before the turn runs.
+func agyAnswered(t *testing.T, h *harness, pane, sid, line string) (query.Pane, query.Session) {
+	t.Helper()
+	lastReply(t, h, sid, line)
+	return h.waitPane(pane, "idle", "process")
+}
+
 // heldNowhere fails if anything under tmag's state directory holds text.
 func heldNowhere(t *testing.T, h *harness, text string) {
 	t.Helper()
@@ -76,7 +85,7 @@ func TestAgyShowsItsSessionInItsPane(t *testing.T) {
 	f.agrees(h)
 
 	h.tmux("send-keys", "-t", pane, "count the zebras", "Enter")
-	p, s := h.waitPane(pane, "idle", "process")
+	p, s := agyAnswered(t, h, pane, sidA, "count the zebras")
 	if s.ID != sidA || s.Agent != "agy" || s.Runtime != "terminal" || p.Command != "agy" || p.View != "main" || s.Turn != "1" ||
 		!slices.Equal(s.Capabilities, []string{"send", "interrupt"}) || len(s.Subagents) != 0 {
 		t.Fatalf("pane %+v shows %+v", p, s)
@@ -170,7 +179,7 @@ func TestAgyInterruptThroughThePane(t *testing.T) {
 	f := h.follow()
 	out := filepath.Join(h.dir, "a")
 	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_KEYS": "1", "FAKE_TURN_MS": "300"}, filepath.Join(bin, "agy"), "-i", "hello")
-	h.waitPane(pane, "idle", "process")
+	agyAnswered(t, h, pane, sidA, "hello")
 	if r := h.tmag("", "interrupt", sidA[:8]); r.code != 3 || !strings.Contains(r.out, "idle") {
 		t.Fatalf("interrupt an idle agent: %d %s", r.code, r.out)
 	}
@@ -235,8 +244,8 @@ func TestAgyToolProvesItsCaller(t *testing.T) {
 	outA, outB := filepath.Join(h.dir, "a"), filepath.Join(h.dir, "b")
 	a := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": outA, "FAKE_HOOKS": "1", "FAKE_KEYS": "1", "FAKE_TURN_MS": "300"}, filepath.Join(bin, "agy"), "-i", "hello")
 	b := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidB, "FAKE_OUT": outB, "FAKE_HOOKS": "1", "FAKE_KEYS": "1", "FAKE_TURN_MS": "300"}, filepath.Join(bin, "agy"), "-i", "hello")
-	h.waitPane(a, "idle", "process")
-	h.waitPane(b, "idle", "process")
+	agyAnswered(t, h, a, sidA, "hello")
+	agyAnswered(t, h, b, sidB, "hello")
 	tools := func() []string {
 		lines, _ := os.ReadFile(outA)
 		var got []string
@@ -408,7 +417,7 @@ func TestAgySubagentRunsUntilItsStop(t *testing.T) {
 	f := h.follow()
 	out := filepath.Join(h.dir, "a")
 	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_KEYS": "1", "FAKE_TURN_MS": "300"}, filepath.Join(bin, "agy"), "-i", "hello")
-	h.waitPane(pane, "idle", "process")
+	agyAnswered(t, h, pane, sidA, "hello")
 	sub, transcriptA := sidA+"-sub", agyTranscriptOf(h.dir, sidA)
 
 	if r := h.tmag("", "send", sidA[:8], "subagent"); r.code != 0 {
@@ -455,7 +464,7 @@ func TestAgyResumedConversationShowsAtItsFirstPrompt(t *testing.T) {
 	out := filepath.Join(h.dir, "a")
 	env := map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_KEYS": "1", "FAKE_TURN_MS": "300"}
 	pane := h.spawn(h.dir, env, filepath.Join(bin, "agy"), "-i", "hello")
-	h.waitPane(pane, "idle", "process")
+	agyAnswered(t, h, pane, sidA, "hello")
 	h.tmux("send-keys", "-t", pane, "/quit", "Enter")
 	h.eventually("the session's end with its process", func() bool { _, ok := h.sessionOf(sidA); return !ok })
 
