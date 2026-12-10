@@ -172,23 +172,10 @@ describe('unwritten', () => {
 describe('cut', () => {
   const turn = (reply: string, more: Partial<Turn> = {}): Turn => ({ id: 't', prompts: [], reply, ...more })
 
-  it('is what tmag says of a reply, where it says', () => {
+  it('is what tmag says of a reply', () => {
     expect(cut(turn('short', { cut: true }))).toBe(true)
     expect(cut(turn(`${'a'.repeat(16 * 1024 - 3)}…`, { cut: false }))).toBe(false)
-  })
-
-  it("is, where tmag does not say, a reply that ends in an ellipsis within three bytes of tmag's bound", () => {
-    // tmag keeps 16 KiB less the ellipsis's three bytes, backed up to a
-    // character's start, then the ellipsis: of a longer reply in three-byte
-    // characters, 5460 of them, a byte short of 16 KiB.
-    const han = `${'中'.repeat(5460)}…`
-    expect(new TextEncoder().encode(han).length).toBe(16 * 1024 - 1)
-    expect(cut(turn(han))).toBe(true)
-    expect(cut(turn(`${'a'.repeat(16 * 1024 - 3)}…`))).toBe(true)
-    expect(cut(turn(`${'a'.repeat(16 * 1024 - 6)}…`))).toBe(true)
-    expect(cut(turn(`${'a'.repeat(16 * 1024 - 7)}…`))).toBe(false)
-    expect(cut(turn('a'.repeat(16 * 1024)))).toBe(false)
-    expect(cut(turn('It ends…'))).toBe(false)
+    expect(cut(turn(`${'a'.repeat(16 * 1024 - 3)}…`))).toBe(false)
   })
 })
 

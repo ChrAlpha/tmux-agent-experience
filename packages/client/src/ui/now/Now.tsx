@@ -69,7 +69,7 @@ function known() {
     coming: all.some((c) => !c.loaded.value && !c.problem.value),
     // Every computer answers: only then does nothing wait, or run.
     heard: all.every((c) => c.live.value && c.loaded.value),
-    starts: all.some((c) => c.can('start')),
+    starts: all.some((c) => c.serves.value),
   }
 }
 
@@ -474,7 +474,7 @@ function ByProject() {
 }
 
 function StartIn({ p }: { p: Project }) {
-  if (!p.c.can('start') || !p.where.root.startsWith('/')) return null
+  if (!p.c.serves.value || !p.where.root.startsWith('/')) return null
   return (
     <a
       class="sec-plus"
@@ -529,10 +529,10 @@ function ByComputer() {
         const its = panes.filter((b) => b.c === c)
         const off = silent(c)
         const version = c.info.value?.version
-        const health = off
-          ? `not answering${c.heard.value ? ` · ${asOf(c.heard.value)}` : ''}`
-          : c.outdated.value
-            ? `tmag ${c.outdated.value}, too old`
+        const health = c.outdated.value
+          ? `tmag ${c.outdated.value}, too old`
+          : off
+            ? `not answering${c.heard.value ? ` · ${asOf(c.heard.value)}` : ''}`
             : version && `tmag ${version}`
         return (
           <Sec

@@ -11,9 +11,8 @@ import type { Request } from './contract'
 export const ask = (r: Request) =>
   r.kind === 'question' ? 'Question' : r.kind === 'plan' ? 'Approve the plan?' : `Allow ${r.tool || 'this'}?`
 
-// permission says whether a request asks to run a tool, as one of an older
-// tmag, which named no kind, did.
-export const permission = (r: Request) => r.kind === 'permission' || !r.kind
+// permission says whether a request asks to run a tool.
+export const permission = (r: Request) => r.kind === 'permission'
 
 /** The words that decide a request: the one thing to do, and the other, which may go with a note. */
 export interface Words {

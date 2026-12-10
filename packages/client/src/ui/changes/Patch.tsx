@@ -188,11 +188,7 @@ export function Patch({ src, f, base, near }: { src: Source; f: Changed; base: B
           )
         ) : (
           <p class="ch-why">
-            {elsewhere
-              ? 'Its base moved since the list was read: reading what changed again…'
-              : read.value
-                ? 'tmag on this computer does not say what this patch compares with: update it to see its lines.'
-                : 'Reading its patch…'}
+            {elsewhere ? 'Its base moved since the list was read: reading what changed again…' : 'Reading its patch…'}
           </p>
         )}
         {id && mine && <Writing c={c} id={id} w={mine} />}

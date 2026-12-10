@@ -80,7 +80,7 @@ function Health({ c, several }: { c: Computer; several: boolean }) {
   const heard = c.heard.value
   const long = useSecond(failing) - (heard || openedAt) >= 30_000
   const on = several ? `${title(c)}: ` : ''
-  if (c.live.value && c.outdated.value)
+  if (c.outdated.value)
     return (
       <Note tone="failed" role="status">
         {on}tmag {c.outdated.value} on the computer is older than this page needs. Update it to {minimum} or later.

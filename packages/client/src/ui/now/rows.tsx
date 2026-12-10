@@ -245,7 +245,7 @@ export function useLeft(l: Left | undefined): { n: number; more: boolean } | und
   const listed = c?.places.value.began
   // biome-ignore lint/correctness/useExhaustiveDependencies: each read of the places is a chance to read a failed place again
   useEffect(() => {
-    if (c && place && repo && c.can('changes')) c.loadLeft(tree, place.at)
+    if (c && place && repo) c.loadLeft(tree, place.at)
   }, [c, tree, place?.at, repo, listed])
   return l && leftBy(l)
 }
@@ -299,16 +299,14 @@ export function PlaceRow({ l, apart }: { l: Left; apart?: string }) {
           />
         </span>
       </a>
-      {c.can('start') && (
-        <a
-          class="btn-icon row-plus"
-          href={hash({ name: 'start', at: c.name, dir: place.dir })}
-          aria-label={`New agent in ${w.name}`}
-          title="Start an agent here"
-        >
-          <Icon name="plus" />
-        </a>
-      )}
+      <a
+        class="btn-icon row-plus"
+        href={hash({ name: 'start', at: c.name, dir: place.dir })}
+        aria-label={`New agent in ${w.name}`}
+        title="Start an agent here"
+      >
+        <Icon name="plus" />
+      </a>
     </li>
   )
 }

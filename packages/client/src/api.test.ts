@@ -41,12 +41,12 @@ describe('watch', () => {
       const options = expect.objectContaining({ headers: { Authorization: 'Bearer secret' } })
       expect(fetch.mock.calls).toEqual([
         ['/two/v2/watch', options],
-        ['/two/v2/watch', options],
+        ['/two/v2/watch?since=0', options],
         ['/two/v2/watch?since=29', options],
       ])
       expect(docs, `chunks of ${size}`).toEqual([
-        [{ type: 'snapshot', seq: 0 }, undefined],
-        [{ type: 'snapshot', seq: 0 }, undefined],
+        [{ type: 'snapshot', seq: 0 }, '0'],
+        [{ type: 'snapshot', seq: 0 }, '0'],
         [{ type: 'snapshot', seq: 29 }, '29'],
         [{ type: 'panes', panes: [] }, undefined],
       ])
@@ -86,7 +86,7 @@ describe('act', () => {
       },
     ],
     [
-      'v0.7.0 interrupt',
+      'pane interrupt',
       { verb: 'interrupt', target: 'a' },
       {
         ...delivery,

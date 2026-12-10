@@ -131,12 +131,11 @@ describe('along', () => {
 })
 
 describe('typing', () => {
-  // What a computer of 0.10.2 or before types, and one that lists what it types.
-  const legacy = new Set(['Enter', 'Escape', 'Tab', 'BTab', 'Up', 'Down', 'Left', 'Right', 'Space', 'BSpace', 'C-c'])
-  for (const k of ['y', 'n', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9']) legacy.add(k)
-  const old = (key: string) => legacy.has(key)
-  const all = (key: string) =>
-    old(key) || ['Home', 'End', 'PPage', 'NPage', 'DC', 'C-d', 'C-a', 'C-e', 'C-u'].includes(key) || /^[!-~]$/.test(key)
+  // A computer that lists every key tmag types, and one that lists only some.
+  const named = ['Enter', 'Escape', 'Tab', 'BTab', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'PPage', 'NPage']
+  named.push('Space', 'BSpace', 'DC', 'C-c', 'C-d', 'C-a', 'C-e', 'C-u', 'C-w', 'C-l')
+  const all = (key: string) => named.includes(key) || /^[!-~]$/.test(key)
+  const some = (key: string) => ['Enter', 'Escape', 'C-c', 'y'].includes(key)
 
   const key = (k: string, extra: Partial<Typed> = {}): Typed => ({
     key: k,
@@ -176,16 +175,16 @@ describe('typing', () => {
     expect(typing(key('c', { ctrlKey: true }), all, '', true)).toBeUndefined()
     expect(typing(key('d', { ctrlKey: true }), all, '', true)).toEqual({ key: 'C-d' })
     expect(typing(key('v', { ctrlKey: true }), all, '', false)).toBeUndefined()
-    // A computer of before types ^C alone of them.
-    expect(typing(key('c', { ctrlKey: true }), old, '', false)).toEqual({ key: 'C-c' })
-    expect(typing(key('d', { ctrlKey: true }), old, '', false)).toBeUndefined()
+    // One that lists ^C alone of them types it alone.
+    expect(typing(key('c', { ctrlKey: true }), some, '', false)).toEqual({ key: 'C-c' })
+    expect(typing(key('d', { ctrlKey: true }), some, '', false)).toBeUndefined()
   })
 
   it('types a character the computer types, and puts one it does not in the line', () => {
     expect(typing(key('a'), all, '', false)).toEqual({ key: 'a' })
     expect(typing(key('/'), all, '', false)).toEqual({ key: '/' })
-    expect(typing(key('y'), old, '', false)).toEqual({ key: 'y' })
-    for (const k of ['a', '/', 'é', '中', '😀']) expect(typing(key(k), old, '', false), k).toEqual({ text: k })
+    expect(typing(key('y'), some, '', false)).toEqual({ key: 'y' })
+    for (const k of ['a', '/', 'é', '中', '😀']) expect(typing(key(k), some, '', false), k).toEqual({ text: k })
     expect(typing(key('é'), all, '', false)).toEqual({ text: 'é' })
   })
 
@@ -196,7 +195,7 @@ describe('typing', () => {
 
   it('leaves the screen on Ctrl+], and gives Escape, with Shift or not, to the agent', () => {
     expect(typing(key(']', { ctrlKey: true, code: 'BracketRight' }), all, '', false)).toEqual({ leave: true })
-    expect(typing(key(']', { ctrlKey: true }), old, 'ls', true)).toEqual({ leave: true })
+    expect(typing(key(']', { ctrlKey: true }), some, 'ls', true)).toEqual({ leave: true })
     // Where ] is elsewhere, the key where an American keyboard has it leaves.
     expect(typing(key('+', { ctrlKey: true, code: 'BracketRight' }), all, '', false)).toEqual({ leave: true })
     expect(typing(key(']', { ctrlKey: true, altKey: true }), all, '', false)).toBeUndefined()
@@ -210,6 +209,6 @@ describe('typing', () => {
     for (const k of ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'F5', 'Dead', 'Process', 'Unidentified'])
       expect(typing(key(k), all, '', false), k).toBeUndefined()
     for (const k of ['Home', 'End', 'PageUp', 'PageDown', 'Delete'])
-      expect(typing(key(k), old, '', false), k).toBeUndefined()
+      expect(typing(key(k), some, '', false), k).toBeUndefined()
   })
 })

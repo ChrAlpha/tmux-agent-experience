@@ -21,7 +21,7 @@ import { Ask, useRefocus } from './Ask'
 import { Code } from './Code'
 import { PairForm } from './PairForm'
 
-export { Missing, Nameless } from './Missing'
+export { Missing, Outdated } from './Missing'
 export { Notices } from './Notices'
 export { Pair, PairSheet } from './Pair'
 
@@ -107,31 +107,22 @@ const Facts = ({ list }: { list: ComponentChildren[] }) => (
 const unanswered = (p: Error) =>
   p instanceof Failure && (p.code === 'network' || (p.code === 'http' && (p.status === 0 || p.status >= 500)))
 
-// state says how a computer answers: that it does, with which tmag and how
-// many sessions, and what updating it brings where it is too old for the
-// page or reads no changes; that it does not, since when, and why where
-// that is not the network; or that the page connects to it. Where the page
-// reaches it is the last fact.
+// state says how a computer answers: that its tmag is too old for the page,
+// and what to update it to; that it answers, with which tmag and how many
+// sessions; that it does not, since when, and why where that is not the
+// network; or that the page connects to it. Where the page reaches it is the
+// last fact.
 function state(c: Computer): { facts: ComponentChildren[]; why?: string } {
   const p = c.problem.value
   const version = c.info.value?.version
   const at = <span class="mono">{c.name ? `/${c.name}/` : location.host}</span>
+  if (c.outdated.value)
+    return {
+      facts: [`tmag ${version}`, <b key="update">older than this page needs: update it to {minimum} or later</b>, at],
+    }
   if (c.live.value) {
     const n = c.view.value.sessions.size
-    const update = c.outdated.value
-      ? `older than this page needs: update it to ${minimum} or later`
-      : c.info.value?.instance && !c.can('changes')
-        ? 'update to use Changes'
-        : ''
-    return {
-      facts: [
-        'online',
-        ...(version ? [`tmag ${version}`] : []),
-        `${n} session${n === 1 ? '' : 's'}`,
-        at,
-        ...(update ? [<b key="update">{update}</b>] : []),
-      ],
-    }
+    return { facts: ['online', ...(version ? [`tmag ${version}`] : []), `${n} session${n === 1 ? '' : 's'}`, at] }
   }
   if (p) {
     const heard = c.heard.value
@@ -171,7 +162,7 @@ function leave(c: Computer) {
 // the person, in the terminal there, and says why it could not as it does.
 function Machine({ c }: { c: Computer }) {
   const s = state(c)
-  const manages = c.can('credentials')
+  const manages = c.serves.value
   // How many reads began before the person asked to forget, while they ask.
   const [asking, setAsking] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -264,7 +255,7 @@ function Machine({ c }: { c: Computer }) {
 // credentials, read when they show and again once its watch delivers; else
 // the credential this device holds there.
 function Access({ c, several }: { c: Computer; several: boolean }) {
-  const manages = c.can('credentials')
+  const manages = c.serves.value
   const live = c.live.value
   const head = useId()
   useEffect(() => {
@@ -674,13 +665,14 @@ function Validity({ made, at }: { made: Made; at: number }) {
 // Alerts say whether tmag on each computer alerts the person away from the
 // terminal, where it says, claiming no more than it says: that it runs
 // @tmag-notify for what @tmag-alert names, not what that is. Where it says
-// they are off, either may be missing, and where it does not say, as an
-// older tmag, neither is known: the lines it gives then set both, the alerts
-// to those the plugin names unless told otherwise, sent to the person's
-// phone through ntfy, to the topic of every computer's alerts. A computer
-// that does not say which it is serves nothing, this included.
+// they are off, either may be missing, and where serve could not read the
+// options that say so, neither is known: the lines it gives then set both,
+// the alerts to those the plugin names unless told otherwise, sent to the
+// person's phone through ntfy, to the topic of every computer's alerts. A
+// computer that has not said what it is, a tmag the page works with, serves
+// nothing, this included.
 function Alerts({ all }: { all: readonly Computer[] }) {
-  const told = all.filter((c) => c.info.value?.instance)
+  const told = all.filter((c) => c.serves.value)
   if (!told.length) return null
   const topic = ourTopic()
   return (

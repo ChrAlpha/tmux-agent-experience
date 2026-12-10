@@ -46,7 +46,7 @@ export function DirChanges({ c, dir }: { c: Computer; dir: string }) {
   const place = c.places.value.value?.recent.find((p) => p.dir === dir)
   const tree = treeOf(place ?? { dir })
   const at = place?.at ?? ''
-  const serves = c.can('changes')
+  const serves = c.serves.value
   const listed = c.places.value.began
   const where = useMemo(() => ({ dir: tree }), [tree])
   // biome-ignore lint/correctness/useExhaustiveDependencies: each read of the places is a chance to read a failed place again
@@ -54,15 +54,6 @@ export function DirChanges({ c, dir }: { c: Computer; dir: string }) {
     if (serves) c.loadPlace(tree, at)
   }, [c, tree, at, serves, listed])
   const read = c.changesOf(where).value
-  if (!serves) {
-    return (
-      <div class="changes">
-        <Empty title="No changes to show">
-          tmag on this computer does not show what a directory changed: update it.
-        </Empty>
-      </div>
-    )
-  }
   return <Changes src={{ c, where, stamp: read.began }} />
 }
 

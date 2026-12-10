@@ -1,6 +1,5 @@
 // The world the end-to-end tests run in: tmag and its fake agents, built
-// from this repository or the checkout TMAG_SRC names, in a private tmux
-// server under a temporary TMUX_TMPDIR, with tmag serve in a window of it,
+// from this repository, in a private tmux server under a temporary TMUX_TMPDIR, with tmag serve in a window of it,
 // and the built page served by `vite preview`, which proxies /v2/ to serve as
 // tailscale serve does. A second computer is a tmux server of its own, with
 // tmag's state and credentials of its own, its own tmag serve and an agent,
@@ -121,28 +120,6 @@ export async function credentialBy(by: Credential, label: string, at: At = ''): 
 export const admitted = (at: At = ''): string[] =>
   JSON.parse(person('tmag auth list --json', at)).credentials.map((c: { id: string }) => c.id)
 
-/** Whether the first computer's tmag serves an operation. */
-export const serves = (operation: string) => (process.env.TMAG_E2E_OPERATIONS ?? '').split(',').includes(operation)
-
-/** Whether the first computer's tmag compares a directory's changes with a base. */
-export const compares = () => process.env.TMAG_E2E_BASE === '1'
-
-/**
- * Whether the first computer's tmag reads the turns before a turn, and gives
- * each turn what its agent wrote on its way and when it ran, which came
- * together.
- */
-export const earlier = () => process.env.TMAG_E2E_EARLIER === '1'
-
-/** Whether the first computer's tmag reads a pane with its agent's title. */
-export const titles = () => process.env.TMAG_E2E_TITLES === '1'
-
-/**
- * Whether the first computer's tmag says which turn answered an agent, what
- * each session runs and what a directory changed, which came together.
- */
-export const fresh = () => process.env.TMAG_E2E_FRESH === '1'
-
 // attach attaches a terminal to a computer's tmux server, as a person at
 // it has one, in a pseudo-terminal, and returns the way to detach it. It
 // types nothing: read-only, and its input held open, since an input that
@@ -157,14 +134,6 @@ export function attach(at: At = ''): () => void {
   })
   return () => client.kill()
 }
-
-/**
- * Whether the fake agent asks to approve a plan ("plan"), about two calls at
- * once ("block2"), holds a turn on sleep ("sleep"), writes another update on
- * /say while it holds one ("say"), or quits on /quit ("quit").
- */
-export const fakes = (what: 'plan' | 'block2' | 'sleep' | 'say' | 'quit') =>
-  (process.env.TMAG_E2E_FAKE ?? '').split(',').includes(what)
 
 /** What an agent was given and how its dialogs were answered, line by line. */
 export const said = (a: Agent): string[] =>
@@ -274,7 +243,7 @@ const freePort = () =>
 
 // setup builds the world before the tests and returns its teardown.
 export default async function setup() {
-  const src = process.env.TMAG_SRC || fileURLToPath(new URL('../../..', import.meta.url))
+  const src = fileURLToPath(new URL('../../..', import.meta.url))
   const d = mkdtempSync(join(tmpdir(), 'tmag-client-e2e-'))
   process.env.TMAG_E2E_DIR = d
   process.env.TMAG_E2E_SERVE_PORT = String(await freePort())
@@ -328,51 +297,6 @@ export default async function setup() {
   process.env.TMAG_COMPUTERS = `two=http://127.0.0.1:${servePort('two')},again=${process.env.TMAG_SERVE}`
   const { preview } = await import('vite')
   const server = await preview({ preview: { host: '127.0.0.1', port, strictPort: true } })
-
-  // What the first computer's tmag serves, which tests of what an older one
-  // lacks ask for.
-  const { token } = await credential()
-  const info = await (await fetch(`${origin}/v2/info`, { headers: { Authorization: `Bearer ${token}` } })).json()
-  process.env.TMAG_E2E_OPERATIONS = (info.operations ?? []).join(',')
-  // Whether it compares with a base, which its usage names: no operation says so.
-  let usage = ''
-  try {
-    usage = execFileSync('tmag', ['help'], { env: env(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  } catch (e) {
-    usage = String((e as { stdout?: string }).stdout ?? '')
-  }
-  process.env.TMAG_E2E_BASE = usage.includes('--base') ? '1' : ''
-  // Whether it reads the turns before a turn, which its usage names too.
-  process.env.TMAG_E2E_EARLIER = usage.includes('--before') ? '1' : ''
-  // Whether it reads a pane with its size and its agent's title, which came
-  // together: no operation says so, and no title shows before a task.
-  const shot = execFileSync('tmag', ['read', agents.api.session, '--lines', '1', '--json'], {
-    env: env(),
-    encoding: 'utf8',
-  })
-  process.env.TMAG_E2E_TITLES = 'width' in JSON.parse(shot) ? '1' : ''
-  // Whether it lists what each session runs, which came with which turn
-  // answered an agent and with the changes of a directory.
-  try {
-    execFileSync('tmag', ['list', '--json', '--calls'], { env: env(), stdio: 'ignore' })
-    process.env.TMAG_E2E_FRESH = '1'
-  } catch {
-    process.env.TMAG_E2E_FRESH = ''
-  }
-  // What the fake agent built from that source does that an older one did
-  // not: ask to approve a plan, ask about two calls at once, hold a turn
-  // that sleep starts until it is ended, write another update in it on
-  // /say, and quit on /quit.
-  const fake = readFileSync(join(src, 'internal', 'e2e', 'fakeagent', 'main.go'), 'utf8')
-  process.env.TMAG_E2E_FAKE = [
-    fake.includes('ExitPlanMode') && 'plan',
-    fake.includes('"block2"') && 'block2',
-    fake.includes('"sleep"') && 'sleep',
-    fake.includes('"/say ') && 'say',
-    fake.includes('"/quit"') && 'quit',
-  ]
-    .filter(Boolean)
-    .join(',')
 
   return async () => {
     await server.close()

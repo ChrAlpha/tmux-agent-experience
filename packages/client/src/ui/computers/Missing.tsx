@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import type { Computer } from '../../computer'
-import { explain } from '../../explain'
+import { minimum } from '../../contract'
 import { hash } from '../../route'
 import { linked, title } from '../../store'
 import { wide } from '../frame'
@@ -48,15 +48,16 @@ export function Missing({ name, bare }: { name: string; bare?: boolean }) {
   return bare ? said : <Framed name={name || location.host}>{said}</Framed>
 }
 
-// Nameless is a link to a computer that does not say which computer it is,
-// of which the page shows nothing: why, or that it asks.
-export function Nameless({ c }: { c: Computer }) {
-  const p = c.problem.value
+// Outdated is a link to a computer whose tmag is older than the page needs,
+// of which the page shows nothing but why.
+export function Outdated({ c }: { c: Computer }) {
   return (
     <Framed name={title(c)}>
-      <div class="gone" aria-busy={!p}>
-        {p ? <Icon name="info" class="gone-mark is-failed" /> : <span class="spin gone-spin" aria-hidden="true" />}
-        <p class="gone-s">{p ? explain(p) : 'Asking the computer which it is…'}</p>
+      <div class="gone">
+        <Icon name="info" class="gone-mark is-failed" />
+        <p class="gone-s">
+          tmag {c.outdated.value} on the computer is older than this page needs. Update it to {minimum} or later.
+        </p>
       </div>
     </Framed>
   )

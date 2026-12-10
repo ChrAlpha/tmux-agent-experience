@@ -43,7 +43,6 @@ export interface Sheet {
   who: Who | null
   /** Whether the person picked the agent. */
   chose: boolean
-  template: string
   /** Whether it starts in a worktree of its own, once it showed whether or the person said. */
   worktree: boolean | null
   /** Whether the person said whether it starts in a worktree. */
@@ -64,15 +63,11 @@ export const opening = (at: string, linked: string | undefined, resumes?: true):
   opened: linked ? false : null,
   who: null,
   chose: false,
-  template: '',
   worktree: null,
   split: false,
   branch: '',
   resume: !!resumes,
 })
-
-/** How a template is named, as `@tmag-start-NAME` names it. */
-export const templateName = /^[a-z0-9][a-z0-9_-]{0,31}$/
 
 /** An agent a computer starts, and whether tmag opens its own picker of conversations to resume. */
 export interface Offer {
@@ -83,26 +78,20 @@ export interface Offer {
 const isAgent = (name: string): name is Agent => (startable as readonly string[]).includes(name)
 
 // offers is which agents a computer starts: those it says it has, and
-// whether tmag resumes each; where it does not say, as an older tmag, every
-// agent tmag starts, none resuming. A computer that lists where agents may
-// start knows none until it said so.
+// whether tmag resumes each; where it could not say, every agent tmag
+// starts, none resuming. It knows none until it said so.
 export function offers(c: Computer): Offer[] | undefined {
-  const every = startable.map((agent) => ({ agent, resume: false }))
-  if (!c.can('dirs')) return every
   const read = c.places.value
-  if (!read.value) return read.error ? every : undefined
-  const listed = read.value.agents
-  if (!listed) return every
-  return listed.flatMap((a) => (isAgent(a.name) ? [{ agent: a.name, resume: a.resume === true }] : []))
+  if (!read.value) return read.error ? startable.map((agent) => ({ agent, resume: false })) : undefined
+  return read.value.agents.flatMap((a) => (isAgent(a.name) ? [{ agent: a.name, resume: a.resume }] : []))
 }
 
 // offerOf is what a computer offers of a template: its agent, which resumes
 // where tmag says it does, as a template's own program may where the PATH
-// has no program of its agent's; where tmag does not say, as an older one,
-// as the computer offers its agent.
-function offerOf(t: Template, agents: readonly Offer[] | undefined): Offer | undefined {
+// has no program of its agent's.
+function offerOf(t: Template): Offer | undefined {
   if (!isAgent(t.agent)) return undefined
-  return { agent: t.agent, resume: t.resume ?? agents?.find((a) => a.agent === t.agent)?.resume ?? false }
+  return { agent: t.agent, resume: t.resume }
 }
 
 /** The directory a path the person typed names: absolute, with no slash at its end. */
@@ -134,10 +123,9 @@ export function beside(c: Computer, dir: string): string[] {
 // template, and whether the directory is not known yet, until the computer
 // said where its agents ran. It names no agent until the computer said
 // which it has, and offers nothing of a template whose program it lacks.
-// A worktree is offered where the directory is in a repository, or where
-// the computer does not say whether it is; one is what the sheet would
-// start in where other agents run in the directory's work tree, until the
-// person says otherwise.
+// A worktree is offered where the directory is in a repository; one is what
+// the sheet would start in where other agents run in the directory's work
+// tree, until the person says otherwise.
 export function derive(c: Computer, s: Sheet) {
   const home = c.places.value.value?.home
   const value = s.typed ?? tilde(lastPlace(c) ?? '', home)
@@ -151,15 +139,14 @@ export function derive(c: Computer, s: Sheet) {
     ? undefined
     : 'agent' in who
       ? agents?.find((a) => a.agent === who.agent)
-      : template && offerOf(template, agents)
-  const lists = c.can('dirs')
-  const pending = s.typed === null && (lists ? !c.places.value.value && !c.places.value.error : !c.loaded.value)
+      : template && offerOf(template)
+  const pending = s.typed === null && !c.places.value.value && !c.places.value.error
   const absolute = dir.startsWith('/')
   const repo = absolute ? c.repoAt(dir) : undefined
-  const read = lists && absolute ? c.dirOf(dir).value : undefined
+  const read = absolute ? c.dirOf(dir).value : undefined
   // Whether the computer said whether the directory is in a repository.
-  const told = absolute && (!lists || !!repo || !!read?.value || !!read?.error)
-  const trees = !!repo || !lists
+  const told = absolute && (!!repo || !!read?.value || !!read?.error)
+  const trees = !!repo
   const others = beside(c, dir)
   const worktree = s.worktree ?? (trees && others.length > 0)
   return { home, value, dir, agents, who, offer, pending, repo, told, trees, others, worktree }

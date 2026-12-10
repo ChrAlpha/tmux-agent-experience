@@ -472,11 +472,6 @@
   .gone-mark.is-failed {
     color: var(--failed);
   }
-  .gone-spin {
-    width: 18px;
-    height: 18px;
-    color: var(--text-3);
-  }
   .gone-s {
     max-width: 44ch;
     font-size: 14px;

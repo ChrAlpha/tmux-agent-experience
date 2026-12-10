@@ -43,7 +43,7 @@ export function useLast({ c, s }: Entry): Turn | null | undefined {
   const heard = s.state === 'working' ? run(c.pulse.value.value, s)?.last_hook_at : undefined
   const at = `${s.state}/${s.kind}/${s.turn}/${heard ?? ''}`
   useEffect(() => {
-    if (c.can('read')) c.loadLast(s.id, at)
+    c.loadLast(s.id, at)
   }, [c, s.id, at])
   return c.latest(s.id)
 }

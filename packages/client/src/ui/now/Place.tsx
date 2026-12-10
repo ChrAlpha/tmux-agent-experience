@@ -19,7 +19,7 @@ export function PlaceView({ c, dir }: { c: Computer; dir: string }) {
   const l = recent.value.find((x) => x.c === c && x.place.dir === dir)
   const w = l?.w ?? where(dir, c.repoAt(dir))
   const left = useLeft(l)
-  const starts = c.can('start')
+  const starts = c.serves.value
   const start = () => go({ name: 'start', at: c.name, dir })
   const resume = () => go({ name: 'start', at: c.name, dir, resume: true })
   const facts = [

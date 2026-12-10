@@ -157,12 +157,8 @@ export function lags(s: Session | undefined, last: Turn | null | undefined): boo
   return !last || last.id !== s.turn || unwritten(s, [last])
 }
 
-// cut says whether tmag cut a turn's reply at its bound, 16 KiB: where it
-// does not say, as an older tmag, a reply it cut ends in an ellipsis within
-// the three bytes it backed up to a character's start.
-export function cut(t: Turn): boolean {
-  return t.cut ?? (t.reply.endsWith('…') && new TextEncoder().encode(t.reply).length >= 16 * 1024 - 3)
-}
+// cut says whether tmag cut a turn's reply at its bound, 16 KiB.
+export const cut = (t: Turn): boolean => t.cut === true
 
 // failure is why a session's last turn failed, in words, when tmag says.
 export const failure = (s: Session) =>

@@ -21,12 +21,10 @@ import {
   type InfoDoc,
   type InvitationDoc,
   type KeysDoc,
-  keyNames,
   minimum,
   older,
   type PatchDoc,
   type PlacesDoc,
-  type ReplyDoc,
   type Repo,
   type RequestDoc,
   type RevokedDoc,
@@ -104,11 +102,8 @@ const paramsOf = (w: Where): Record<string, string> => (typeof w === 'string' ? 
 
 // due says whether what a place agents left changed is to be read for the
 // time tmag names a session last ran there, after the read for the time
-// last: once for each such time, and again after a read that failed, but
-// for one a tmag that reads no directory but a session's refused as asked
-// wrongly, as it refuses each time alike.
-const due = (last: string | undefined, at: string, failed: Error | undefined) =>
-  last !== at || (!!failed && !(failed instanceof api.Failure && failed.status === 400))
+// last: once for each such time, and again after a read that failed.
+const due = (last: string | undefined, at: string, failed: Error | undefined) => last !== at || !!failed
 
 /** A base the person asked for that the list does not show yet, or why it was refused. */
 export interface Asked {
@@ -118,7 +113,7 @@ export interface Asked {
 
 // The refs the page compares changes with until the person names one: the
 // first of them that names a commit. A repository whose HEAD names none yet
-// is compared with HEAD's work tree, as before bases.
+// is read without a base.
 const tried = ['main', 'master', 'HEAD']
 
 const noBase = (e: unknown) => e instanceof api.Failure && e.code === 'no_base'
@@ -188,14 +183,14 @@ export class Computer {
   readonly devices = signal<Read<Device[]>>({})
   /** What its sessions run, by the last read of them (pulse). */
   readonly pulse = signal<Read<Pulse>>({})
-  /** Whether it may read a turn whole: until it refuses to as asked wrongly, as a tmag of 0.8.0 or before does. */
-  readonly wholes = signal(true)
 
   /** Its version, when it is older than the page needs. */
   readonly outdated = computed(() => {
     const v = this.info.value?.version
     return v && older(v, minimum) ? v : ''
   })
+  /** Whether it said what it is, a tmag the page works with: until then it serves the page nothing. */
+  readonly serves = computed(() => !!this.info.value && !this.outdated.value)
   /** Whether one of its sessions works. */
   readonly #works = computed(() => [...this.view.value.sessions.values()].some((s) => s.state === 'working'))
 
@@ -245,8 +240,6 @@ export class Computer {
   #beating = false
   /** When the last read of what its sessions run ended. */
   #beaten = 0
-  /** Whether it answered a read of what its sessions run without saying, as a tmag of before does: asked again once it said what it is. */
-  #pulseless = false
   readonly #left = new Map<string, Signal<Read<LeftChanges>>>()
   readonly #leftAt = new Map<string, string>()
   /** The time a session last ran in each place whose changes since their base were read for it. */
@@ -272,17 +265,6 @@ export class Computer {
   /** How the page keeps it. */
   saved(): Saved {
     return { name: this.name, credential: this.credential, ...(this.instance ? { instance: this.instance } : {}) }
-  }
-
-  // can says whether it serves an operation: where it does not say, only
-  // what every computer the page works with serves.
-  can(operation: string): boolean {
-    // One that said what it is but not which computer it is serves nothing.
-    if (this.info.value && !this.info.value.instance) return false
-    const ops = this.info.value?.operations
-    return ops
-      ? ops.includes(operation)
-      : ['list', 'inspect', 'watch', 'read', 'request', 'send', 'interrupt', 'answer'].includes(operation)
   }
 
   // authorized runs a request with the credential. A computer that no longer
@@ -385,7 +367,7 @@ export class Computer {
   }
 
   // check reads what the computer says of itself each time the watch starts:
-  // it may have updated tmag, or gone back to an older one, meanwhile.
+  // it may have updated tmag, or gone back to an earlier release, meanwhile.
   async #check() {
     try {
       const asked = ++this.#asked
@@ -413,14 +395,9 @@ export class Computer {
   learn(info: InfoDoc) {
     if (this.#gone) return
     this.info.value = info
-    // It may have updated tmag: what its sessions run is asked again, now
-    // if one works, and a turn whole when the person asks for one.
-    this.#pulseless = false
-    this.wholes.value = true
-    this.#pulseSoon()
-    // A computer is the instance its info names: one that names none is no
-    // computer the page works with, and shows nothing until it names one.
-    if (!info.instance) {
+    // A computer whose tmag is older than the page needs is none the page
+    // works with, and shows nothing until it says it is one.
+    if (this.outdated.value) {
       this.#identified = false
       batch(() => {
         this.view.value = empty
@@ -428,7 +405,7 @@ export class Computer {
         // What it shows again comes from a snapshot of its own.
         this.#cursor = null
         this.problem.value = new Error(
-          'tmag on the computer does not say which computer it is, which the page needs. Update it.',
+          `tmag ${info.version} on the computer is older than this page needs. Update it to ${minimum} or later.`,
         )
       })
       // A watch that delivers ends, and the computer is asked again.
@@ -519,11 +496,10 @@ export class Computer {
   }
 
   // pulsing says whether what its sessions run is read now: while the page
-  // shows, its watch delivers and one of them works, where it serves a list
-  // and says what they run.
+  // shows, its watch delivers and one of them works.
   #pulsing() {
     const hidden = typeof document !== 'undefined' && document.hidden
-    return !this.#gone && !this.#pulseless && !hidden && this.live.value && this.#works.value && this.can('list')
+    return !this.#gone && !hidden && this.live.value && this.#works.value
   }
 
   // pulseSoon reads what its sessions run once the last read is a beat old,
@@ -540,8 +516,7 @@ export class Computer {
   // pulseRead reads what every session runs and says it works on, with when
   // tmag read it, which no event reports, apart from the view the watch
   // rebuilds; then the next, a beat after, while it is due. A failed read
-  // keeps what came before. A tmag that does not say what they run says
-  // nothing more of it until it says what it is again.
+  // keeps what came before.
   async #pulseRead() {
     if (!this.#pulsing()) return
     this.#beating = true
@@ -549,11 +524,6 @@ export class Computer {
     try {
       const doc = await this.#authorized((t) => api.get<RunsDoc>(this.base, t, 'list', { calls: 1 }))
       if (this.#gone) return
-      if (typeof doc.at !== 'string' || !doc.sessions?.every((r) => Array.isArray(r.calls))) {
-        this.#pulseless = true
-        this.pulse.value = {}
-        return
-      }
       const runs = new Map(doc.sessions.map((r) => [`${r.agent}/${r.id}`, r]))
       this.pulse.value = { value: { at: Date.parse(doc.at), received: Date.now(), runs }, began }
     } catch (e) {
@@ -690,10 +660,9 @@ export class Computer {
     return line
   }
 
-  /** Whether it types a key: one it lists, or where it lists none, one every tmag that types keys types. */
+  /** Whether it types a key: one its info lists. */
   canKey(key: string): boolean {
-    if (!this.can('keys')) return false
-    return (this.info.value?.keys ?? (keyNames as readonly string[])).includes(key)
+    return !!this.info.value?.keys.includes(key)
   }
 
   /**
@@ -910,28 +879,11 @@ export class Computer {
     return this.#read(this.screenOf(target), (t) => api.get<ScreenDoc>(this.base, t, 'read', { target, lines: 120 }))
   }
 
-  // reply reads the whole reply of a session's turn, which a read of its
-  // turns cuts at 16 KiB, while that turn is the last the session ended:
-  // undefined once another ended since.
-  async reply(id: string, turn: string): Promise<string | undefined> {
-    const last = await this.#authorized((t) => api.get<ReplyDoc>(this.base, t, 'read', { target: id, last: 1 }))
-    return turn && last.turn === turn ? last.text : undefined
-  }
-
   // wholeTurn reads one of a session's turns whole, nothing of it cut, its
   // reply, which a read of its turns cuts at 16 KiB, and every update, of
-  // which that gives the last 20 within 2 KiB each: undefined from a tmag
-  // that reads no turn whole, as one of 0.8.0 or before refuses to as asked
-  // wrongly, which is then asked no more until it says what it is again.
+  // which that gives the last 20 within 2 KiB each.
   async wholeTurn(id: string, turn: string): Promise<Turn | undefined> {
-    if (!this.wholes.value) return undefined
-    try {
-      return (await this.#authorized((t) => api.get<TurnsDoc>(this.base, t, 'read', { target: id, turn }))).turns[0]
-    } catch (e) {
-      if (!(e instanceof api.Failure && e.status === 400 && e.code === 'usage')) throw e
-      this.wholes.value = false
-      return undefined
-    }
+    return (await this.#authorized((t) => api.get<TurnsDoc>(this.base, t, 'read', { target: id, turn }))).turns[0]
   }
 
   // stopped says whether the person stopped the turn of a session from this
@@ -950,8 +902,7 @@ export class Computer {
   // keeps, or else the one before; the one the person named, or else the
   // first ref tried that names a commit, kept until it no longer does. Every
   // read of the same changes runs here, one after another, each with the
-  // base as it is when it begins. A tmag that compares only with HEAD
-  // answers without a base, and is asked again the same way.
+  // base as it is when it begins.
   loadChanges(w: Where) {
     const key = keyOf(w)
     const asked = this.askedOf(w)
@@ -960,7 +911,6 @@ export class Computer {
       if (ask && !ask.error) {
         try {
           const changes = await this.#changesSince(t, w, ask.ref)
-          if (!changes.base) throw new Error('tmag on this computer compares a directory only with HEAD.')
           this.#bases.set(key, { ref: ask.ref, named: true })
           if (asked.value === ask) asked.value = null
           return changes
@@ -980,7 +930,7 @@ export class Computer {
       for (const ref of tried) {
         try {
           const changes = await this.#changesSince(t, w, ref)
-          if (changes.base) this.#bases.set(key, { ref, named: false })
+          this.#bases.set(key, { ref, named: false })
           return changes
         } catch (e) {
           if (!noBase(e)) throw e
@@ -1003,8 +953,7 @@ export class Computer {
   /**
    * Asks for changes compared with a ref the person names: the next read of
    * them compares with it, and keeps it once it did; one that names no
-   * commit, or a tmag that compares only with HEAD, is refused, as askedOf
-   * then says, and the base before stays.
+   * commit is refused, as askedOf then says, and the base before stays.
    */
   compare(w: Where, ref: string) {
     this.askedOf(w).value = { ref }
@@ -1107,7 +1056,6 @@ export class Computer {
   // once the watch shows a session in a directory no read of them asked
   // about yet: the repository it is in decides its project.
   #placesFor(all: boolean) {
-    if (!this.can('dirs')) return
     const fresh = [...this.view.value.sessions.values()].flatMap((s) =>
       s.cwd && !this.#placed.has(s.cwd) ? [s.cwd] : [],
     )

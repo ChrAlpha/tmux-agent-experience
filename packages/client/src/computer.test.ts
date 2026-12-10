@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Computer, type Hooks } from './computer'
-import type { ChangesDoc, InfoDoc } from './contract'
+import { type ChangesDoc, type InfoDoc, minimum } from './contract'
 import { anchor, lines } from './patch'
 import { apply, empty } from './view'
 
@@ -136,30 +136,8 @@ describe('changes', () => {
   })
 })
 
-describe('reply', () => {
-  it("reads a turn's whole reply while it is the last the session ended, and nothing of another's", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () =>
-      answer({ schema: 'tmag/v2', session: { id: 's1' }, turn: 'p2', text: 'the whole reply' }),
-    )
-    vi.stubGlobal('fetch', fetch)
-    const c = new Computer({ name: '', credential }, hooks)
-    await expect(c.reply('s1', 'p2')).resolves.toBe('the whole reply')
-    expect(fetch).toHaveBeenLastCalledWith('/v2/read?target=s1&last=1', expect.anything())
-    // A turn that ended since, or one tmag names no turn of, is not this one.
-    await expect(c.reply('s1', 'p1')).resolves.toBeUndefined()
-    await expect(c.reply('s1', '')).resolves.toBeUndefined()
-  })
-})
-
-// A turn tmag cut is read whole by its id, where tmag reads one so; a tmag
-// of 0.8.0 or before refuses as asked wrongly, and is asked no more until
-// it says what it is again, as it may have been updated meanwhile.
+// A turn tmag cut is read whole by its id.
 describe('wholeTurn', () => {
-  const usage = {
-    schema: 'tmag/v2',
-    error: { code: 'usage', message: 'read needs last=1, lines=1..2000 or turns=1..20' },
-  }
-
   it('reads one turn whole by its id', async () => {
     const turn = { id: 'p1', prompts: [{ text: 'say it' }], reply: 'x'.repeat(20_000) }
     const fetch = vi.fn<typeof globalThis.fetch>(async () => answer({ schema: 'tmag/v2', turns: [turn] }))
@@ -167,24 +145,9 @@ describe('wholeTurn', () => {
     const c = new Computer({ name: 'two', credential }, hooks)
     await expect(c.wholeTurn('s1', 'p1')).resolves.toEqual(turn)
     expect(fetch).toHaveBeenLastCalledWith('/two/v2/read?target=s1&turn=p1', expect.anything())
-    expect(c.wholes.value).toBe(true)
   })
 
-  it('asks a tmag that refused as asked wrongly no more, until it says what it is again', async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>(async () => answer(usage, 400))
-    vi.stubGlobal('fetch', fetch)
-    const c = new Computer({ name: '', credential }, hooks)
-    await expect(c.wholeTurn('s1', 'p1')).resolves.toBeUndefined()
-    expect(c.wholes.value).toBe(false)
-    await expect(c.wholeTurn('s1', 'p2')).resolves.toBeUndefined()
-    expect(fetch).toHaveBeenCalledTimes(1)
-    c.learn({ version: '0.8.0', instance: 'i1', operations: ['read'] })
-    expect(c.wholes.value).toBe(true)
-    await expect(c.wholeTurn('s1', 'p2')).resolves.toBeUndefined()
-    expect(fetch).toHaveBeenCalledTimes(2)
-  })
-
-  it('fails as tmag says for a turn it no longer has, and keeps asking', async () => {
+  it('fails as tmag says for a turn it no longer has', async () => {
     const gone = { schema: 'tmag/v2', error: { code: 'not_found', message: 'no turn p0 among the last 20' } }
     vi.stubGlobal(
       'fetch',
@@ -192,7 +155,6 @@ describe('wholeTurn', () => {
     )
     const c = new Computer({ name: '', credential }, hooks)
     await expect(c.wholeTurn('s1', 'p0')).rejects.toMatchObject({ code: 'not_found' })
-    expect(c.wholes.value).toBe(true)
   })
 })
 
@@ -343,7 +305,7 @@ describe('what the person writes', () => {
     const c = new Computer({ name: '', credential }, hooks)
     const box = c.draftOf('s1')
     box.value = 'typed while it was asked'
-    c.learn({ version: '0.9.0', instance: 'i1', operations: ['list', 'send'] })
+    c.learn({ version: minimum, instance: 'i1', keys: [] })
     expect(c.draftOf('s1').value).toBe('typed while it was asked')
     // What is typed into the box the screen still holds, as it answers, is
     // the instance's too.
@@ -352,8 +314,34 @@ describe('what the person writes', () => {
     expect(sessionStorage.getItem('tmag.draft.i:i1/s1')).toBe('typed as it answered')
     expect(sessionStorage.getItem('tmag.draft.a:/s1')).toBeNull()
     // A draft written for one instance is not another's.
-    c.learn({ version: '0.9.0', instance: 'i2', operations: ['list', 'send'] })
+    c.learn({ version: minimum, instance: 'i2', keys: [] })
     expect(c.draftOf('s1').value).toBe('')
+  })
+})
+
+describe('a tmag before the minimum', () => {
+  it('serves the page nothing and shows nothing, until it says it is one the page works with', () => {
+    const c = new Computer({ name: '', credential }, hooks)
+    c.view.value = apply(empty, {
+      type: 'snapshot',
+      seq: 1,
+      sessions: [{ id: 's1', agent: 'claude', state: 'idle' }],
+      panes: [],
+    })
+    c.learn({ version: '0.10.2', instance: 'i1', keys: [] })
+    expect(c.outdated.value).toBe('0.10.2')
+    expect(c.serves.value).toBe(false)
+    expect(c.view.value.sessions.size).toBe(0)
+    expect(c.instance).toBeUndefined()
+    expect(c.problem.value?.message).toBe(
+      `tmag 0.10.2 on the computer is older than this page needs. Update it to ${minimum} or later.`,
+    )
+    c.learn({ version: minimum, instance: 'i1', keys: [] })
+    expect(c.serves.value).toBe(true)
+    expect(c.instance).toBe('i1')
+    // A developer's build names no release, and is no older than any.
+    c.learn({ version: 'dev', instance: 'i1', keys: [] })
+    expect(c.serves.value).toBe(true)
   })
 })
 
@@ -375,7 +363,7 @@ describe('the watch', () => {
       'fetch',
       vi.fn<typeof globalThis.fetch>(async (input) => {
         if (new URL(String(input), 'http://page').pathname === '/v2/info')
-          return answer({ schema: 'tmag/v2', version: '0.9.0', instance: 'i1', operations: ['list', 'watch'] })
+          return answer({ schema: 'tmag/v2', version: minimum, instance: 'i1', keys: [] })
         if (watches++) throw new TypeError('Failed to fetch')
         const snapshot = 'id: 1\nevent: doc\ndata: {"type":"snapshot","seq":1,"sessions":[],"panes":[]}\n\n'
         const body = new ReadableStream<Uint8Array>({
@@ -416,7 +404,7 @@ describe('the watch', () => {
       'fetch',
       vi.fn<typeof globalThis.fetch>(async (input, init) => {
         if (new URL(String(input), 'http://page').pathname === '/v2/info')
-          return answer({ schema: 'tmag/v2', version: '0.9.0', instance: 'i1', operations: ['list', 'watch'] })
+          return answer({ schema: 'tmag/v2', version: minimum, instance: 'i1', keys: [] })
         if (!answering)
           return new Promise<Response>((_, reject) =>
             init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
@@ -478,11 +466,13 @@ describe('pulse', () => {
       vi.fn<typeof globalThis.fetch>(async (input) => {
         const url = new URL(String(input), 'http://page')
         if (url.pathname === '/v2/info')
-          return answer({ schema: 'tmag/v2', version: '0.9.0', instance: 'i1', operations: ['list', 'watch'] })
+          return answer({ schema: 'tmag/v2', version: minimum, instance: 'i1', keys: [] })
         if (url.pathname === '/v2/list') {
           expect(url.searchParams.get('calls')).toBe('1')
           return new Promise<Response>((go) => reads.push(go))
         }
+        if (url.pathname === '/v2/dirs')
+          return answer({ schema: 'tmag/v2', places: { recent: [], templates: [], agents: [] } })
         const body = new ReadableStream<Uint8Array>({
           start(c) {
             stream = c
@@ -554,21 +544,6 @@ describe('pulse', () => {
     reads[1]?.(new Response('', { status: 502 }))
     await vi.waitFor(() => expect(c.pulse.value.error).toBeDefined())
     expect(c.pulse.value.value?.runs.get('claude/w')?.calls).toHaveLength(1)
-    c.forget()
-  })
-
-  it('reads no more from a tmag that does not say what they run, until it says what it is again', async () => {
-    const { c, reads } = computer()
-    await vi.waitFor(() => expect(reads).toHaveLength(1))
-    // A tmag of before answers a list, without what the sessions run.
-    reads[0]?.(answer({ schema: 'tmag/v2', seq: 1, sessions: [working], panes: [] }))
-    await vi.advanceTimersByTimeAsync(60_000)
-    expect(reads).toHaveLength(1)
-    expect(c.pulse.value).toEqual({})
-    // It says what it is again, as a watch that starts anew asks it, and is
-    // read again at once, its session working all along.
-    c.learn({ version: '0.9.0', instance: 'i1', operations: ['list', 'watch'] })
-    await vi.waitFor(() => expect(reads).toHaveLength(2))
     c.forget()
   })
 })
@@ -683,23 +658,15 @@ describe('left', () => {
     expect(c.leftOf('/r').value.value?.at).toBe('at2')
   })
 
-  it('reads again a place whose read failed, but not one a tmag of before refused', async () => {
+  it('reads again a place whose read failed', async () => {
     vi.useRealTimers()
-    let status = 502
-    const asked = vi.fn(async () =>
-      answer({ schema: 'tmag/v2', error: { code: 'usage', message: 'target is required' } }, status),
-    )
+    const asked = vi.fn(async () => answer({ schema: 'tmag/v2', error: { code: 'backend', message: 'not now' } }, 502))
     vi.stubGlobal('fetch', asked)
     const c = new Computer({ name: '', credential }, hooks)
     c.loadLeft('/r', 'at1')
     await vi.waitFor(() => expect(c.leftOf('/r').value.error).toBeDefined())
-    status = 400
     c.loadLeft('/r', 'at1')
     await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(2))
-    await vi.waitFor(() => expect(c.leftOf('/r').value.error).toMatchObject({ status: 400 }))
-    c.loadLeft('/r', 'at1')
-    await new Promise((r) => setTimeout(r, 50))
-    expect(asked).toHaveBeenCalledTimes(2)
   })
 
   it('reads what a place changed since its base as a session does, once for each time a session last ran there', async () => {
@@ -764,7 +731,7 @@ describe('keys', () => {
       }),
     )
     const c = new Computer({ name: '', credential }, hooks)
-    c.info.value = { version: '0.10.2', instance: 'i1', operations: ['read', 'keys'], ...info }
+    c.info.value = { version: minimum, instance: 'i1', keys: [], ...info }
     c.live.value = true
     await c.loadScreen('s1')
     // act is the nth keys action, once it was asked.
@@ -778,17 +745,12 @@ describe('keys', () => {
   const receipt = (extra: Record<string, unknown> = {}) => ({ schema: 'tmag/v2', seq: 7, via: 'pane', ...extra })
   const shown = (c: Computer) => c.screenOf('s1').value.value?.screen
 
-  it('types the keys a computer lists, else those every tmag that types keys types', () => {
+  it('types the keys a computer lists', () => {
     const c = new Computer({ name: '', credential }, hooks)
-    c.info.value = { version: '0.10.2', instance: 'i1', operations: ['keys'] }
-    for (const key of ['Enter', 'BTab', 'C-c', 'y', 'n', '0', '9']) expect(c.canKey(key), key).toBe(true)
-    for (const key of ['a', 'Home', 'C-d', '!']) expect(c.canKey(key), key).toBe(false)
-    c.info.value = { version: '0.11.0', instance: 'i1', operations: ['keys'], keys: ['Enter', 'Home', 'a'] }
+    expect(c.canKey('Enter')).toBe(false)
+    c.info.value = { version: minimum, instance: 'i1', keys: ['Enter', 'Home', 'a'] }
     for (const key of ['Enter', 'Home', 'a']) expect(c.canKey(key), key).toBe(true)
     expect(c.canKey('y')).toBe(false)
-    // One that types no keys types none of them.
-    c.info.value = { version: '0.11.0', instance: 'i1', operations: ['read'], keys: ['a'] }
-    expect(c.canKey('a')).toBe(false)
   })
 
   it('shows the screen tmag read once the keys were typed, and reads it no more', async () => {

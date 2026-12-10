@@ -21,7 +21,7 @@ export const shown = (e: Earlier, last: readonly Turn[]): readonly Turn[] =>
 // first is the id of the first turn shown, which a read of those before it names.
 const first = (e: Earlier, last: readonly Turn[]) => (e.turns[0] ?? last[0])?.id ?? ''
 
-/** The turn a read of the turns before those shown names, while the transcript holds some: undefined while it holds none, or tmag does not say. */
+/** The turn a read of the turns before those shown names, while the transcript holds some: undefined while it holds none, or tmag does not say, as of a declared agent. */
 export const cursor = (e: Earlier, last: readonly Turn[]): string | undefined => (e.more && first(e, last)) || undefined
 
 /**

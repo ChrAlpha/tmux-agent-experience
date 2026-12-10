@@ -23,21 +23,7 @@ import {
   test,
   web,
 } from './helpers'
-import {
-  type Agent,
-  earlier,
-  fakes,
-  fresh,
-  paneOf,
-  person,
-  said,
-  serves,
-  session,
-  startable,
-  startServe,
-  stopServe,
-  tmux,
-} from './world'
+import { type Agent, paneOf, person, said, session, startable, startServe, stopServe, tmux } from './world'
 
 // Each test pairs anew, so tests run alone, and one after another: they
 // share the agents.
@@ -222,7 +208,6 @@ test('marks a turn that ended unseen until the session is opened', async ({ page
 })
 
 test('says under its title whom an agent works for and whom it waits on', async ({ page }) => {
-  test.skip(!serves('start'), 'tmag records asks where it starts agents, after 0.7.0')
   await paired(page)
   await page.goto('/')
   tmux('send-keys', '-t', `main:${api.name}`, `tmag send ${web.session} --reply review the parser`, 'Enter')
@@ -235,7 +220,6 @@ test('says under its title whom an agent works for and whom it waits on', async 
 test('leaves a turn that answered an agent to that agent, and counts the turn of the one that asked', async ({
   page,
 }) => {
-  test.skip(!fresh() || !fakes('sleep'), 'tmag says which turn answered an agent after 0.8.0')
   await paired(page)
   await page.goto('/')
   await expect(page.getByText('Nothing waits on you.')).toBeVisible()
@@ -262,7 +246,6 @@ test('leaves a turn that answered an agent to that agent, and counts the turn of
 })
 
 test('says the tool a working agent has run for a minute or more', async ({ page }) => {
-  test.skip(!fresh() || !fakes('sleep'), 'tmag lists what sessions run after 0.8.0')
   // What tmag reads of docs says it has run its tests for two minutes.
   await runsAs(page, (s, at) =>
     s.id === docs.session ? { ...s, calls: [{ tool: 'Bash', since: ago(at, 2 * 60_000) }] } : s,
@@ -279,7 +262,6 @@ test('says the tool a working agent has run for a minute or more', async ({ page
 })
 
 test("follows in a working session's row what its agent last wrote on its way", async ({ page }) => {
-  test.skip(!earlier() || !fakes('say'), 'tmag gives what an agent wrote on its way to a reply after 0.11.0')
   // An agent that writes on its way calls a tool, whose hook tmag hears;
   // the fake agent runs none, so tmag says it heard from it at each read of
   // what sessions run.
@@ -309,7 +291,6 @@ test("follows in a working session's row what its agent last wrote on its way", 
 test('says, as a guess it counts not, that a working agent tmag has heard nothing from for long is quiet', async ({
   page,
 }) => {
-  test.skip(!fresh() || !fakes('sleep'), 'tmag lists what sessions run after 0.8.0')
   // tmag reads what docs runs seven minutes and a half after it last heard
   // from it, by the watch or by the read, and no tool runs.
   await runsAs(page, (s) => (s.id === docs.session ? { ...s, calls: [] } : s), 7.5 * 60_000)
@@ -332,10 +313,6 @@ test('says, as a guess it counts not, that a working agent tmag has heard nothin
 test('lists a worktree an agent left in a busy repository, with what it changed there and did not commit', async ({
   page,
 }) => {
-  test.skip(
-    !fresh() || !serves('dirs') || !serves('start') || !fakes('quit'),
-    "tmag reads a directory's changes after 0.8.0",
-  )
   const repo = join(process.env.TMAG_E2E_DIR ?? '', 'work', 'lab')
   mkdirSync(repo, { recursive: true })
   const git = (...args: string[]) =>
@@ -412,7 +389,6 @@ test('lists a worktree an agent left in a busy repository, with what it changed 
 })
 
 test('puts a session an agent started right after it, named by the window the start named', async ({ page }) => {
-  test.skip(!fresh() || !serves('start'), 'tmag records who started a session after 0.8.0')
   const sid = '0d100000-0000-7000-8000-00000000001d'
   const started = startable({ FAKE_SESSION: sid, FAKE_HOOKS: '1' })
   try {
@@ -454,7 +430,6 @@ test('sets a session an agent started under it as the list starts, and says on a
   page,
   browser,
 }) => {
-  test.skip(!fresh() || !serves('start') || !fakes('sleep'), 'tmag records who started a session after 0.8.0')
   const sid = '0d200000-0000-7000-8000-00000000002d'
   const started = startable({ FAKE_SESSION: sid, FAKE_HOOKS: '1' })
   const reviewer = (p: Page) => p.locator('li.row', { has: p.locator(`a[href$="s/${sid}"]`) })
@@ -520,7 +495,6 @@ test('sets a session an agent started under it as the list starts, and says on a
 })
 
 test('names a session by the window the person named, and its agent beside', async ({ page }) => {
-  test.skip(!fresh(), "tmag names a pane's window after 0.8.0")
   await paired(page)
   await page.goto('/')
   await unfold(page)
@@ -612,7 +586,6 @@ test('keeps what was seen of the other sessions while the computer is slow to sa
 })
 
 test('sees a turn that ended while the page was hidden only once it shows', async ({ page }) => {
-  test.skip(!fakes('sleep'), 'the fake agent holds a turn on sleep after 0.7.0')
   const hide = (hidden: boolean) =>
     page.evaluate((hidden) => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
@@ -811,7 +784,6 @@ test('shows sessions by project, and starts another agent in one', async ({ page
   await tap(page, docs)
   await page.goBack()
   await expect(page.getByRole('button', { name: 'Group by Project' })).toBeVisible()
-  if (!serves('start')) return
   await project.getByRole('link', { name: 'New agent in api' }).click()
   await expect(page).toHaveURL(new RegExp(`#/start/${encodeURIComponent(session(api)?.cwd ?? '')}$`))
 })
@@ -893,7 +865,6 @@ test('says on the stage, before anything is opened, what waits and how to go on 
 })
 
 test('offers a new agent and the places agents ran in where none runs', async ({ page }) => {
-  test.skip(!serves('dirs') || !serves('start'), 'tmag lists directories after 0.8.0')
   await quiet(page)
   await paired(page)
   await page.goto('/')
@@ -922,7 +893,6 @@ test('offers a new agent and the places agents ran in where none runs', async ({
 test('folds the places agents left past the first five under the way to show them, which goes as they unfold from nothing', async ({
   page,
 }) => {
-  test.skip(!serves('dirs') || !serves('start'), 'tmag lists directories after 0.8.0')
   const at = Date.now()
   await placesAs(page, (places) => ({
     ...places,
@@ -955,7 +925,6 @@ test('folds the places agents left past the first five under the way to show the
 })
 
 test('says on the stage that nothing runs, with the way to start an agent', async ({ browser }) => {
-  test.skip(!serves('start'), 'tmag starts agents after 0.7.0')
   const { page, context } = await desktop(browser)
   await quiet(page)
   await page.goto('/')
@@ -967,7 +936,6 @@ test('says on the stage that nothing runs, with the way to start an agent', asyn
 })
 
 test('starts an agent again from the row of a place where none runs now', async ({ page }) => {
-  test.skip(!serves('dirs'), 'tmag lists directories after 0.8.0')
   // A place outside the agents' directories, which other tests list.
   const lab = join(process.env.TMAG_E2E_DIR ?? '', 'lab')
   mkdirSync(lab, { recursive: true })
@@ -1010,7 +978,7 @@ test('shows the sessions beside the one opened on a wide screen', async ({ brows
   await expect(row(page, docs)).toBeVisible()
   await expect(row(page, api).locator('.row-link')).toHaveAttribute('aria-current', 'page')
   // Its row stays the one open whichever of its lenses shows.
-  for (const lens of serves('changes') ? ['Screen', 'Changes'] : ['Screen']) {
+  for (const lens of ['Screen', 'Changes']) {
     await page.getByRole('tab', { name: lens, exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/${lens.toLowerCase()}$`))
     await expect(row(page, api).locator('.row-link')).toHaveAttribute('aria-current', 'page')

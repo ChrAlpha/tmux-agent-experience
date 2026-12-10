@@ -106,7 +106,7 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
   const gone = !!s && !!request && !open.some((r) => r.id === request) && !decided.has(request)
   // A request is read again whenever the watch reports its session.
   useEffect(() => {
-    if (!s || !c.can('request')) return
+    if (!s) return
     for (const r of s.state === 'blocked' ? s.requests : []) if (!c.decided.value.has(r.id)) c.loadRequest(s.id, r.id)
   }, [c, s])
   const [busy, setBusy] = useState(false)
@@ -177,7 +177,7 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
     busy,
     decide: (r, decision, extra) => void decide(r, decision, extra),
     traces: traced.value.get(key) ?? [],
-    answerable: !!s && can(s, 'answer') && c.can('answer'),
+    answerable: !!s && can(s, 'answer'),
   }
 }
 
