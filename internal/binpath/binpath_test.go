@@ -97,6 +97,7 @@ func TestShippedLaunchers(t *testing.T) {
 		"plugins/codex/tmag-peers/skills/peers/scripts/tmag",
 		"plugins/pi/tmag-peers/skills/peers/scripts/tmag",
 		"plugins/omp/tmag-peers/skills/peers/scripts/tmag",
+		"plugins/agy/tmag-peers/skills/peers/scripts/tmag",
 	} {
 		full := filepath.Join("..", "..", path)
 		b, err := os.ReadFile(full)
