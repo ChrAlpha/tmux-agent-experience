@@ -538,7 +538,7 @@ test('names the places agents ran by project and branch, and tells alike ones ap
   expect(await sideways()).toBe(false)
 })
 
-test('keeps directory selection stable and picker lists within their width', async ({ page }, info) => {
+test('keeps directory selection stable and picker lists within their width', async ({ page }) => {
   await paired(page)
   const short = '/home/me/app'
   const long = `/home/me/${'long-project-name-'.repeat(8)}/notes`
@@ -597,10 +597,6 @@ test('keeps directory selection stable and picker lists within their width', asy
       overflow.every((e) => e.overflow <= 1),
       JSON.stringify(overflow),
     ).toBe(true)
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await page.screenshot({ caret: 'initial', path: info.outputPath(`picker-${width}-${colorScheme}.png`) })
-    }
     await page.getByRole('textbox', { name: 'Directory', exact: true }).press('Escape')
   }
 })
