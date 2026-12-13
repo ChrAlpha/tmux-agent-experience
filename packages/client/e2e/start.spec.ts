@@ -586,6 +586,10 @@ test('keeps directory selection stable and picker lists within their width', asy
     await picked(page).click()
     await page.getByRole('textbox', { name: 'Directory', exact: true }).fill('/home/me/')
     await expect(page.locator('.lc-folder')).toHaveCount(1)
+    await expect(page.locator('.lc-browse .lc-list')).toHaveAttribute('aria-busy', 'false')
+    const tag = await page.locator('.lc-folder .tag').boundingBox()
+    expect(tag).not.toBeNull()
+    expect(tag?.height).toBeLessThan(20)
     const overflow = await page
       .locator('.lc-dirs, .lc-dirs ul, .launch .sh-body')
       .evaluateAll((els) => els.map((e) => ({ class: e.className, overflow: e.scrollWidth - e.clientWidth })))
@@ -595,7 +599,7 @@ test('keeps directory selection stable and picker lists within their width', asy
     ).toBe(true)
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme })
-      await page.screenshot({ path: info.outputPath(`picker-${width}-${colorScheme}.png`) })
+      await page.screenshot({ caret: 'initial', path: info.outputPath(`picker-${width}-${colorScheme}.png`) })
     }
     await page.getByRole('textbox', { name: 'Directory', exact: true }).press('Escape')
   }

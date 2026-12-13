@@ -1,8 +1,8 @@
 @layer views {
   /* The start sheet: a sentence of tinted words, each of which the person
      may change, what follows from them under it, and Start at its foot. A
-     path as long as a phone is wide wraps or ends in an ellipsis: it never
-     widens the sheet. Its parts stand apart by the space above each. */
+     path as long as a phone is wide ends in an ellipsis and never widens
+     the sheet. Its parts stand apart by the space above each. */
   .lc-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -264,6 +264,9 @@
   [data-density="coarse"] .lc-row {
     min-height: 44px;
     font-size: 16px;
+  }
+  .lc-folder > .tag {
+    flex: none;
   }
   .lc-folder-name {
     min-width: 0;
