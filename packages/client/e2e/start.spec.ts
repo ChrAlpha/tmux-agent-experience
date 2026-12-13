@@ -538,6 +538,69 @@ test('names the places agents ran by project and branch, and tells alike ones ap
   expect(await sideways()).toBe(false)
 })
 
+test('keeps directory selection stable and picker lists within their width', async ({ page }) => {
+  await paired(page)
+  const short = '/home/me/app'
+  const long = `/home/me/${'long-project-name-'.repeat(8)}/notes`
+  await placesAs(page, (places) => ({
+    ...places,
+    home: '/home/me',
+    recent: [{ dir: short }, { dir: long }],
+  }))
+  await page.route(
+    (url) => url.pathname === '/v2/dirs' && url.searchParams.has('dir'),
+    (route) =>
+      route.fulfill({
+        json: {
+          schema: 'tmag/v2',
+          dir: {
+            path: new URL(route.request().url()).searchParams.get('dir'),
+            dirs: [{ name: 'long-folder-name-'.repeat(12), repo: true }],
+          },
+        },
+      }),
+  )
+  await page.goto('/#/start')
+  await settled(page)
+  for (const width of [320, 393, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const geometry = []
+    for (const dir of [short, long, short]) {
+      if (!(await page.locator('.lc-dirs').count())) await picked(page).click()
+      await page
+        .locator('.lc-place')
+        .filter({ hasText: dir.replace('/home/me', '~') })
+        .click()
+      await expect(picked(page)).toHaveAttribute('aria-label', `Directory ${dir}, change it`)
+      await settled(page)
+      geometry.push(
+        await page.locator('.sentence').evaluate((e) => {
+          const box = e.getBoundingClientRect()
+          const dir = e.querySelector('.lc-dir')?.getBoundingClientRect()
+          return { height: box.height, top: (dir?.top ?? 0) - box.top, width: dir?.width }
+        }),
+      )
+    }
+    expect(geometry[1]).toEqual(geometry[0])
+    expect(geometry[2]).toEqual(geometry[0])
+    await picked(page).click()
+    await page.getByRole('textbox', { name: 'Directory', exact: true }).fill('/home/me/')
+    await expect(page.locator('.lc-folder')).toHaveCount(1)
+    await expect(page.locator('.lc-browse .lc-list')).toHaveAttribute('aria-busy', 'false')
+    const tag = await page.locator('.lc-folder .tag').boundingBox()
+    expect(tag).not.toBeNull()
+    expect(tag?.height).toBeLessThan(20)
+    const overflow = await page
+      .locator('.lc-dirs, .lc-dirs ul, .launch .sh-body')
+      .evaluateAll((els) => els.map((e) => ({ class: e.className, overflow: e.scrollWidth - e.clientWidth })))
+    expect(
+      overflow.every((e) => e.overflow <= 1),
+      JSON.stringify(overflow),
+    ).toBe(true)
+    await page.getByRole('textbox', { name: 'Directory', exact: true }).press('Escape')
+  }
+})
+
 test('offers the agents the computer has and its templates, and starts none it lacks', async ({ page }) => {
   await paired(page)
   const places = hold()

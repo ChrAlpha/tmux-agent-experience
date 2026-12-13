@@ -1,8 +1,8 @@
 @layer views {
   /* The start sheet: a sentence of tinted words, each of which the person
      may change, what follows from them under it, and Start at its foot. A
-     path as long as a phone is wide wraps or ends in an ellipsis: it never
-     widens the sheet. Its parts stand apart by the space above each. */
+     path as long as a phone is wide ends in an ellipsis and never widens
+     the sheet. Its parts stand apart by the space above each. */
   .lc-form {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -32,9 +32,10 @@
     overflow-wrap: anywhere;
   }
 
-  /* The sentence: Start [agent] in [directory] on [computer]. Its words
-     wrap between tokens; a token as long as a path keeps its end in sight. */
+  /* Stable rows keep path length from moving the surrounding controls. */
   .sentence {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     font-size: 19px;
     font-weight: 520;
     line-height: 2.1;
@@ -44,8 +45,19 @@
     font-size: 20px;
     line-height: 2.2;
   }
+  .lc-clause {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+  .lc-clause > .lc-dir {
+    flex: 1;
+    min-width: 0;
+  }
   .sentence .pop-anchor {
     vertical-align: baseline;
+    min-width: 0;
     max-width: 100%;
   }
   .sentence .tok {
@@ -142,6 +154,7 @@
   }
   .lc-dirs {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     min-inline-size: 0;
     margin: 0;
@@ -198,6 +211,7 @@
   .lc-browse,
   .lc-recent {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
   .lc-label {
@@ -211,6 +225,7 @@
   }
   .lc-list {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     max-height: 264px;
     margin: 0;
     padding: 0;
@@ -249,6 +264,9 @@
   [data-density="coarse"] .lc-row {
     min-height: 44px;
     font-size: 16px;
+  }
+  .lc-folder > .tag {
+    flex: none;
   }
   .lc-folder-name {
     min-width: 0;

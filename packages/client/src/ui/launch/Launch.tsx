@@ -457,86 +457,92 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
             words after it stay the controls they were, a menu open on one
             included. */}
         <div class="sentence">
-          {offer?.resume ? (
-            <Token
-              key="verb"
-              label={resumed ? 'Resume a conversation it had, change it' : 'Start a new conversation, change it'}
-              menu="Start or resume"
-              shows={verb}
-            >
-              <Item checked={!resumed} onSelect={() => act({ resume: false })}>
-                <span>Start</span> <span class="pop-dim">a new conversation</span>
-              </Item>
-              <Item checked={resumed} onSelect={() => act({ resume: true })}>
-                <span>Resume</span> <span class="pop-dim">a conversation it had</span>
-              </Item>
-            </Token>
-          ) : (
-            <span class="lc-word">{verb}</span>
-          )}{' '}
-          <Token
-            key="agent"
-            label={who ? `Agent ${whoName}, change it` : agents ? 'Agent, choose one' : 'Agent, not known yet'}
-            menu="Agents"
-            shows={whoName}
-            disabled={!agents}
-            mono={!!who && 'template' in who}
-          >
-            {agents?.map((a) => (
-              <Item key={a.agent} checked={isOn({ agent: a.agent })} onSelect={() => pick({ agent: a.agent })}>
-                <span>{agentName(a.agent)}</span>
-              </Item>
-            ))}
-            {!!agents?.length && templates.length > 0 && <Sep />}
-            {templates.map((t) => (
-              <Item
-                key={`@${t.name}`}
-                checked={isOn({ template: t.name })}
-                disabled={t.missing}
-                onSelect={() => pick({ template: t.name })}
+          <span class="lc-clause">
+            {offer?.resume ? (
+              <Token
+                key="verb"
+                label={resumed ? 'Resume a conversation it had, change it' : 'Start a new conversation, change it'}
+                menu="Start or resume"
+                shows={verb}
               >
-                <span class="mono">{t.name}</span>{' '}
-                <span class="pop-dim">{t.missing ? `needs ${agentName(t.agent)}` : agentName(t.agent)}</span>
-              </Item>
-            ))}
-          </Token>{' '}
-          in{' '}
-          <button
-            ref={token}
-            type="button"
-            class="tok mono lc-dir"
-            aria-label={`Directory ${dir || 'not chosen'}, change it`}
-            aria-expanded={open}
-            aria-controls={open ? `${ids.dir}-picker` : undefined}
-            onClick={(e) => {
-              setGrab(e.detail === 0 || !coarse.value)
-              act({ opened: !open })
-            }}
-          >
-            <span class="tok-t">
-              <bdi>{shownDir || 'a directory'}</bdi>
-            </span>
-            <Icon name="chev-d" size="sm" />
-          </button>{' '}
-          on{' '}
-          {several ? (
-            <Token key="computer" label={`Computer ${title(c)}, change it`} menu="Computers" shows={title(c)}>
-              {able.map((x) => {
-                const off = !x.live.value && !!x.problem.value
-                return (
-                  <Item key={x.name} checked={x === c} onSelect={() => turnTo(x)}>
-                    <span class={cls('hdot', off && 'is-off')} aria-hidden="true" />
-                    <span>{title(x)}</span>{' '}
-                    <span class="pop-dim">
-                      {off ? `not answering · ${asOf(x.heard.value)}` : `tmag ${x.info.value?.version ?? ''}`}
-                    </span>
-                  </Item>
-                )
-              })}
-            </Token>
-          ) : (
-            <span class="lc-word">{title(c)}</span>
-          )}
+                <Item checked={!resumed} onSelect={() => act({ resume: false })}>
+                  <span>Start</span> <span class="pop-dim">a new conversation</span>
+                </Item>
+                <Item checked={resumed} onSelect={() => act({ resume: true })}>
+                  <span>Resume</span> <span class="pop-dim">a conversation it had</span>
+                </Item>
+              </Token>
+            ) : (
+              <span class="lc-word">{verb}</span>
+            )}{' '}
+            <Token
+              key="agent"
+              label={who ? `Agent ${whoName}, change it` : agents ? 'Agent, choose one' : 'Agent, not known yet'}
+              menu="Agents"
+              shows={whoName}
+              disabled={!agents}
+              mono={!!who && 'template' in who}
+            >
+              {agents?.map((a) => (
+                <Item key={a.agent} checked={isOn({ agent: a.agent })} onSelect={() => pick({ agent: a.agent })}>
+                  <span>{agentName(a.agent)}</span>
+                </Item>
+              ))}
+              {!!agents?.length && templates.length > 0 && <Sep />}
+              {templates.map((t) => (
+                <Item
+                  key={`@${t.name}`}
+                  checked={isOn({ template: t.name })}
+                  disabled={t.missing}
+                  onSelect={() => pick({ template: t.name })}
+                >
+                  <span class="mono">{t.name}</span>{' '}
+                  <span class="pop-dim">{t.missing ? `needs ${agentName(t.agent)}` : agentName(t.agent)}</span>
+                </Item>
+              ))}
+            </Token>{' '}
+          </span>
+          <span class="lc-clause">
+            in{' '}
+            <button
+              ref={token}
+              type="button"
+              class="tok mono lc-dir"
+              aria-label={`Directory ${dir || 'not chosen'}, change it`}
+              aria-expanded={open}
+              aria-controls={open ? `${ids.dir}-picker` : undefined}
+              onClick={(e) => {
+                setGrab(e.detail === 0 || !coarse.value)
+                act({ opened: !open })
+              }}
+            >
+              <span class="tok-t">
+                <bdi>{shownDir || 'a directory'}</bdi>
+              </span>
+              <Icon name="chev-d" size="sm" />
+            </button>{' '}
+          </span>
+          <span class="lc-clause">
+            on{' '}
+            {several ? (
+              <Token key="computer" label={`Computer ${title(c)}, change it`} menu="Computers" shows={title(c)}>
+                {able.map((x) => {
+                  const off = !x.live.value && !!x.problem.value
+                  return (
+                    <Item key={x.name} checked={x === c} onSelect={() => turnTo(x)}>
+                      <span class={cls('hdot', off && 'is-off')} aria-hidden="true" />
+                      <span>{title(x)}</span>{' '}
+                      <span class="pop-dim">
+                        {off ? `not answering · ${asOf(x.heard.value)}` : `tmag ${x.info.value?.version ?? ''}`}
+                      </span>
+                    </Item>
+                  )
+                })}
+              </Token>
+            ) : (
+              <span class="lc-word">{title(c)}</span>
+            )}
+          </span>
         </div>
         {open && (
           <Dirs
