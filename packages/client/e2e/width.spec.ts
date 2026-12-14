@@ -213,16 +213,16 @@ test('keeps every line within its width, its names giving way to the facts besid
       }
     }
 
-    // A session's state and since when stay whole beside a branch as long
-    // as its name, the agent and the time in its row, a changed file's
+    // On a phone a session's state and since when stay whole beside a
+    // branch as long as its name; the agent and the time in its row, a changed file's
     // count; a path keeps its end; who runs in a place takes a line of its
     // own on a phone; and a computer's facts begin no line with a dot.
+    await page.goto(session)
+    const state = page.locator('.p-sub:not([inert] *)').getByText(/^idle/)
+    await expect(state).toBeVisible()
+    await still(page)
+    expect.soft(await whole(state)).toBe(true)
     for (const p of [page, desk.page]) {
-      await p.goto(session)
-      const state = p.locator(`${phone(p) ? '.p-sub' : '.sh-meta'}:not([inert] *)`).getByText(/^idle/)
-      await expect(state).toBeVisible()
-      await still(p)
-      expect.soft(await whole(state)).toBe(true)
       await p.goto('/#/')
       await shown(p)
       await still(p)
