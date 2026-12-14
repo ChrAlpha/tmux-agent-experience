@@ -93,16 +93,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* What the head says beside a session's name gives way first: the name
-     keeps its room for as long as the head has any. */
+  /* What the head says beside a session's name gives way first, down to
+     its facts: the name keeps its room for as long as the head has any. */
   .sh-meta {
     flex: 0 100 auto;
-    min-width: 0;
+    min-width: min-content;
     font-size: 12.5px;
     color: var(--text-3);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .sh-meta .br {
     color: var(--text-2);

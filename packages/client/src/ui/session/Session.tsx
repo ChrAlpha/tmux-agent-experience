@@ -16,7 +16,7 @@ import { IconButton } from '../kit/Button'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Leaving } from '../kit/leave'
-import { Meta as Parts } from '../kit/Meta'
+import { Name, Meta as Parts } from '../kit/Meta'
 import { Item, Pop, Sep } from '../kit/Pop'
 import { useRereads } from '../kit/pace'
 import { Seg } from '../kit/Seg'
@@ -197,11 +197,11 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
 // answering, as of when the page last heard from it.
 function Meta({ c, s, w, phone = false }: { c: Computer; s: Session; w: Where | undefined; phone?: boolean }) {
   const where = w && (
-    <span key="where">
+    <Name key="where">
       {!phone && w.name}
       {!phone && w.branch && <span class="slash">/</span>}
       {w.branch ? <span class="br">{w.branch}</span> : phone && w.name}
-    </span>
+    </Name>
   )
   const state = c.live.value ? (
     <span key="state">
@@ -220,9 +220,9 @@ function Meta({ c, s, w, phone = false }: { c: Computer; s: Session; w: Where | 
         <Tag key="tag" agent={s.agent} />,
         where,
         computers.value.length > 1 && (
-          <span key="on" class="sh-comp">
+          <Name key="on" class="sh-comp">
             {title(c)}
-          </span>
+          </Name>
         ),
         state,
       ]}

@@ -21,7 +21,7 @@ import { agentName, ago, clock, failure, helpers, status, step, ties } from '../
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
-import { Meta } from '../kit/Meta'
+import { Meta, Name } from '../kit/Meta'
 import { Tag } from '../kit/Tag'
 import { Called, toldOf, useLast } from '../naming'
 
@@ -44,11 +44,11 @@ export const opened = (e: Entry) => opens(route.value, pageFor(e))
 function spot(w: Where | undefined, named: boolean) {
   if (!w || (named && !w.branch)) return null
   return (
-    <span key="spot">
+    <Name key="spot">
       {!named && w.name}
       {!named && w.branch && <span class="slash">/</span>}
       {w.branch && <span class="br">{w.branch}</span>}
-    </span>
+    </Name>
   )
 }
 
@@ -157,7 +157,7 @@ export function SessionRow({
               !(inProject && !told) && <Tag agent={s.agent} />,
               spot(w, inProject || !told),
               ...doing(e),
-              several && !inProject && title(c),
+              several && !inProject && <Name key="on">{title(c)}</Name>,
             ]}
           />
           {tie && (
@@ -210,7 +210,7 @@ export function PaneRow({ b, inProject = false }: { b: Bare; inProject?: boolean
               (label || !inProject) && <Tag agent={agent} />,
               spot(w, inProject || !label),
               'no session yet',
-              several && !inProject && title(c),
+              several && !inProject && <Name key="on">{title(c)}</Name>,
             ]}
           />
         </span>
@@ -291,10 +291,14 @@ export function PlaceRow({ l, apart }: { l: Left; apart?: string }) {
           </span>
           <Meta
             parts={[
-              apart && <bdi class="row-path">{apart}</bdi>,
+              apart && (
+                <Name key="path" path class="row-path">
+                  {apart}
+                </Name>
+              ),
               !!left?.n && <span class="dirty">{uncommitted(left)}</span>,
               ranAgo(place.at),
-              several && title(c),
+              several && <Name key="on">{title(c)}</Name>,
             ]}
           />
         </span>

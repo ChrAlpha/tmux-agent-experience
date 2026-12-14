@@ -381,6 +381,7 @@
     grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 6px;
     padding: 8px 8px 6px;
+    container: keys / inline-size;
   }
   /* A finger between two keys presses one of them. */
   .pkeys .key {
@@ -395,6 +396,12 @@
     content: "";
     position: absolute;
     inset: -3px;
+  }
+  /* On the narrowest phones a key's name keeps within its cap. */
+  @container keys (width < 22rem) {
+    .pkeys .key {
+      font-size: 12.5px;
+    }
   }
   .p-inkbar .keyline {
     height: 52px;
