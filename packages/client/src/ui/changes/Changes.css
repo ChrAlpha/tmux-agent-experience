@@ -148,14 +148,10 @@
   .ch-l.is-untracked {
     color: var(--text-3);
   }
-  /* A file's path keeps its end in sight: its directory gives way first,
-     then its name, each at its start. */
+  /* A file's path keeps its end in sight: on one line its directory gives
+     way first, then its name; over each other, each at its start. */
   .ch-path {
-    display: flex;
     min-width: 0;
-  }
-  .ch-path > .ch-dir {
-    flex-shrink: 100;
   }
   .ch-path.is-stacked {
     display: grid;

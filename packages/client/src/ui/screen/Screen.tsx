@@ -17,7 +17,7 @@ import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
-import { Meta, Name } from '../kit/Meta'
+import { Long, Meta } from '../kit/Meta'
 import { useRereads } from '../kit/pace'
 import { say } from '../kit/say'
 import { Tag } from '../kit/Tag'
@@ -442,7 +442,7 @@ export function PaneView({ c, pane }: { c: Computer; pane: string }) {
   const parts = [
     (label || project) && program && <Tag key="tag" agent={program} />,
     state,
-    computers.value.length > 1 && <Name key="on">{title(c)}</Name>,
+    computers.value.length > 1 && <Long key="on">{title(c)}</Long>,
   ]
   const open = session && hash({ name: 'session', at: c.name, id: session })
   const desk = wide.value

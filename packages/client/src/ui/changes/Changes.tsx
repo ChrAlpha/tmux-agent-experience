@@ -14,7 +14,7 @@ import { cls } from '../kit/cls'
 import { Fold } from '../kit/Fold'
 import { focusOn, nowhere } from '../kit/focus'
 import { Icon } from '../kit/Icon'
-import { Name } from '../kit/Meta'
+import { Long } from '../kit/Meta'
 import { type Anchor, Pop } from '../kit/Pop'
 import { howOf, letter, split, tag, totals } from './files'
 import { flash, fleeting, Patch, type Source, Stale, sentence, sessionOf, stop, useNear, Writing } from './Patch'
@@ -641,22 +641,27 @@ function FileName({
         {by}
       </span>
       <span class="hidden">{how.word} </span>
-      <span class={cls('ch-path', stacked && 'is-stacked')}>
-        {whole ? (
+      {whole ? (
+        <span class="ch-path">
           <span class="ch-name">{f.path}</span>
-        ) : (
-          <>
-            {dir && (
-              <Name path class="ch-dir">
-                {dir}
-              </Name>
-            )}
-            <Name path class="ch-name">
-              {name}
-            </Name>
-          </>
-        )}
-      </span>
+        </span>
+      ) : stacked ? (
+        <span class="ch-path is-stacked">
+          {dir && (
+            <Long path class="ch-dir">
+              {dir}
+            </Long>
+          )}
+          <Long path class="ch-name">
+            {name}
+          </Long>
+        </span>
+      ) : (
+        <Long path class="ch-path">
+          {dir && <span class="ch-dir">{dir}</span>}
+          <span class="ch-name">{name}</span>
+        </Long>
+      )}
       {t && <span class="pill ch-tag">{t}</span>}
     </>
   )

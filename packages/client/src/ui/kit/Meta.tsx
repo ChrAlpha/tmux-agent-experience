@@ -4,7 +4,7 @@ import { cls } from './cls'
 // Meta is the parts of a line of what else says most of something, a row's
 // second line or a head's, apart by a middle dot, with spaces that keep its
 // words apart for whatever reads them. Where the line has no room, its facts
-// stay whole and the parts that name something, each a Name, give way.
+// stay whole and the parts whose words have no bound, each a Long, give way.
 export function Meta({
   parts,
   class: name = 'row-meta',
@@ -26,9 +26,24 @@ export function Meta({
   )
 }
 
-// Name is a part of a line that names something, a project, a branch, a
-// path or a computer: it gives way to the rest of its line, ending in an
-// ellipsis, a path at its start so that its last part stays in sight.
-export function Name({ path, class: name, children }: { path?: boolean; class?: string; children: ComponentChildren }) {
-  return <span class={cls('name', path && 'is-path', name)}>{path ? <bdi>{children}</bdi> : children}</span>
+// Long is a part of a line whose words have no bound: a name, a path, what
+// an agent is at or what went wrong. It gives way to the rest of its line,
+// ending in an ellipsis, a path at its start so that its last part stays in
+// sight.
+export function Long({
+  path,
+  class: name,
+  title,
+  children,
+}: {
+  path?: boolean
+  class?: string
+  title?: string
+  children: ComponentChildren
+}) {
+  return (
+    <span class={cls('long', path && 'is-path', name)} title={title}>
+      {path ? <bdi>{children}</bdi> : children}
+    </span>
+  )
 }

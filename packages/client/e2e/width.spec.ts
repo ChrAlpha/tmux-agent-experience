@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
-import { another, desktop, paired, picked, row, settled, silent, test } from './helpers'
+import { another, desktop, infoAs, paired, picked, row, settled, silent, test, watchable } from './helpers'
 import { type Agent, person, tmux } from './world'
 
 // A place whose every name runs past a phone's width: its project, its
@@ -107,10 +107,11 @@ const ends = (l: Locator) =>
 
 // shown shows the session in the list, under Idle's head, which folds it.
 async function shown(page: Page) {
-  const idle = page.getByRole('region', { name: 'Idle', exact: true })
-  const fold = idle.getByRole('heading').getByRole('button', { expanded: false })
-  if (await fold.isVisible()) await fold.click()
-  await expect(row(page, long)).toBeVisible()
+  const head = page.getByRole('region', { name: 'Idle', exact: true }).getByRole('heading').getByRole('button')
+  await expect(async () => {
+    if ((await head.getAttribute('aria-expanded')) === 'false') await head.click()
+    await expect(row(page, long)).toBeVisible({ timeout: 1000 })
+  }).toPass()
 }
 
 // leaf says whether a path shows its last part whole.
@@ -134,6 +135,7 @@ const bare = (l: Locator) =>
     const lines = new Map<number, { left: number; dot: boolean }[]>()
     const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT)
     for (let n = texts.nextNode(); n; n = texts.nextNode()) {
+      if (n.parentElement?.closest('.hidden')) continue
       const range = document.createRange()
       range.selectNodeContents(n)
       for (const r of range.getClientRects()) {
@@ -176,6 +178,7 @@ test('keeps every line within its width, its names giving way to the facts besid
     await expect.poll(agent.state).toBe('working')
     await expect.poll(agent.state).toBe('idle')
     await paired(page)
+    const watch = await watchable(page)
     await page.setViewportSize({ width: 320, height: 720 })
     const phone = (p: Page) => p === page
     const session = `/#/s/${long.session}`
@@ -245,6 +248,27 @@ test('keeps every line within its width, its names giving way to the facts besid
     await expect(facts).toBeVisible()
     await still(page)
     expect.soft(await bare(facts)).toBe(true)
+
+    // A computer that stops answering, beside a branch as long as its name,
+    // says so and since when; one whose tmag is too old says what to do.
+    await page.goto(session)
+    await watch.down()
+    const heard = page.locator('.p-sub:not([inert] *)').getByText(/^as of/)
+    await expect(page.locator('.p-sub:not([inert] *)')).toContainText('not answering', { timeout: 20_000 })
+    await still(page)
+    expect.soft(await overruns(page), 'a computer not answering at 320 px').toEqual([])
+    expect.soft(await whole(heard)).toBe(true)
+    await watch.up()
+    await page.route(
+      (url) => url.pathname === '/v2/info',
+      (route) => infoAs(route, { version: '0.10.2' }),
+    )
+    await page.goto('/#/settings')
+    await expect(page.locator('.comp .crow-s')).toContainText('older than this page needs')
+    await still(page)
+    expect.soft(await overruns(page), 'a computer too old at 320 px').toEqual([])
+    expect.soft(await bare(page.locator('.comp .crow-s'))).toBe(true)
+    await page.unrouteAll({ behavior: 'ignoreErrors' })
 
     // What it asks, in its turns and on the bar that decides it.
     person(`tmag send ${long.session} block`)

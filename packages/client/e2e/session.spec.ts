@@ -1582,16 +1582,23 @@ test("gives a session's name a line of its own, and says its branch on one line 
   const line = await meta.boundingBox()
   expect((title?.y ?? 0) + (title?.height ?? 0)).toBeLessThanOrEqual(line?.y ?? 0)
   await expect(page.locator('.p-head .br')).toHaveCount(1)
-  // The line is one, cut at its end where it runs past the bar.
-  const cut = await page.locator('.p-tstack > .p-sub').evaluate((e) => ({
+  // The line is one: where it runs past the bar its branch gives way, cut
+  // at its end, and what the session does since when stays whole.
+  const sub = await page.locator('.p-tstack > .p-sub').evaluate((e) => ({
     height: e.getBoundingClientRect().height,
     line: Number.parseFloat(getComputedStyle(e).lineHeight),
+  }))
+  expect(sub.height).toBeLessThanOrEqual(sub.line + 1)
+  const cut = await meta.locator('.long', { has: page.locator('.br') }).evaluate((e) => ({
     ellipsis: getComputedStyle(e).textOverflow,
     over: e.scrollWidth > e.clientWidth,
   }))
-  expect(cut.height).toBeLessThanOrEqual(cut.line + 1)
-  expect(cut.ellipsis).toBe('ellipsis')
-  expect(cut.over).toBe(true)
+  expect(cut).toEqual({ ellipsis: 'ellipsis', over: true })
+  const state = await meta.getByText(/^idle/).evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    return r.right <= (e.closest('.p-sub')?.getBoundingClientRect().right ?? 0) + 0.5
+  })
+  expect(state).toBe(true)
 })
 
 test("names a session by its last prompt's first line, without the line tmag writes over an agent's", async ({

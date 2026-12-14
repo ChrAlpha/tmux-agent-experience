@@ -16,7 +16,7 @@ import { IconButton } from '../kit/Button'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Leaving } from '../kit/leave'
-import { Name, Meta as Parts } from '../kit/Meta'
+import { Long, Meta as Parts } from '../kit/Meta'
 import { Item, Pop, Sep } from '../kit/Pop'
 import { useRereads } from '../kit/pace'
 import { Seg } from '../kit/Seg'
@@ -197,21 +197,21 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
 // answering, as of when the page last heard from it.
 function Meta({ c, s, w, phone = false }: { c: Computer; s: Session; w: Where | undefined; phone?: boolean }) {
   const where = w && (
-    <Name key="where">
+    <Long key="where">
       {!phone && w.name}
       {!phone && w.branch && <span class="slash">/</span>}
       {w.branch ? <span class="br">{w.branch}</span> : phone && w.name}
-    </Name>
+    </Long>
   )
   const state = c.live.value ? (
     <span key="state">
       {status(s)} <span class="num">{ago(s.since, now.value)}</span>
     </span>
   ) : (
-    <span key="state">
+    <Long key="state">
       <span class="hdot is-off" aria-hidden="true" />
-      {title(c)} is not answering · {asOf(c.heard.value)}
-    </span>
+      {title(c)} is not answering
+    </Long>
   )
   return (
     <Parts
@@ -220,11 +220,12 @@ function Meta({ c, s, w, phone = false }: { c: Computer; s: Session; w: Where | 
         <Tag key="tag" agent={s.agent} />,
         where,
         computers.value.length > 1 && (
-          <Name key="on" class="sh-comp">
+          <Long key="on" class="sh-comp">
             {title(c)}
-          </Name>
+          </Long>
         ),
         state,
+        !c.live.value && <span key="heard">{asOf(c.heard.value)}</span>,
       ]}
     />
   )

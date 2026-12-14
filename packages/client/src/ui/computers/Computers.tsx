@@ -91,14 +91,18 @@ export function ComputersSheet() {
   )
 }
 
-// Facts is a line of short facts, which wraps between them, never inside
-// one, and begins and ends no line with the dot between two.
+// Facts is a line of facts, which wraps between them, inside one only where
+// it alone is wider than the line, and begins and ends no line with the dot
+// between two, which assistive technology reads as text.
 const Facts = ({ list }: { list: ComponentChildren[] }) => (
   <span class="crow-s facts">
     <span class="facts-in">
       {list.map((f, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: facts keep their places
-        <span key={i}>{f}</span>
+        <span key={i}>
+          {i > 0 && <span class="hidden">{' · '}</span>}
+          {f}
+        </span>
       ))}
     </span>
   </span>

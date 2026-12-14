@@ -54,11 +54,15 @@
     margin-left: -0.9em;
   }
   .facts-in > span {
-    white-space: nowrap;
+    position: relative;
+    min-width: 0;
+    padding-left: 0.9em;
+    overflow-wrap: anywhere;
   }
   .facts-in > span::before {
     content: "·" / "";
-    display: inline-block;
+    position: absolute;
+    left: 0;
     width: 0.9em;
     color: var(--faint);
     text-align: center;

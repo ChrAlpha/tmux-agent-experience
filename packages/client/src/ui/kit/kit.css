@@ -80,8 +80,8 @@
 
   /* A line of parts (Meta) never runs past its column and keeps its facts
      whole, an agent, a state, a time, a count: where it has no room, the
-     parts that name something (Name) give way, each to an ellipsis, a path
-     at its start so that its end stays in sight. */
+     parts whose words have no bound (Long) give way, each to an ellipsis, a
+     path at its start so that its end stays in sight. */
   .meta-line {
     display: grid;
     grid-auto-columns: minmax(auto, max-content);
@@ -99,16 +99,16 @@
   .meta-line > .dot {
     white-space: pre;
   }
-  .name {
+  .long {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .meta-line > .name {
+  .meta-line > .long {
     min-width: 1.2em;
   }
-  .name.is-path {
+  .long.is-path {
     direction: rtl;
     text-align: left;
   }
