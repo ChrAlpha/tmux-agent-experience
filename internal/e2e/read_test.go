@@ -266,3 +266,52 @@ func TestReadTurnsOfASessionStartedAgain(t *testing.T) {
 		})
 	}
 }
+
+// A turn the main agent ended while background work runs on has its reply:
+// read --last gives it as read --turns does, and an agent that asked for it
+// in its final message, which that turn answered, reads it, while send
+// --wait keeps waiting on the session's state. A turn the main agent still
+// runs has no reply yet.
+func TestReadLastOnceTheMainAgentEndedItsTurn(t *testing.T) {
+	h := start(t)
+	f := h.follow()
+	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidB, "FAKE_HOOKS": "1"}, filepath.Join(bin, "claude"))
+	h.waitPane(pane, "idle", "process")
+	d := h.daemon()
+	d.hook(map[string]any{"hook_event_name": "SessionStart", "session_id": sidC, "source": "startup"})
+	h.waitSession(sidC, "idle")
+
+	const reply = "answered: background reading the parser"
+	if r := d.tool(sidC, "send", sidB[:8], "--wait", "--timeout", "3s", "background reading the parser"); r.code != 4 || !strings.Contains(r.out, "delivered") {
+		t.Fatalf("send --wait to a session whose turn left background work: %d %s", r.code, r.out)
+	}
+	s := h.waitSession(sidB, "working")
+	if s.Kind != "background" || len(s.Owes) != 0 || s.Answered == nil || s.Answered.To.Session != sidC || s.Answered.Turn != s.Turn {
+		t.Fatalf("a turn that answered and left a subagent running: %+v", s)
+	}
+	f.agrees(h)
+	if r := d.tool(sidC, "wait", "--asked", "--all", "--timeout", "10s"); r.code != 1 || !strings.Contains(r.out, "no agent owes you an answer") {
+		t.Fatalf("wait --asked once the turn answered: %d %s", r.code, r.out)
+	}
+	if r := d.tool(sidC, "read", sidB[:8], "--last"); r.code != 0 || r.out != reply+"\n" {
+		t.Fatalf("read --last from the agent that asked: %d %q", r.code, r.out)
+	}
+	if r := h.tmag("", "read", sidB[:8], "--last"); r.code != 0 || r.out != reply+"\n" {
+		t.Fatalf("read --last while background work runs: %d %q", r.code, r.out)
+	}
+	var doc struct{ Turns []transcript.Turn }
+	if r := h.tmag("", "read", sidB[:8], "--turns", "1", "--json"); r.code != 0 || json.Unmarshal([]byte(r.out), &doc) != nil || len(doc.Turns) != 1 || doc.Turns[0].Reply != reply {
+		t.Fatalf("read --turns while background work runs: %d %s", r.code, r.out)
+	}
+
+	h.tmux("send-keys", "-t", pane, "/done", "Enter")
+	h.waitSession(sidB, "idle")
+	h.tmux("send-keys", "-t", pane, "sleep", "Enter")
+	h.waitSession(sidB, "working")
+	if r := h.tmag("", "read", sidB[:8], "--last"); r.code != 3 || !strings.Contains(r.out, "refused (busy)") {
+		t.Fatalf("read --last while the main agent runs its turn: %d %s", r.code, r.out)
+	}
+	h.tmux("send-keys", "-t", pane, "/end", "Enter")
+	h.waitSession(sidB, "idle")
+	f.agrees(h)
+}
