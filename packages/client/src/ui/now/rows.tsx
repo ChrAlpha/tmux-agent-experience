@@ -21,7 +21,7 @@ import { agentName, ago, clock, failure, helpers, status, step, ties } from '../
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
-import { Long, Meta } from '../kit/Meta'
+import { Meta, Path } from '../kit/Meta'
 import { Tag } from '../kit/Tag'
 import { Called, toldOf, useLast } from '../naming'
 
@@ -44,11 +44,11 @@ export const opened = (e: Entry) => opens(route.value, pageFor(e))
 function spot(w: Where | undefined, named: boolean) {
   if (!w || (named && !w.branch)) return null
   return (
-    <Long key="spot">
+    <span key="spot">
       {!named && w.name}
       {!named && w.branch && <span class="slash">/</span>}
       {w.branch && <span class="br">{w.branch}</span>}
-    </Long>
+    </span>
   )
 }
 
@@ -84,15 +84,14 @@ function doing(e: Entry): ComponentChildren[] {
     if (open.length > 1) return [`${open.length} asks`]
     return [r.kind === 'plan' ? 'plan' : r.kind === 'question' ? 'question' : (r.tool ?? 'permission')]
   }
-  if (g === 'failed' || (s.state === 'idle' && s.kind === 'error'))
-    return ['failed', <Long key="why">{failure(s)}</Long>]
+  if (g === 'failed' || (s.state === 'idle' && s.kind === 'error')) return ['failed', failure(s)]
   if (g === 'unseen') return ['finished']
   if (s.state !== 'working') return s.state === 'unknown' ? [status(s)] : []
   const at = step(c.view.value, s, c.pulse.value.value, c.live.value, now.value)
   const said = at ? (
-    <Long class={cls('step', at.kind)} title={at.kind === 'quiet' ? 'A guess: it may still be working' : undefined}>
+    <span class={cls('step', at.kind)} title={at.kind === 'quiet' ? 'A guess: it may still be working' : undefined}>
       {at.text}
-    </Long>
+    </span>
   ) : (
     status(s)
   )
@@ -158,7 +157,7 @@ export function SessionRow({
               !(inProject && !told) && <Tag agent={s.agent} />,
               spot(w, inProject || !told),
               ...doing(e),
-              several && !inProject && <Long key="on">{title(c)}</Long>,
+              several && !inProject && title(c),
             ]}
           />
           {tie && (
@@ -211,7 +210,7 @@ export function PaneRow({ b, inProject = false }: { b: Bare; inProject?: boolean
               (label || !inProject) && <Tag agent={agent} />,
               spot(w, inProject || !label),
               'no session yet',
-              several && !inProject && <Long key="on">{title(c)}</Long>,
+              several && !inProject && title(c),
             ]}
           />
         </span>
@@ -293,13 +292,13 @@ export function PlaceRow({ l, apart }: { l: Left; apart?: string }) {
           <Meta
             parts={[
               apart && (
-                <Long key="path" path class="row-path">
+                <Path key="path" class="row-path">
                   {apart}
-                </Long>
+                </Path>
               ),
               !!left?.n && <span class="dirty">{uncommitted(left)}</span>,
               ranAgo(place.at),
-              several && <Long key="on">{title(c)}</Long>,
+              several && title(c),
             ]}
           />
         </span>

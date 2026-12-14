@@ -22,6 +22,43 @@ const long: Agent = {
   at: '',
 }
 
+// A tool named as long as an MCP server's tools are: every Bash a computer
+// reports, as what a session asks and in a read of what it asks, is it.
+const tool = 'mcp__plugin_github_github__pull_request_review_write'
+const renamed = async (page: Page) => {
+  await page.addInitScript((tool) => {
+    const real = window.fetch.bind(window)
+    const rename = (s: string) => s.replaceAll('"tool":"Bash"', `"tool":"${tool}"`)
+    window.fetch = async (input, init) => {
+      const res = await real(input, init)
+      if (!String(input).includes('/v2/watch') || !res.body) return res
+      const [decoder, encoder] = [new TextDecoder(), new TextEncoder()]
+      let held = ''
+      const body = res.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, out) {
+            held += decoder.decode(chunk, { stream: true })
+            const end = held.lastIndexOf('\n') + 1
+            if (end) out.enqueue(encoder.encode(rename(held.slice(0, end))))
+            held = held.slice(end)
+          },
+          flush(out) {
+            if (held) out.enqueue(encoder.encode(rename(held)))
+          },
+        }),
+      )
+      return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers })
+    }
+  }, tool)
+  await page.route(
+    (url) => url.pathname === '/v2/request',
+    async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, body: (await res.text()).replaceAll('"tool":"Bash"', `"tool":"${tool}"`) })
+    },
+  )
+}
+
 // overruns lists what runs past where the page draws it: the page itself,
 // sideways; text past a box the page paints, or cut by a box that ends it
 // in no ellipsis. Code and a screen scroll in boxes of their own, and what
@@ -178,6 +215,8 @@ test('keeps every line within its width, its names giving way to the facts besid
     await expect.poll(agent.state).toBe('working')
     await expect.poll(agent.state).toBe('idle')
     await paired(page)
+    await renamed(page)
+    await renamed(desk.page)
     const watch = await watchable(page)
     await page.setViewportSize({ width: 320, height: 720 })
     const phone = (p: Page) => p === page
@@ -250,34 +289,36 @@ test('keeps every line within its width, its names giving way to the facts besid
     expect.soft(await bare(facts)).toBe(true)
 
     // A computer that stops answering, beside a branch as long as its name,
-    // says so and since when; one whose tmag is too old says what to do.
+    // says so; one whose tmag is too old says what to do.
     await page.goto(session)
     await watch.down()
-    const heard = page.locator('.p-sub:not([inert] *)').getByText(/^as of/)
     await expect(page.locator('.p-sub:not([inert] *)')).toContainText('not answering', { timeout: 20_000 })
     await still(page)
     expect.soft(await overruns(page), 'a computer not answering at 320 px').toEqual([])
-    expect.soft(await whole(heard)).toBe(true)
     await watch.up()
-    await page.route(
-      (url) => url.pathname === '/v2/info',
-      (route) => infoAs(route, { version: '0.10.2' }),
-    )
+    const info = (url: URL) => url.pathname === '/v2/info'
+    await page.route(info, (route) => infoAs(route, { version: '0.10.2' }))
     await page.goto('/#/settings')
+    await page.reload()
     await expect(page.locator('.comp .crow-s')).toContainText('older than this page needs')
     await still(page)
     expect.soft(await overruns(page), 'a computer too old at 320 px').toEqual([])
     expect.soft(await bare(page.locator('.comp .crow-s'))).toBe(true)
-    await page.unrouteAll({ behavior: 'ignoreErrors' })
+    await page.unroute(info)
+    await page.reload()
 
     // What it asks, in its turns and on the bar that decides it.
     person(`tmag send ${long.session} block`)
     await expect.poll(agent.state).toBe('blocked')
     for (const p of [page, desk.page]) {
       await p.goto(session)
-      await expect(p.locator('.ask')).toBeVisible()
+      await expect(p.locator('.ask')).toContainText(tool)
       await still(p)
       expect.soft(await overruns(p), `what it asks at ${phone(p) ? 320 : 1280} px`).toEqual([])
+      await p.goto('/#/')
+      await expect(row(p, long)).toContainText(tool.slice(0, 8))
+      await still(p)
+      expect.soft(await overruns(p), `a row asking at ${phone(p) ? 320 : 1280} px`).toEqual([])
     }
   } finally {
     // A line other than "yes" refuses the dialog, and "/end" ends a turn.

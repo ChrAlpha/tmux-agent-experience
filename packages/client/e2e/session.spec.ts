@@ -1589,7 +1589,7 @@ test("gives a session's name a line of its own, and says its branch on one line 
     line: Number.parseFloat(getComputedStyle(e).lineHeight),
   }))
   expect(sub.height).toBeLessThanOrEqual(sub.line + 1)
-  const cut = await meta.locator('.long', { has: page.locator('.br') }).evaluate((e) => ({
+  const cut = await meta.locator(':scope > span', { has: page.locator('.br') }).evaluate((e) => ({
     ellipsis: getComputedStyle(e).textOverflow,
     over: e.scrollWidth > e.clientWidth,
   }))

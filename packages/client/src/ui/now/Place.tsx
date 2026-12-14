@@ -6,7 +6,7 @@ import { wide } from '../frame'
 import { Button } from '../kit/Button'
 import { Glyph } from '../kit/Glyph'
 import { Island } from '../kit/Island'
-import { Long, Meta } from '../kit/Meta'
+import { Meta } from '../kit/Meta'
 import { Page, Stage } from '../shell/Frame'
 import { ranAgo, uncommitted, useLeft } from './rows'
 
@@ -23,11 +23,7 @@ export function PlaceView({ c, dir }: { c: Computer; dir: string }) {
   const start = () => go({ name: 'start', at: c.name, dir })
   const resume = () => go({ name: 'start', at: c.name, dir, resume: true })
   const facts = [
-    w.branch && (
-      <Long key="br" class="br mono">
-        {w.branch}
-      </Long>
-    ),
+    w.branch && <span class="br mono">{w.branch}</span>,
     !!left?.n && <span class="dirty">{uncommitted(left)}</span>,
     l && ranAgo(l.place.at),
   ]
@@ -45,9 +41,9 @@ export function PlaceView({ c, dir }: { c: Computer; dir: string }) {
               class="sh-meta"
               parts={[
                 ...facts,
-                <Long key="on" class="sh-comp">
+                <span key="on" class="sh-comp">
                   {title(c)}
-                </Long>,
+                </span>,
               ]}
             />
             <span class="sp" />

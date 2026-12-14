@@ -14,7 +14,7 @@ import { cls } from '../kit/cls'
 import { Fold } from '../kit/Fold'
 import { focusOn, nowhere } from '../kit/focus'
 import { Icon } from '../kit/Icon'
-import { Long } from '../kit/Meta'
+import { Path } from '../kit/Meta'
 import { type Anchor, Pop } from '../kit/Pop'
 import { howOf, letter, split, tag, totals } from './files'
 import { flash, fleeting, Patch, type Source, Stale, sentence, sessionOf, stop, useNear, Writing } from './Patch'
@@ -647,20 +647,14 @@ function FileName({
         </span>
       ) : stacked ? (
         <span class="ch-path is-stacked">
-          {dir && (
-            <Long path class="ch-dir">
-              {dir}
-            </Long>
-          )}
-          <Long path class="ch-name">
-            {name}
-          </Long>
+          {dir && <Path class="ch-dir">{dir}</Path>}
+          <Path class="ch-name">{name}</Path>
         </span>
       ) : (
-        <Long path class="ch-path">
+        <Path class="ch-path">
           {dir && <span class="ch-dir">{dir}</span>}
           <span class="ch-name">{name}</span>
-        </Long>
+        </Path>
       )}
       {t && <span class="pill ch-tag">{t}</span>}
     </>

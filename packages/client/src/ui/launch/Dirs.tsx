@@ -9,7 +9,7 @@ import { agentName, ago } from '../../view'
 import { Button, IconButton } from '../kit/Button'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
-import { Long } from '../kit/Meta'
+import { Path } from '../kit/Meta'
 
 // A path as the person types it, read into the directory whose
 // subdirectories it completes and the start of the name it completes.
@@ -269,9 +269,7 @@ function Recent({
                     )}
                   </span>
                   <span class="lc-place-m">
-                    <Long path class="lc-place-path mono">
-                      {apart || path}
-                    </Long>
+                    <Path class="lc-place-path mono">{apart || path}</Path>
                     {there.length > 0 && (
                       <span class="lc-place-busy">
                         {there.length === 1

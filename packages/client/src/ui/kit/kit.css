@@ -78,10 +78,11 @@
     margin: 0 5px;
   }
 
-  /* A line of parts (Meta) never runs past its column and keeps its facts
-     whole, an agent, a state, a time, a count: where it has no room, the
-     parts whose words have no bound (Long) give way, each to an ellipsis, a
-     path at its start so that its end stays in sight. */
+  /* A line of parts (Meta) never runs past its column. Where it has no
+     room each part but an agent gives way to an ellipsis, and the line
+     shares its room out evenly: the long parts give way first, and the
+     short ones, a state, a time, a count, stay whole for as long as the
+     line has room. */
   .meta-line {
     display: grid;
     grid-auto-columns: minmax(auto, max-content);
@@ -99,16 +100,18 @@
   .meta-line > .dot {
     white-space: pre;
   }
-  .long {
+  .meta-line > :not(.dot, .tag) {
+    min-width: 1.2em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* A path on one line (Path) gives way at its start: its end stays in
+     sight. */
+  .path {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .meta-line > .long {
-    min-width: 1.2em;
-  }
-  .long.is-path {
     direction: rtl;
     text-align: left;
   }
