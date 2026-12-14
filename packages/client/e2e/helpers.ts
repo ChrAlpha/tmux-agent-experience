@@ -26,13 +26,12 @@ export const test = base.extend<{ guard: undefined }>({
       watch(page)
       await use(undefined)
       await page.unrouteAll({ behavior: 'ignoreErrors' })
-      const busy: string[] = []
-      for (const a of Object.values(agents)) {
-        if (await rests(a, 15_000)) continue
-        busy.push(`${a.name} ${session(a)?.state}`)
-        await calm(a)
-      }
-      expect(busy, 'agents the test left busy').toEqual([])
+      const busy = (
+        await Promise.all(Object.values(agents).map(async (a) => ((await rests(a, 15_000)) ? [] : [a])))
+      ).flat()
+      const said = busy.map((a) => `${a.name} ${session(a)?.state}`)
+      await Promise.all(busy.map(calm))
+      expect(said, 'agents the test left busy').toEqual([])
       expect(refused).toEqual([])
     },
     { auto: true },
