@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import { type Browser, test as base, expect, type Locator, type Page, type Route } from '@playwright/test'
 import type { Credential } from '../src/contract'
-import { type Agent, type At, agents, credential, origin, person, session, tmux } from './world'
+import { type Agent, type At, agents, credential, origin, person, session, tmux, tmuxOn } from './world'
 
 export const { api, web, docs, ops } = agents
 
@@ -16,7 +16,9 @@ const watch = (page: Page) =>
 // test is Playwright's, with what every test ends on: no read the page polls
 // for left in a test's route, every agent idle again, and nothing the page's
 // Content-Security-Policy refused while the test ran, on any page it opened:
-// anything the page should not load. Every test fails on one.
+// anything the page should not load. Every test fails on one. An agent the
+// test left asking or working is first brought back to idle, so that the
+// tests after it, which share the world's agents, do not fail on it too.
 export const test = base.extend<{ guard: undefined }>({
   guard: [
     async ({ page }, use) => {
@@ -24,7 +26,13 @@ export const test = base.extend<{ guard: undefined }>({
       watch(page)
       await use(undefined)
       await page.unrouteAll({ behavior: 'ignoreErrors' })
-      for (const a of Object.values(agents)) await idle(a)
+      const busy: string[] = []
+      for (const a of Object.values(agents)) {
+        if (await rests(a, 15_000)) continue
+        busy.push(`${a.name} ${session(a)?.state}`)
+        await calm(a)
+      }
+      expect(busy, 'agents the test left busy').toEqual([])
       expect(refused).toEqual([])
     },
     { auto: true },
@@ -189,6 +197,27 @@ export const room = (control: Locator) =>
 
 export async function idle(a: Agent) {
   await expect.poll(() => session(a)?.state, { timeout: 15_000 }).toBe('idle')
+}
+
+// rests says whether an agent is idle, or comes to be within ms.
+const rests = (a: Agent, ms: number) =>
+  expect
+    .poll(() => session(a)?.state, { timeout: ms })
+    .toBe('idle')
+    .then(
+      () => true,
+      () => false,
+    )
+
+// calm ends what an agent was left doing as the person would at its pane: a
+// line other than "yes" refuses the dialog it shows, one at a time, and
+// "/end" ends the turn it runs.
+async function calm(a: Agent) {
+  for (let i = 0; i < 3; i++) {
+    tmuxOn(a.at, 'send-keys', '-t', `main:${a.name}`, '-l', '/end')
+    tmuxOn(a.at, 'send-keys', '-t', `main:${a.name}`, 'Enter')
+    if (await rests(a, 5_000)) return
+  }
 }
 
 export async function prompt(page: Page, text: string) {
