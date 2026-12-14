@@ -17,6 +17,7 @@ import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
+import { Meta } from '../kit/Meta'
 import { useRereads } from '../kit/pace'
 import { say } from '../kit/say'
 import { Tag } from '../kit/Tag'
@@ -367,26 +368,6 @@ export function ScreenLens({ c, s, strip }: { c: Computer; s: Session; strip?: C
   )
 }
 
-// Meta is a line about what a stage or a page shows, its parts apart.
-function Meta({ parts }: { parts: ComponentChildren[] }) {
-  const shown = parts.filter((p) => p !== false && p !== '' && p != null)
-  return (
-    <>
-      {shown.map((p, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a line's parts are in its order
-        <span key={i}>
-          {i > 0 && (
-            <span class="dot" aria-hidden="true">
-              ·
-            </span>
-          )}
-          {p}
-        </span>
-      ))}
-    </>
-  )
-}
-
 // PaneView is what a pane shows that no session of tmag's does yet, as an
 // agent tmag started shows a trust dialog, a login or its picker of
 // conversations, with keys to answer it, as a session's screen has them.
@@ -458,11 +439,11 @@ export function PaneView({ c, pane }: { c: Computer; pane: string }) {
   )
   // What it is known to show: a session, or none yet, as tmag proves it.
   const state = gone ? (p?.session ? 'window closed' : 'no session') : session ? 'started' : 'no session yet'
-  const meta = (
-    <Meta
-      parts={[(label || project) && program && <Tag agent={program} />, state, computers.value.length > 1 && title(c)]}
-    />
-  )
+  const parts = [
+    (label || project) && program && <Tag key="tag" agent={program} />,
+    state,
+    computers.value.length > 1 && title(c),
+  ]
   const open = session && hash({ name: 'session', at: c.name, id: session })
   const desk = wide.value
   // What becomes of it: its session, where to find the prompt it held.
@@ -521,7 +502,7 @@ export function PaneView({ c, pane }: { c: Computer; pane: string }) {
               </span>
             )}
             <h2 class="sh-title">{name}</h2>
-            <span class="sh-meta">{meta}</span>
+            <Meta class="sh-meta" parts={parts} />
             <span class="sp" />
             {jump && <ShowInTmux jump={jump} />}
           </>
@@ -539,7 +520,12 @@ export function PaneView({ c, pane }: { c: Computer; pane: string }) {
       </Stage>
     )
   return (
-    <Page title={name} sub={meta} ink={!body} bottom={body && onward && <Island class="pn">{onward}</Island>}>
+    <Page
+      title={name}
+      sub={<Meta class="" parts={parts} />}
+      ink={!body}
+      bottom={body && onward && <Island class="pn">{onward}</Island>}
+    >
       {body ? (
         <div class="p-body">{body}</div>
       ) : (

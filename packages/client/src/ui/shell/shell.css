@@ -93,9 +93,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* What the head says beside a session's name gives way first: the name
-     keeps its room for as long as the head has any. */
+  /* What the head says beside a session's name gives way first, as one
+     line that ends in an ellipsis: the name keeps its room for as long as
+     the head has any, and its glyph says what the session does. */
   .sh-meta {
+    display: block;
     flex: 0 100 auto;
     min-width: 0;
     font-size: 12.5px;

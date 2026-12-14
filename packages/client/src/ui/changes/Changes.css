@@ -148,11 +148,10 @@
   .ch-l.is-untracked {
     color: var(--text-3);
   }
+  /* A file's path keeps its end in sight: on one line its directory gives
+     way first, then its name; over each other, each at its start. */
   .ch-path {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .ch-path.is-stacked {
     display: grid;
@@ -559,13 +558,9 @@
   }
   .frow .ch-dir {
     font: 12px / 16px var(--font-mono);
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .frow .ch-name {
     font: 550 15px / 22px var(--font-mono);
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
   .frow .ch-tag {
     margin-left: 0;

@@ -21,7 +21,7 @@ import { agentName, ago, clock, failure, helpers, status, step, ties } from '../
 import { cls } from '../kit/cls'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
-import { Meta } from '../kit/Meta'
+import { Meta, Path } from '../kit/Meta'
 import { Tag } from '../kit/Tag'
 import { Called, toldOf, useLast } from '../naming'
 
@@ -291,7 +291,11 @@ export function PlaceRow({ l, apart }: { l: Left; apart?: string }) {
           </span>
           <Meta
             parts={[
-              apart && <bdi class="row-path">{apart}</bdi>,
+              apart && (
+                <Path key="path" class="row-path">
+                  {apart}
+                </Path>
+              ),
               !!left?.n && <span class="dirty">{uncommitted(left)}</span>,
               ranAgo(place.at),
               several && title(c),

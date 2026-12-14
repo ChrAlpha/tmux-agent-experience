@@ -77,6 +77,44 @@
     color: var(--faint);
     margin: 0 5px;
   }
+
+  /* A line of parts (Meta) never runs past its column. Where it has no
+     room each part but an agent gives way to an ellipsis, and the line
+     shares its room out evenly: the long parts give way first, and the
+     short ones, a state, a time, a count, stay whole for as long as the
+     line has room. */
+  .meta-line {
+    display: grid;
+    grid-auto-columns: minmax(auto, max-content);
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: baseline;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  /* The line's own height and baseline, as its parts had them inline. */
+  .meta-line::before {
+    content: "\200b" / "";
+  }
+  .meta-line > .dot {
+    white-space: pre;
+  }
+  .meta-line > :not(.dot, .tag) {
+    min-width: 1.2em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* A path on one line (Path) gives way at its start: its end stays in
+     sight. */
+  .path {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+  }
   .slash {
     color: var(--faint);
     margin: 0 1px;
@@ -529,9 +567,6 @@
     font-size: 12px;
     line-height: 16px;
     color: var(--text-3);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .row-meta .br {
     color: var(--text-2);
@@ -873,10 +908,10 @@
     font-style: italic;
   }
 
-  /* ---- Diff */
+  /* ---- Diff: its lines as wide as the widest, which scrolls in it */
   .diff {
     display: grid;
-    grid-template-columns: minmax(100%, max-content);
+    grid-template-columns: minmax(max-content, 1fr);
     overflow-x: auto;
     font: 12.5px / 20px var(--font-mono);
     font-variant-ligatures: none;

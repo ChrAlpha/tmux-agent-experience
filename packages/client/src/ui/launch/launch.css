@@ -322,14 +322,9 @@
   }
   .lc-place-path {
     flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
     color: var(--text-3);
     font-size: 12px;
-    text-overflow: ellipsis;
     white-space: pre;
-    direction: rtl;
-    text-align: left;
   }
   .lc-place-busy {
     flex: none;
@@ -341,6 +336,21 @@
     content: "·";
     margin-right: 8px;
     color: var(--faint);
+  }
+  /* Where who runs there would leave a place's path too little of its end
+     on their line, as on a phone, it takes a line of its own. */
+  .lc-recent {
+    container: recent / inline-size;
+  }
+  @container recent (width < 25rem) {
+    .lc-place-m {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+    }
+    .lc-place-busy::before {
+      content: none;
+    }
   }
   .lc-place-at {
     flex: none;
