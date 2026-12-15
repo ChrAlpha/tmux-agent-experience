@@ -160,7 +160,7 @@ colours.
 
 ## Set up with Tailscale
 
-You need tmag 0.11.0 or later on the computer, and [Tailscale](https://tailscale.com)
+You need tmag 0.12.0 or later on the computer, and [Tailscale](https://tailscale.com)
 with [HTTPS certificates](https://tailscale.com/kb/1153/enabling-https) on the
 computer and the phone. In the commands below, replace `box.tail1234.ts.net`
 with the computer's name in your tailnet: `Self.DNSName` in
@@ -171,7 +171,7 @@ with the computer's name in your tailnet: `Self.DNSName` in
 
    ```sh
    mkdir -p ~/tmag-client && cd ~/tmag-client
-   release=https://github.com/ChrAlpha/tmux-agent-experience/releases/download/client/v0.4.0
+   release=https://github.com/ChrAlpha/tmux-agent-experience/releases/download/client/v0.5.0
    curl -fsSLO "$release/tmag-client.tar.gz"
    curl -fsSLO "$release/checksums.txt"
    sha256sum -c checksums.txt
