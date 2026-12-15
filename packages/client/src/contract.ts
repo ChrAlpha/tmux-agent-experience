@@ -9,7 +9,7 @@
  * exactly it (client-release.yml checks that, reading this line as it is).
  * README.md names it too. The page keeps no code for a tmag before it.
  */
-export const minimum = '0.11.0'
+export const minimum = '0.12.0'
 
 // older says whether a tmag version comes before another. A version that
 // does not start with major.minor.patch is no older than any.
