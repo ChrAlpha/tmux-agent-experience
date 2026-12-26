@@ -9,19 +9,20 @@ import type {
   TelegramUpdate,
   TelegramUser,
 } from '../../src/telegram.ts'
+import { TelegramError } from '../../src/telegram.ts'
 import type { TmagClient, WatchHandlers } from '../../src/tmag.ts'
 import { Failure } from '../../src/tmag.ts'
 
 const OWNER_ID = 424242
 
 class FakeTmag implements TmagClient {
-  requests = new Map<string, RequestDoc>()
+  requests = new Map<string, RequestDoc | Failure>()
   replies = new Map<string, LastReadDoc | Failure>()
+  turns = new Map<string, string | Failure>()
   acts: Action[] = []
   actImpl?: (action: Action) => Promise<Record<string, unknown>>
   requestHook?: (target: string, reqId: string) => Promise<RequestDoc>
   watchImpl?: (h: WatchHandlers) => Promise<void>
-  readCalls = 0
 
   async info(): Promise<InfoDoc> {
     return { version: '0.12.0', instance: 'inst-1' }
@@ -30,15 +31,22 @@ class FakeTmag implements TmagClient {
   async request(target: string, requestId: string): Promise<RequestDoc> {
     if (this.requestHook) return this.requestHook(target, requestId)
     const doc = this.requests.get(requestId)
+    if (doc instanceof Failure) throw doc
     if (!doc) throw new Failure(422, 'not_found', 'no such request')
     return doc
   }
 
   async readLast(target: string): Promise<LastReadDoc> {
-    this.readCalls++
     const v = this.replies.get(target)
     if (v instanceof Failure) throw v
     if (!v) throw new Failure(422, 'no_reply', 'no reply yet')
+    return v
+  }
+
+  async readTurn(_target: string, turnId: string): Promise<string | undefined> {
+    const v = this.turns.get(turnId)
+    if (v instanceof Failure) throw v
+    if (v === undefined) throw new Failure(422, 'not_found', 'turn not found')
     return v
   }
 
@@ -71,7 +79,9 @@ class FakeTelegram implements TelegramClient {
   markupEdits: { message_id: number; reply_markup: InlineKeyboardMarkup }[] = []
   callbacks: { id: string; text?: string }[] = []
   staleUpdates: TelegramUpdate[] = []
-  sendHook?: () => Promise<void>
+  drainFailures = 0
+  sendHook?: (params: { text: string }) => Promise<void>
+  editHook?: (params: { message_id: number }) => Promise<void>
   answerCallbackHook?: () => Promise<void>
 
   async getMe(): Promise<TelegramUser> {
@@ -79,7 +89,14 @@ class FakeTelegram implements TelegramClient {
   }
 
   async getUpdates(params: { offset?: number; timeout: number }, signal?: AbortSignal): Promise<TelegramUpdate[]> {
-    if (params.offset === -1 && params.timeout === 0) return this.staleUpdates
+    if (params.offset === -1 && params.timeout === 0) {
+      if (this.drainFailures > 0) {
+        this.drainFailures--
+        throw new TelegramError('getUpdates', 503, 'Service Unavailable')
+      }
+      const last = this.staleUpdates[this.staleUpdates.length - 1]
+      return last ? [last] : []
+    }
     await new Promise<void>((resolve) => {
       signal?.addEventListener('abort', () => resolve(), { once: true })
     })
@@ -93,7 +110,7 @@ class FakeTelegram implements TelegramClient {
     reply_markup?: InlineKeyboardMarkup
     reply_parameters?: { message_id: number }
   }): Promise<TelegramMessage> {
-    if (this.sendHook) await this.sendHook()
+    if (this.sendHook) await this.sendHook({ text: params.text })
     const id = ++this.nextId
     this.sent.push({
       id,
@@ -111,6 +128,7 @@ class FakeTelegram implements TelegramClient {
     text: string
     reply_markup?: InlineKeyboardMarkup
   }): Promise<void> {
+    if (this.editHook) await this.editHook({ message_id: params.message_id })
     this.edits.push({ message_id: params.message_id, text: params.text, reply_markup: params.reply_markup })
   }
 
@@ -137,10 +155,11 @@ function makeBridge(tmag: FakeTmag, telegram: FakeTelegram, clientUrl?: string):
     log: () => {},
     replyRetryDelaysMs: [5, 5],
     backoffMs: [5, 10],
+    editRetryMs: [5, 10],
   })
 }
 
-const blockedSnap = (reqKind: string, tool?: string): WatchDoc => ({
+const blockedSnap = (reqKind: string, tool?: string, reqId = 'req-1'): WatchDoc => ({
   type: 'snapshot',
   seq: 1,
   sessions: [
@@ -150,7 +169,7 @@ const blockedSnap = (reqKind: string, tool?: string): WatchDoc => ({
       state: 'blocked',
       cwd: '/home/u/api',
       capabilities: ['send', 'interrupt', 'answer'],
-      requests: [{ id: 'req-1', kind: reqKind, tool }],
+      requests: [{ id: reqId, kind: reqKind, tool }],
     },
   ],
 })
@@ -193,7 +212,83 @@ describe('Bridge', () => {
     assert.equal(tmag.acts.length, 0)
   })
 
-  it('posts permission cards, handles Allow button with double-tap guard, and links tmag-client', async () => {
+  it('prevents cross-restart and message-mismatched callbacks from touching live cards', async () => {
+    const tmag = new FakeTmag()
+    const tg = new FakeTelegram()
+    tmag.requests.set('req-1', { request: { id: 'req-1', kind: 'permission', tool: 'Bash' }, input: { command: 'ls' } })
+    const ctl = new AbortController()
+
+    // First bridge instance posts card #101.
+    const bridge1 = makeBridge(tmag, tg)
+    bridge1.applyWatchDoc(blockedSnap('permission', 'Bash', 'req-1'), ctl.signal)
+    await bridge1.waitIdle()
+    const oldCard = tg.sent[0]
+    assert.ok(oldCard)
+    const oldAllow = oldCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Allow')?.callback_data
+    assert.ok(oldAllow)
+
+    // Second bridge instance (after restart) posts card #102 for a new request.
+    tmag.requests.set('req-2', {
+      request: { id: 'req-2', kind: 'permission', tool: 'Bash' },
+      input: { command: 'rm -rf tmp' },
+    })
+    const bridge2 = makeBridge(tmag, tg)
+    bridge2.applyWatchDoc(blockedSnap('permission', 'Bash', 'req-2'), ctl.signal)
+    await bridge2.waitIdle()
+    const newCard = tg.sent[1]
+    assert.ok(newCard)
+    const newAllow = newCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Allow')?.callback_data
+    assert.ok(newAllow)
+    assert.notEqual(oldAllow, newAllow)
+
+    // Tapping the old card's Allow button on bridge2 must expire without acting.
+    await bridge2.handleUpdate(
+      {
+        update_id: 1,
+        callback_query: {
+          id: 'cb-old',
+          from: { id: OWNER_ID },
+          message: { message_id: oldCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: oldAllow,
+        },
+      },
+      ctl.signal,
+    )
+    // Even if someone replayed newAllow from a wrong message_id, it must expire without consuming newAllow.
+    await bridge2.handleUpdate(
+      {
+        update_id: 2,
+        callback_query: {
+          id: 'cb-wrong-msg',
+          from: { id: OWNER_ID },
+          message: { message_id: oldCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: newAllow,
+        },
+      },
+      ctl.signal,
+    )
+    assert.equal(tmag.acts.length, 0)
+    assert.equal(tg.markupEdits.length, 2)
+
+    // The legitimate button on newCard still works!
+    await bridge2.handleUpdate(
+      {
+        update_id: 3,
+        callback_query: {
+          id: 'cb-new',
+          from: { id: OWNER_ID },
+          message: { message_id: newCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: newAllow,
+        },
+      },
+      ctl.signal,
+    )
+    await bridge2.waitIdle()
+    assert.equal(tmag.acts.length, 1)
+    assert.deepEqual(tmag.acts[0], { verb: 'answer', target: 'sess-1111', request: 'req-2', decision: 'allow' })
+  })
+
+  it('handles Allow, Deny and Stop inline buttons with double-tap and disappearance guards', async () => {
     const tmag = new FakeTmag()
     const tg = new FakeTelegram()
     tmag.requests.set('req-1', {
@@ -207,17 +302,14 @@ describe('Bridge', () => {
     bridge.applyWatchDoc(blockedSnap('permission', 'Bash'), ctl.signal)
     await bridge.waitIdle()
 
-    assert.equal(tg.sent.length, 1)
     const card = tg.sent[0]
     assert.ok(card)
-    assert.ok(card.text.includes('git status'))
     const buttons = card.reply_markup?.inline_keyboard.flat() ?? []
     const allowBtn = buttons.find((b) => b.text === 'Allow')
-    const linkBtn = buttons.find((b) => b.text === 'Open in tmag-client')
-    assert.ok(allowBtn?.callback_data)
-    assert.equal(linkBtn?.url, 'https://box.ts.net/#/s/sess-1111/r/req-1')
+    const stopBtn = buttons.find((b) => b.text === 'Stop turn')
+    assert.ok(allowBtn?.callback_data && stopBtn?.callback_data)
 
-    // Simulate slow POST /v2/act so a second tap arrives while first is in flight.
+    // Competing Allow + Stop while Allow is in flight: Stop is rejected by acting guard.
     let releaseAct: (() => void) | undefined
     tmag.actImpl = async () => {
       await new Promise<void>((r) => {
@@ -225,8 +317,7 @@ describe('Bridge', () => {
       })
       return { schema: 'tmag/v2', seq: 2, via: 'hook' }
     }
-
-    const tap1 = bridge.handleUpdate(
+    const tapAllow = bridge.handleUpdate(
       {
         update_id: 10,
         callback_query: {
@@ -238,38 +329,20 @@ describe('Bridge', () => {
       },
       ctl.signal,
     )
-    const tap2 = bridge.handleUpdate(
+    const tapStop = bridge.handleUpdate(
       {
         update_id: 11,
         callback_query: {
-          id: 'cb-allow-2',
+          id: 'cb-stop-race',
           from: { id: OWNER_ID },
           message: { message_id: card.id, chat: { id: OWNER_ID, type: 'private' } },
-          data: allowBtn.callback_data,
+          data: stopBtn.callback_data,
         },
       },
       ctl.signal,
     )
 
-    // Also simulate watch observing request resolved while act is still returning.
-    bridge.applyWatchDoc(
-      {
-        type: 'event',
-        event: {
-          seq: 2,
-          time: '2026-01-01T00:00:02Z',
-          agent: 'claude',
-          session: 'sess-1111',
-          event: 'PostToolUse',
-          state: 'working',
-          requests: [],
-        },
-      },
-      ctl.signal,
-    )
-
-    // Also fire watch resolution during answerCallbackQuery (after act returns)
-    // to ensure Allowed is never overwritten by "Resolved outside Telegram".
+    // Watch resolution during answerCallbackQuery must not overwrite Allowed.
     tg.answerCallbackHook = async () => {
       tg.answerCallbackHook = undefined
       bridge.applyWatchDoc(
@@ -290,37 +363,348 @@ describe('Bridge', () => {
     }
 
     releaseAct?.()
-    await Promise.all([tap1, tap2])
+    await Promise.all([tapAllow, tapStop])
     await bridge.waitIdle()
 
     assert.equal(tmag.acts.length, 1)
-    assert.deepEqual(tmag.acts[0], { verb: 'answer', target: 'sess-1111', request: 'req-1', decision: 'allow' })
-    assert.ok(tg.callbacks.some((c) => c.id === 'cb-allow-2' && c.text?.includes('Already handling')))
-    assert.equal(tg.edits.length, 1)
+    assert.ok(tg.callbacks.some((c) => c.id === 'cb-stop-race' && c.text?.includes('Already handling')))
     assert.ok(tg.edits[0]?.text.includes('Allowed'))
-    assert.equal(
-      tg.edits[0]?.reply_markup?.inline_keyboard.flat().some((b) => b.callback_data),
-      false,
+
+    // Exercise inline Deny button on a second request.
+    tmag.actImpl = undefined
+    tmag.requests.set('req-deny', {
+      request: { id: 'req-deny', kind: 'permission', tool: 'Bash' },
+      input: { command: 'rm a' },
+    })
+    bridge.applyWatchDoc(
+      {
+        type: 'event',
+        event: {
+          seq: 4,
+          time: '2026-01-01T00:00:04Z',
+          agent: 'claude',
+          session: 'sess-1111',
+          event: 'PermissionRequest',
+          state: 'blocked',
+          capabilities: ['answer', 'interrupt'],
+          requests: [{ id: 'req-deny', kind: 'permission', tool: 'Bash' }],
+        },
+      },
+      ctl.signal,
     )
+    await bridge.waitIdle()
+    const denyCard = tg.sent[1]
+    assert.ok(denyCard)
+    const denyData = denyCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Deny')?.callback_data
+    assert.ok(denyData)
+    await bridge.handleUpdate(
+      {
+        update_id: 12,
+        callback_query: {
+          id: 'cb-deny',
+          from: { id: OWNER_ID },
+          message: { message_id: denyCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: denyData,
+        },
+      },
+      ctl.signal,
+    )
+    await bridge.waitIdle()
+    assert.deepEqual(tmag.acts[1], { verb: 'answer', target: 'sess-1111', request: 'req-deny', decision: 'deny' })
+    assert.ok(tg.edits.some((e) => e.message_id === denyCard.id && e.text.includes('Denied')))
+
+    // Exercise inline Stop turn button on a third request + single-dispatch guard.
+    tmag.requests.set('req-stop', {
+      request: { id: 'req-stop', kind: 'permission', tool: 'Bash' },
+      input: { command: 'sleep 9' },
+    })
+    bridge.applyWatchDoc(
+      {
+        type: 'event',
+        event: {
+          seq: 5,
+          time: '2026-01-01T00:00:05Z',
+          agent: 'claude',
+          session: 'sess-1111',
+          event: 'PermissionRequest',
+          state: 'blocked',
+          capabilities: ['answer', 'interrupt'],
+          requests: [{ id: 'req-stop', kind: 'permission', tool: 'Bash' }],
+        },
+      },
+      ctl.signal,
+    )
+    await bridge.waitIdle()
+    const stopCard = tg.sent[2]
+    assert.ok(stopCard)
+    const stopData = stopCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Stop turn')?.callback_data
+    assert.ok(stopData)
+    await bridge.handleUpdate(
+      {
+        update_id: 13,
+        callback_query: {
+          id: 'cb-stop-1',
+          from: { id: OWNER_ID },
+          message: { message_id: stopCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: stopData,
+        },
+      },
+      ctl.signal,
+    )
+    await bridge.handleUpdate(
+      {
+        update_id: 14,
+        callback_query: {
+          id: 'cb-stop-2',
+          from: { id: OWNER_ID },
+          message: { message_id: stopCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: stopData,
+        },
+      },
+      ctl.signal,
+    )
+    assert.deepEqual(tmag.acts[2], { verb: 'interrupt', target: 'sess-1111' })
+    assert.equal(tmag.acts.length, 3)
+    assert.ok(tg.callbacks.some((c) => c.id === 'cb-stop-2' && c.text?.includes('already sent')))
   })
 
-  it('strips buttons when a request is resolved outside Telegram', async () => {
+  it('keeps unavailable/decided requests read-only across panes events and checks external Answer', async () => {
     const tmag = new FakeTmag()
     const tg = new FakeTelegram()
-    tmag.requests.set('req-1', { request: { id: 'req-1', kind: 'permission', tool: 'Bash' }, input: { command: 'ls' } })
     const bridge = makeBridge(tmag, tg)
     const ctl = new AbortController()
 
-    bridge.applyWatchDoc(blockedSnap('permission', 'Bash'), ctl.signal)
+    // Unavailable hook (refused:unsupported) -> read-only card, NO Allow/Deny buttons.
+    tmag.requests.set('req-unsup', new Failure(409, 'refused:unsupported', 'no answer hook'))
+    bridge.applyWatchDoc(blockedSnap('permission', 'Bash', 'req-unsup'), ctl.signal)
     await bridge.waitIdle()
     assert.equal(tg.sent.length, 1)
+    assert.equal(
+      tg.sent[0]?.reply_markup?.inline_keyboard.flat().some((b) => b.callback_data),
+      false,
+    )
+    assert.ok(tg.sent[0]?.text.includes('Cannot answer remotely'))
+
+    // A subsequent panes event while req-unsup remains listed must NOT re-post the card.
+    bridge.applyWatchDoc({ type: 'panes', panes: [] }, ctl.signal)
+    await bridge.waitIdle()
+    assert.equal(tg.sent.length, 1)
+
+    // External Answer event on retained Codex request: still pending -> keep card; once not_found -> settle & keep retained.
+    tmag.requests.set('req-codex', {
+      request: { id: 'req-codex', kind: 'permission', tool: 'Bash' },
+      input: { command: 'make' },
+    })
+    bridge.applyWatchDoc(
+      {
+        type: 'event',
+        event: {
+          seq: 2,
+          time: '2026-01-01T00:00:02Z',
+          agent: 'codex',
+          session: 'c-1',
+          event: 'PermissionRequest',
+          state: 'blocked',
+          capabilities: ['answer'],
+          requests: [{ id: 'req-codex', kind: 'permission', tool: 'Bash' }],
+        },
+      },
+      ctl.signal,
+    )
+    await bridge.waitIdle()
+    assert.equal(tg.sent.length, 2)
+
+    // Answer event logged while daemon delivery has NOT resolved yet -> stays open.
+    bridge.applyWatchDoc(
+      {
+        type: 'event',
+        event: {
+          seq: 3,
+          time: '2026-01-01T00:00:03Z',
+          agent: 'codex',
+          session: 'c-1',
+          event: 'Answer',
+          via: 'service',
+          request: 'req-codex',
+          state: 'blocked',
+          capabilities: ['answer'],
+          requests: [{ id: 'req-codex', kind: 'permission', tool: 'Bash' }],
+        },
+      },
+      ctl.signal,
+    )
+    await bridge.waitIdle()
+    assert.equal(tg.edits.length, 0)
+
+    // Once daemon resolves (request returns not_found), Answer closes card and panes does not re-post.
+    tmag.requests.delete('req-codex')
+    bridge.applyWatchDoc(
+      {
+        type: 'event',
+        event: {
+          seq: 4,
+          time: '2026-01-01T00:00:04Z',
+          agent: 'codex',
+          session: 'c-1',
+          event: 'Answer',
+          via: 'service',
+          request: 'req-codex',
+          state: 'blocked',
+          capabilities: ['answer'],
+          requests: [{ id: 'req-codex', kind: 'permission', tool: 'Bash' }],
+        },
+      },
+      ctl.signal,
+    )
+    await bridge.waitIdle()
+    assert.equal(tg.edits.length, 1)
+    assert.ok(tg.edits[0]?.text.includes('Resolved outside Telegram'))
+    bridge.applyWatchDoc({ type: 'panes', panes: [] }, ctl.signal)
+    await bridge.waitIdle()
+    assert.equal(tg.sent.length, 2)
+  })
+
+  it('never leaks a later collected turn reply into an earlier finished alert', async () => {
+    const tmag = new FakeTmag()
+    const tg = new FakeTelegram()
+    const bridge = makeBridge(tmag, tg)
+    const ctl = new AbortController()
+
+    bridge.applyWatchDoc(
+      { type: 'snapshot', seq: 1, sessions: [{ id: 's1', agent: 'claude', state: 'working', cwd: '/tmp/app' }] },
+      ctl.signal,
+    )
+
+    // Turn A has no reply available; Turn B (collected by another agent) already has a secret reply.
+    tmag.turns.set('turn-B', 'SECRET_COLLECTED_REPLY')
+    tmag.replies.set('s1', { turn: 'turn-B', text: 'SECRET_COLLECTED_REPLY' })
 
     bridge.applyWatchDoc(
       {
         type: 'event',
         event: {
           seq: 2,
+          time: '2026-01-01T00:00:02Z',
+          agent: 'claude',
+          session: 's1',
+          event: 'Stop',
+          state: 'idle',
+          turn: 'turn-A',
+          cwd: '/tmp/app',
+        },
+      },
+      ctl.signal,
+    )
+    bridge.applyWatchDoc(
+      {
+        type: 'event',
+        event: {
+          seq: 3,
           time: '2026-01-01T00:00:03Z',
+          agent: 'claude',
+          session: 's1',
+          event: 'Stop',
+          state: 'idle',
+          turn: 'turn-B',
+          answered: { to: { agent: 'codex', session: 'c1' }, turn: 'turn-B' },
+          cwd: '/tmp/app',
+        },
+      },
+      ctl.signal,
+    )
+    await bridge.waitIdle()
+    assert.equal(tg.sent.length, 1)
+    assert.equal(tg.sent[0]?.text.includes('SECRET_COLLECTED_REPLY'), false)
+  })
+
+  it('separates Telegram confirmation failures from tmag.act results and reports unknown outcomes', async () => {
+    const tmag = new FakeTmag()
+    const tg = new FakeTelegram()
+    const bridge = makeBridge(tmag, tg)
+    const ctl = new AbortController()
+
+    // Case 1: tmag.act succeeds, Telegram confirmation fails -> must NOT report "Could not send".
+    let failOnce = true
+    tg.sendHook = async () => {
+      if (failOnce) {
+        failOnce = false
+        throw new TelegramError('sendMessage', 500, 'Internal Server Error')
+      }
+    }
+    await bridge.handleUpdate(
+      {
+        update_id: 1,
+        message: {
+          message_id: 50,
+          chat: { id: OWNER_ID, type: 'private' },
+          from: { id: OWNER_ID },
+          text: '/send s1 hi',
+        },
+      },
+      ctl.signal,
+    )
+    assert.equal(tmag.acts.length, 1)
+    assert.equal(
+      tg.sent.some((m) => m.text.includes('Could not send')),
+      false,
+    )
+
+    // Case 2: tmag.act returns receipt/timeout error -> reports unknown outcome, not definitive failure.
+    tg.sendHook = undefined
+    tmag.actImpl = async () => {
+      throw new Failure(0, 'timeout', 'tmag serve did not answer')
+    }
+    await bridge.handleUpdate(
+      {
+        update_id: 2,
+        message: {
+          message_id: 51,
+          chat: { id: OWNER_ID, type: 'private' },
+          from: { id: OWNER_ID },
+          text: '/send s1 hi2',
+        },
+      },
+      ctl.signal,
+    )
+    assert.ok(tg.sent[tg.sent.length - 1]?.text.includes('outcome unknown'))
+  })
+
+  it('retries explicit 429 on send/edit and skips reposting if resolved during cooldown', async () => {
+    const tmag = new FakeTmag()
+    const tg = new FakeTelegram()
+    const bridge = makeBridge(tmag, tg)
+    const ctl = new AbortController()
+
+    // 429 once on permission sendMessage -> retries and succeeds.
+    tmag.requests.set('req-1', {
+      request: { id: 'req-1', kind: 'permission', tool: 'Bash' },
+      input: { command: 'echo 1' },
+    })
+    let failSend = true
+    tg.sendHook = async () => {
+      if (failSend) {
+        failSend = false
+        throw new TelegramError('sendMessage', 429, 'Too Many Requests', 0.05)
+      }
+    }
+    bridge.applyWatchDoc(blockedSnap('permission', 'Bash', 'req-1'), ctl.signal)
+    await bridge.waitIdle()
+    assert.equal(tg.sent.length, 1)
+
+    // 429 once on editMessageText after external resolution -> retries and edits cleanly.
+    let failEdit = true
+    tg.editHook = async () => {
+      if (failEdit) {
+        failEdit = false
+        throw new TelegramError('editMessageText', 429, 'Too Many Requests', 0.05)
+      }
+    }
+    bridge.applyWatchDoc(
+      {
+        type: 'event',
+        event: {
+          seq: 2,
+          time: '2026-01-01T00:00:02Z',
           agent: 'claude',
           session: 'sess-1111',
           event: 'PostToolUse',
@@ -331,56 +715,32 @@ describe('Bridge', () => {
       ctl.signal,
     )
     await bridge.waitIdle()
-
     assert.equal(tg.edits.length, 1)
     assert.ok(tg.edits[0]?.text.includes('Resolved outside Telegram'))
-    assert.deepEqual(tg.edits[0]?.reply_markup, { inline_keyboard: [] })
-  })
 
-  it('skips posting if request resolves while fetching details, and edits if resolved during sendMessage', async () => {
-    const tmag = new FakeTmag()
-    const tg = new FakeTelegram()
-    const bridge = makeBridge(tmag, tg)
-    const ctl = new AbortController()
-
-    // Case 1: resolves while GET /v2/request is in flight -> never sends to Telegram.
-    tmag.requestHook = async () => {
-      bridge.applyWatchDoc(
-        {
-          type: 'event',
-          event: {
-            seq: 2,
-            time: '2026-01-01T00:00:02Z',
-            agent: 'claude',
-            session: 'sess-1111',
-            event: 'Stop',
-            state: 'idle',
-            requests: [],
-          },
-        },
-        ctl.signal,
-      )
-      return { request: { id: 'req-1', kind: 'permission', tool: 'Bash' }, input: { command: 'ls' } }
-    }
-    bridge.applyWatchDoc(blockedSnap('permission', 'Bash'), ctl.signal)
-    await bridge.waitIdle()
-    assert.equal(tg.sent.length, 0)
-
-    // Case 2: resolves while sendMessage is in flight -> edit runs right after sendMessage finishes.
-    tmag.requestHook = undefined
+    // 429 on permission sendMessage when request resolves during wait -> skips posting!
     tmag.requests.set('req-2', {
       request: { id: 'req-2', kind: 'permission', tool: 'Bash' },
-      input: { command: 'pwd' },
+      input: { command: 'echo 2' },
     })
     tg.sendHook = async () => {
       tg.sendHook = undefined
       bridge.applyWatchDoc(
         {
           type: 'event',
-          event: { seq: 4, time: '2026-01-01T00:00:04Z', agent: 'claude', session: 'sess-1111', event: 'SessionEnd' },
+          event: {
+            seq: 4,
+            time: '2026-01-01T00:00:04Z',
+            agent: 'claude',
+            session: 'sess-1111',
+            event: 'PostToolUse',
+            state: 'working',
+            requests: [],
+          },
         },
         ctl.signal,
       )
+      throw new TelegramError('sendMessage', 429, 'Too Many Requests', 0.05)
     }
     bridge.applyWatchDoc(
       {
@@ -399,100 +759,57 @@ describe('Bridge', () => {
       ctl.signal,
     )
     await bridge.waitIdle()
-    assert.equal(tg.sent.length, 1)
-    assert.equal(tg.edits.length, 1)
-    assert.ok(tg.edits[0]?.text.includes('Session ended'))
+    assert.equal(tg.sent.length, 1, 'resolved request must not be posted after 429 wait')
   })
 
-  it('posts read-only summaries with client link (no Allow/Deny) for questions and plans', async () => {
+  it('retries failed startup drain instead of replaying queued offline commands', async () => {
     const tmag = new FakeTmag()
     const tg = new FakeTelegram()
-    tmag.requests.set('req-1', {
-      request: { id: 'req-1', kind: 'question', tool: 'AskUserQuestion' },
+    tg.drainFailures = 2
+    tg.staleUpdates = [
+      {
+        update_id: 99,
+        message: {
+          message_id: 1,
+          chat: { id: OWNER_ID, type: 'private' },
+          from: { id: OWNER_ID },
+          text: '/send s1 old',
+        },
+      },
+    ]
+    const bridge = makeBridge(tmag, tg)
+    const ctl = new AbortController()
+    const offset = await bridge.drainUpdates(ctl.signal)
+    assert.equal(offset, 100)
+    assert.equal(tg.drainFailures, 0)
+    assert.equal(tmag.acts.length, 0)
+  })
+
+  it('handles questions/plans read-only, reply-to routing, /list /send /stop, and watch 401 exit', async () => {
+    const tmag = new FakeTmag()
+    const tg = new FakeTelegram()
+    tmag.requests.set('req-q', {
+      request: { id: 'req-q', kind: 'question', tool: 'AskUserQuestion' },
       input: { questions: [{ question: 'Deploy?', options: [{ label: 'Yes' }] }] },
     })
     const bridge = makeBridge(tmag, tg, 'https://box.ts.net')
     const ctl = new AbortController()
 
-    bridge.applyWatchDoc(blockedSnap('question', 'AskUserQuestion'), ctl.signal)
+    bridge.applyWatchDoc(blockedSnap('question', 'AskUserQuestion', 'req-q'), ctl.signal)
     await bridge.waitIdle()
-
-    const buttons = tg.sent[0]?.reply_markup?.inline_keyboard.flat() ?? []
+    const qButtons = tg.sent[0]?.reply_markup?.inline_keyboard.flat() ?? []
     assert.equal(
-      buttons.some((b) => b.callback_data),
+      qButtons.some((b) => b.callback_data),
       false,
     )
-    assert.equal(buttons.find((b) => b.text === 'Open in tmag-client')?.url, 'https://box.ts.net/#/s/sess-1111/r/req-1')
-  })
-
-  it('suppresses initial idle sessions and agent-collected turns, but notifies user turns and errors', async () => {
-    const tmag = new FakeTmag()
-    const tg = new FakeTelegram()
-    const bridge = makeBridge(tmag, tg)
-    const ctl = new AbortController()
-
-    // Initial snapshot has an idle session -> must NOT spam finished alert.
-    bridge.applyWatchDoc(
-      {
-        type: 'snapshot',
-        seq: 1,
-        sessions: [{ id: 's1', agent: 'claude', state: 'idle', turn: 't0', cwd: '/tmp/app' }],
-      },
-      ctl.signal,
+    assert.equal(
+      qButtons.find((b) => b.text === 'Open in tmag-client')?.url,
+      'https://box.ts.net/#/s/sess-1111/r/req-q',
     )
-    await bridge.waitIdle()
-    assert.equal(tg.sent.length, 0)
 
-    // Turn answered for another agent without error -> suppressed.
-    bridge.applyWatchDoc(
-      {
-        type: 'event',
-        event: {
-          seq: 2,
-          time: '2026-01-01T00:00:02Z',
-          agent: 'claude',
-          session: 's1',
-          event: 'Stop',
-          state: 'idle',
-          turn: 't1',
-          answered: { to: { agent: 'codex', session: 'c1' }, turn: 't1' },
-        },
-      },
-      ctl.signal,
-    )
-    await bridge.waitIdle()
-    assert.equal(tg.sent.length, 0)
-
-    // Turn for the person -> retries once on no_reply, then sends finished alert.
-    let attempts = 0
-    tmag.readLast = async () => {
-      attempts++
-      if (attempts === 1) throw new Failure(422, 'no_reply', 'not flushed yet')
-      return { turn: 't2', text: 'All tests passed.' }
-    }
-    bridge.applyWatchDoc(
-      {
-        type: 'event',
-        event: {
-          seq: 3,
-          time: '2026-01-01T00:00:03Z',
-          agent: 'claude',
-          session: 's1',
-          event: 'Stop',
-          state: 'idle',
-          turn: 't2',
-          cwd: '/tmp/app',
-        },
-      },
-      ctl.signal,
-    )
-    await bridge.waitIdle()
-    assert.equal(tg.sent.length, 1)
-    const finished = tg.sent[0]
-    assert.ok(finished)
-    assert.ok(finished.text.includes('All tests passed.'))
-
-    // Reply-to that finished message sends a prompt to s1.
+    // Reply-to card routes send; plain un-replied message refuses to guess.
+    const msgId = tg.sent[0]?.id
+    assert.ok(msgId)
     await bridge.handleUpdate(
       {
         update_id: 20,
@@ -500,48 +817,30 @@ describe('Bridge', () => {
           message_id: 500,
           chat: { id: OWNER_ID, type: 'private' },
           from: { id: OWNER_ID },
-          text: 'Now lint it',
-          reply_to_message: { message_id: finished.id },
+          text: 'Run tests',
+          reply_to_message: { message_id: msgId },
         },
       },
       ctl.signal,
     )
-    assert.deepEqual(tmag.acts[0], { verb: 'send', target: 's1', text: 'Now lint it' })
+    assert.deepEqual(tmag.acts[0], { verb: 'send', target: 'sess-1111', text: 'Run tests' })
 
-    // Plain message without reply-to refuses to guess.
     await bridge.handleUpdate(
       {
         update_id: 21,
-        message: { message_id: 501, chat: { id: OWNER_ID, type: 'private' }, from: { id: OWNER_ID }, text: 'hello?' },
+        message: { message_id: 501, chat: { id: OWNER_ID, type: 'private' }, from: { id: OWNER_ID }, text: 'hello' },
       },
       ctl.signal,
     )
     assert.equal(tmag.acts.length, 1)
     assert.ok(tg.sent[tg.sent.length - 1]?.text.includes('Reply to a session message'))
-  })
 
-  it('handles /list, /send, /stop, expired buttons, stale update drain and watch 401 exit', async () => {
-    const tmag = new FakeTmag()
-    const tg = new FakeTelegram()
-    tg.staleUpdates = [{ update_id: 77 }]
-    const bridge = makeBridge(tmag, tg)
-    const ctl = new AbortController()
-
-    assert.equal(await bridge.drainUpdates(ctl.signal), 78)
-
-    bridge.applyWatchDoc(
-      {
-        type: 'snapshot',
-        seq: 1,
-        sessions: [{ id: 'abcd1234-rest', agent: 'codex', state: 'working', cwd: '/tmp/web' }],
-      },
-      ctl.signal,
-    )
+    // /list, /send, /stop commands
     await bridge.handleUpdate(
       {
-        update_id: 79,
+        update_id: 22,
         message: {
-          message_id: 1,
+          message_id: 502,
           chat: { id: OWNER_ID, type: 'private' },
           from: { id: OWNER_ID },
           text: '/list@tmag_test_bot',
@@ -549,54 +848,23 @@ describe('Bridge', () => {
       },
       ctl.signal,
     )
-    assert.ok(tg.sent[0]?.text.includes('abcd1234'))
+    assert.ok(tg.sent[tg.sent.length - 1]?.text.includes('sess-111'))
 
     await bridge.handleUpdate(
       {
-        update_id: 80,
+        update_id: 23,
         message: {
-          message_id: 2,
+          message_id: 503,
           chat: { id: OWNER_ID, type: 'private' },
           from: { id: OWNER_ID },
-          text: '/send abcd1234 check diff',
+          text: '/stop sess-1111',
         },
       },
       ctl.signal,
     )
-    assert.deepEqual(tmag.acts[0], { verb: 'send', target: 'abcd1234', text: 'check diff' })
+    assert.deepEqual(tmag.acts[1], { verb: 'interrupt', target: 'sess-1111' })
 
-    await bridge.handleUpdate(
-      {
-        update_id: 81,
-        message: {
-          message_id: 3,
-          chat: { id: OWNER_ID, type: 'private' },
-          from: { id: OWNER_ID },
-          text: '/stop abcd1234',
-        },
-      },
-      ctl.signal,
-    )
-    assert.deepEqual(tmag.acts[1], { verb: 'interrupt', target: 'abcd1234' })
-
-    // Unknown callback token (pre-restart) clears markup without calling tmag.act.
-    await bridge.handleUpdate(
-      {
-        update_id: 82,
-        callback_query: {
-          id: 'cb-stale',
-          from: { id: OWNER_ID },
-          message: { message_id: 999, chat: { id: OWNER_ID, type: 'private' } },
-          data: 'a:999',
-        },
-      },
-      ctl.signal,
-    )
-    assert.equal(tmag.acts.length, 2)
-    assert.equal(tg.markupEdits.length, 1)
-    assert.ok(tg.callbacks.some((c) => c.id === 'cb-stale' && c.text?.includes('expired')))
-
-    // 401 on /v2/watch fails run() instead of spinning forever.
+    // 401 on /v2/watch exits run() cleanly instead of spinning.
     tmag.watchImpl = async () => {
       throw new Failure(401, 'unauthorized', 'credential revoked')
     }

@@ -48,36 +48,32 @@ Node.js 22.18 or later.
    find your numeric Telegram user ID (for example via `@userinfobot` or by
    reading `message.from.id` from `getUpdates`).
 
-2. Issue a dedicated owner credential for the bridge (you can revoke it
-   independently at any time with `tmag auth revoke`):
+2. From the repository root, build the package in a subshell (keeping your
+   shell at the repository root):
 
    ```sh
-   tmag auth issue telegram
+   (cd packages && pnpm install && pnpm --filter tmag-telegram build)
    ```
 
-3. Build the package (or run directly from source with Node 22.18+):
+3. Open a tmux window in the repository root, issue a dedicated owner token
+   directly into the environment, read the Telegram bot token without saving it
+   to shell history, and start the bridge:
 
    ```sh
-   cd packages && pnpm install
-   pnpm --filter tmag-telegram build
-   ```
-
-4. Start `tmag-telegram` in a tmux window of its own, passing tokens through
-   environment variables (never command-line arguments):
-
-   ```sh
-   export TELEGRAM_BOT_TOKEN="123456:your-bot-token"
+   export TMAG_TOKEN="$(tmag auth issue telegram)"
    export TELEGRAM_USER_ID="123456789"
-   export TMAG_TOKEN="your-tmag-token"
+   read -rs -p "TELEGRAM_BOT_TOKEN: " TELEGRAM_BOT_TOKEN; echo
+   export TELEGRAM_BOT_TOKEN
    # Optional: attach "Open in tmag-client" buttons to cards
    export TMAG_CLIENT_URL="https://box.tail1234.ts.net"
 
    node packages/telegram/dist/src/cli.js
    ```
 
-   Closing the tmux window (or pressing `Ctrl-C`) stops the bridge cleanly. No
-   background daemon is installed and no prompts or replies are written to
-   disk.
+   Or load both secrets from your password manager (`op read`, `pass`, etc.)
+   instead of prompting interactively. Closing the tmux window (or pressing
+   `Ctrl-C`) stops the bridge cleanly. No background daemon is installed and no
+   prompts or replies are written to disk.
 
 ### Environment variables
 

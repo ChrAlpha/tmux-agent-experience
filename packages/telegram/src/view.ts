@@ -99,6 +99,28 @@ export function targetOf(view: View, s: Session): string {
   return s.id
 }
 
+// selectorOf returns the shortest unambiguous selector for s in /list output:
+// a pane target when two agents share the exact full id, otherwise the
+// shortest prefix of at least 8 characters unique among live sessions
+// (matching tmag's own idNames for timestamp-prefixed Codex IDs).
+export function selectorOf(view: View, s: Session): string {
+  if (shared(view, s.id)) {
+    const p = paneOf(view, s)
+    if (p) return `${p.server}:${p.id}`
+    return s.id
+  }
+  let n = Math.min(8, s.id.length)
+  for (const other of view.sessions.values()) {
+    if (other.id === s.id) continue
+    let common = 0
+    while (common < s.id.length && common < other.id.length && s.id[common] === other.id[common]) {
+      common++
+    }
+    n = Math.max(n, Math.min(common + 1, s.id.length))
+  }
+  return s.id.slice(0, n)
+}
+
 export const can = (s: Session, verb: 'send' | 'interrupt' | 'answer'): boolean => s.capabilities.includes(verb)
 
 export const ended = (s: Session): boolean => s.state === 'idle' || (s.state === 'working' && s.kind === 'background')

@@ -213,27 +213,31 @@ with `tmag auth revoke ID`):
 TOKEN="$(tmag auth issue scripts)"
 ```
 
-List sessions currently waiting on a request:
+Pass the `Authorization` header to `curl` on stdin (`-H @-`) via the shell
+builtin `printf` so the bearer token never appears in process arguments (`ps`).
+
+List sessions currently waiting on a request (printing full session IDs so
+parallel Codex sessions sharing their first eight characters stay distinct):
 
 ```sh
-curl -fsS -H "Authorization: Bearer $TOKEN" \
+printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -fsS -H @- \
   http://127.0.0.1:7777/v2/list \
-  | jq -r '.sessions[] | select(.state == "blocked") | "\(.id[0:8]) \(.agent) \(.requests[0].kind // .kind)"'
+  | jq -r '.sessions[] | select(.state == "blocked") | "\(.id) \(.agent) \(.requests[0].kind // .kind)"'
 ```
 
-Send a prompt to a session (accepts a session id prefix, window name or pane),
-or start a fresh agent in a directory:
+Send a prompt to a session (accepts a unique session id prefix, window name or
+pane), or start a fresh agent in a directory:
 
 ```sh
-curl -fsS -X POST http://127.0.0.1:7777/v2/act \
-  -H "Authorization: Bearer $TOKEN" \
+printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -fsS -X POST http://127.0.0.1:7777/v2/act \
+  -H @- \
   -H "Content-Type: application/json" \
   -d '{"verb":"send","target":"api","text":"Run the unit tests and report any failure"}'
 ```
 
 ```sh
-curl -fsS -X POST http://127.0.0.1:7777/v2/act \
-  -H "Authorization: Bearer $TOKEN" \
+printf 'Authorization: Bearer %s\n' "$TOKEN" | curl -fsS -X POST http://127.0.0.1:7777/v2/act \
+  -H @- \
   -H "Content-Type: application/json" \
   -d '{"verb":"start","agent":"codex","dir":"/home/you/src/api","text":"Review HEAD and list risky changes"}'
 ```
@@ -252,8 +256,15 @@ phone while `tmag serve` is exposed over Tailscale Serve:
      - Headers: `Authorization` = `Bearer <TOKEN>`, `Content-Type` = `application/json`
      - Request Body (`JSON`): `{"verb": "send", "target": "api", "text": "<Dictated Text>"}`
        (or `"verb": "start"` with `"agent"` and `"dir"` to launch a new agent).
-3. For a quick status check shortcut, `GET https://box.tail1234.ts.net/v2/list`
-   with the same `Authorization` header returns every active session as JSON.
+3. For a quick blocked-count shortcut:
+   - **Get Contents of URL**: `GET https://box.tail1234.ts.net/v2/list` with
+     the `Authorization: Bearer <TOKEN>` header.
+   - **Get Dictionary Value** for `sessions` from the response.
+   - **Set Variable** `Blocked` to `0`, then **Repeat with Each** item in
+     `sessions`: **Get Dictionary Value** for `state` from `Repeat Item`;
+     **If** `state` is `blocked`, increment `Blocked` (or append to a list and
+     **Count** items).
+   - **Show Result** `Blocked` (e.g., `<Blocked> blocked`, including `0`).
 
 ### Local menu bar or launcher (CLI directly)
 
@@ -270,5 +281,11 @@ tmag list --json | jq -r '
   else "tmag" end'
 ```
 
-Bind a click action to `tmag jump` to focus the longest-waiting agent in tmux,
-or `tmag jump <id>` for a specific session.
+Bind a click action to switch your attached tmux client to the longest-waiting
+agent (bare `tmag jump` without a target prints `server:%N` without switching):
+
+```sh
+target="$(tmag jump)" && tmag jump "$target"
+```
+
+Or bind `tmag jump <id>` to focus a specific session directly.

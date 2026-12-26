@@ -122,6 +122,7 @@ export class HttpTelegramClient implements TelegramClient {
     if (signal?.aborted) onAbort()
 
     let res: Response
+    let parsed: BotApiResponse<T> | null = null
     try {
       res = await fetch(`${this.#base}/bot${this.#token}/${method}`, {
         method: 'POST',
@@ -129,9 +130,13 @@ export class HttpTelegramClient implements TelegramClient {
         body: JSON.stringify(body),
         signal: ctl.signal,
       })
+      const raw = await res.text()
+      try {
+        parsed = JSON.parse(raw) as BotApiResponse<T>
+      } catch {
+        parsed = null
+      }
     } catch (err) {
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', onAbort)
       if (signal?.aborted) throw err
       if (timedOut) throw new TelegramError(method, 0, `timed out after ${timeoutMs / 1000}s`)
       // Never propagate raw error text if it might contain the request URL.
@@ -143,12 +148,6 @@ export class HttpTelegramClient implements TelegramClient {
       signal?.removeEventListener('abort', onAbort)
     }
 
-    let parsed: BotApiResponse<T> | null = null
-    try {
-      parsed = (await res.json()) as BotApiResponse<T>
-    } catch {
-      parsed = null
-    }
     if (!res.ok || !parsed?.ok) {
       const description = parsed?.description ?? `HTTP ${res.status}`
       const retryAfter = typeof parsed?.parameters?.retry_after === 'number' ? parsed.parameters.retry_after : undefined

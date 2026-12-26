@@ -60,8 +60,9 @@ async function main(): Promise<void> {
     return
   }
   if (args.length > 0) {
+    // Never echo rejected arguments: a user may have passed a token as a flag or positional arg.
     fail(
-      `unexpected argument: ${args[0]} (secrets must be passed via environment variables, not CLI flags)`,
+      'tmag-telegram takes no extra arguments; pass tokens through environment variables',
       'run `tmag-telegram --help` to see the environment variables',
       2,
     )

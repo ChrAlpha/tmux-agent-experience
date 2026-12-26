@@ -74,6 +74,8 @@ export interface Event {
   agent: string
   session: string
   event: string
+  via?: string
+  request?: string
   state?: State
   kind?: string
   reason?: string
@@ -105,6 +107,10 @@ export interface RequestDoc {
 export interface LastReadDoc {
   turn?: string
   text: string
+}
+
+export interface TurnDoc {
+  turns: { id: string; reply: string }[]
 }
 
 export type Action =

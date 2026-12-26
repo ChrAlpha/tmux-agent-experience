@@ -6,7 +6,7 @@
 import type { Request, Session } from './contract.ts'
 import type { InlineKeyboardMarkup } from './telegram.ts'
 import type { View } from './view.ts'
-import { label, paneOf, sessions } from './view.ts'
+import { label, paneOf, selectorOf, sessions } from './view.ts'
 
 export const MAX_CARD_LENGTH = 3600
 export const MAX_MESSAGE_LENGTH = 3900
@@ -184,9 +184,13 @@ export function formatRequestCard(
   req: Request,
   input: Record<string, unknown> | undefined,
   answerable: boolean,
+  readOnlyNote?: string,
 ): string {
   const lines = [headerLine(view, s)]
-  const tail = !answerable && req.kind === 'permission' ? '<i>Cannot answer remotely — decide in tmux.</i>' : ''
+  const tail =
+    !answerable && req.kind === 'permission'
+      ? `<i>${escapeBounded(readOnlyNote ?? 'Cannot answer remotely — decide in tmux.', 160).html}</i>`
+      : ''
   const subtitle =
     req.kind === 'question'
       ? 'Asks a question'
@@ -235,7 +239,7 @@ export function formatSessionList(view: View): string {
   let used = footer.length + 48
   let shown = 0
   for (const s of list) {
-    const shortId = escapeBounded(s.id.slice(0, 8), 16).html
+    const sel = escapeBounded(selectorOf(view, s), 64).html
     const name = `${escapeBounded(s.agent, 32).html} · ${escapeBounded(label(view, s), 80).html}`
     let state = escapeBounded(s.state, 24).html
     if (s.state === 'blocked') {
@@ -245,7 +249,7 @@ export function formatSessionList(view: View): string {
     } else if (s.kind) {
       state += ` (${escapeBounded(s.kind, 48).html})`
     }
-    const line = `<code>${shortId}</code> · <b>${name}</b> — ${state}`
+    const line = `<code>${sel}</code> · <b>${name}</b> — ${state}`
     if (used + line.length + 1 > MAX_MESSAGE_LENGTH) break
     lines.push(line)
     used += line.length + 1

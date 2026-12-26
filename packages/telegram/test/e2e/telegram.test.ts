@@ -75,6 +75,90 @@ describe('tmag-telegram e2e', { skip: reason || false }, () => {
     )
   })
 
+  it('handles inline Deny button and rejects old buttons after bridge restart', async () => {
+    // 1. Inline Deny button
+    const sentBefore = world.mockTg.sent.length
+    const editsBefore = world.mockTg.edits.length
+    world.person(`tmag send ${world.sessionId} block`)
+    await waitFor(
+      () => world.mockTg.sent.slice(sentBefore).some((m) => m.text.includes('Permission:')),
+      15_000,
+      'permission card for Deny',
+    )
+    const denyCard = world.mockTg.sent.slice(sentBefore).find((m) => m.text.includes('Permission:'))
+    assert.ok(denyCard)
+    const denyBtn = denyCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Deny')
+    assert.ok(denyBtn?.callback_data)
+    world.mockTg.push({
+      callback_query: {
+        id: 'cb-deny-e2e',
+        from: { id: world.ownerId },
+        message: { message_id: denyCard.id, chat: { id: world.ownerId, type: 'private' } },
+        data: denyBtn.callback_data,
+      },
+    })
+    await waitFor(
+      () =>
+        world.mockTg.edits.slice(editsBefore).some((e) => e.message_id === denyCard.id && e.text.includes('Denied')),
+      15_000,
+      'card edited after Deny',
+    )
+    await waitFor(() => world.sessionState() === 'idle', 15_000, 'session idle after Deny')
+
+    // 2. Cross-restart safety: old card Allow button must expire and never authorize a new request.
+    const oldSent = world.mockTg.sent.length
+    world.person(`tmag send ${world.sessionId} block`)
+    await waitFor(
+      () => world.mockTg.sent.slice(oldSent).some((m) => m.text.includes('Permission:')),
+      15_000,
+      'card before restart',
+    )
+    const oldCard = world.mockTg.sent.slice(oldSent).find((m) => m.text.includes('Permission:'))
+    assert.ok(oldCard)
+    const oldAllow = oldCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Allow')?.callback_data
+    assert.ok(oldAllow)
+
+    const prev = bridge
+    assert.ok(prev)
+    prev.proc.kill('SIGTERM')
+    await waitFor(() => prev.exitCode() !== null, 10_000, 'bridge stopped')
+    const reqBeforeRestart = world.openRequests()[0]
+    assert.ok(reqBeforeRestart)
+    world.person(`tmag answer ${world.sessionId} ${reqBeforeRestart.id} deny`)
+    await waitFor(() => world.sessionState() === 'idle', 15_000, 'session idle before restart')
+
+    bridge = await world.startBridge()
+    const newSent = world.mockTg.sent.length
+    world.person(`tmag send ${world.sessionId} block`)
+    await waitFor(
+      () => world.mockTg.sent.slice(newSent).some((m) => m.text.includes('Permission:')),
+      15_000,
+      'card after restart',
+    )
+    const cbBeforeOldTap = world.mockTg.callbacks.length
+    world.mockTg.push({
+      callback_query: {
+        id: 'cb-stale-after-restart',
+        from: { id: world.ownerId },
+        message: { message_id: oldCard.id, chat: { id: world.ownerId, type: 'private' } },
+        data: oldAllow,
+      },
+    })
+    await waitFor(
+      () =>
+        world.mockTg.callbacks
+          .slice(cbBeforeOldTap)
+          .some((c) => c.callback_query_id === 'cb-stale-after-restart' && c.text?.includes('expired')),
+      15_000,
+      'stale button rejected after restart',
+    )
+    assert.equal(world.sessionState(), 'blocked')
+    const liveReq = world.openRequests()[0]
+    assert.ok(liveReq)
+    world.person(`tmag answer ${world.sessionId} ${liveReq.id} deny`)
+    await waitFor(() => world.sessionState() === 'idle', 15_000, 'session idle after cleanup')
+  })
+
   it('automatically strips Telegram buttons when a request is answered outside Telegram', async () => {
     const sentBefore = world.mockTg.sent.length
     const editsBefore = world.mockTg.edits.length
@@ -218,6 +302,49 @@ describe('tmag-telegram e2e', { skip: reason || false }, () => {
       '/stop confirmation',
     )
     await waitFor(() => world.sessionState() === 'idle', 15_000, 'session idle after /stop')
+  })
+
+  it('interrupts a blocked turn via inline Stop turn button and strips stale buttons', async () => {
+    const sentBefore = world.mockTg.sent.length
+    const editsBefore = world.mockTg.edits.length
+    const cbBefore = world.mockTg.callbacks.length
+    world.person(`tmag send ${world.sessionId} block`)
+    await waitFor(
+      () => world.mockTg.sent.slice(sentBefore).some((m) => m.text.includes('Permission:')),
+      15_000,
+      'permission card for Stop',
+    )
+    const stopCard = world.mockTg.sent.slice(sentBefore).find((m) => m.text.includes('Permission:'))
+    assert.ok(stopCard)
+    const stopBtn = stopCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Stop turn')
+    assert.ok(stopBtn?.callback_data)
+    world.mockTg.push({
+      callback_query: {
+        id: 'cb-stop-e2e',
+        from: { id: world.ownerId },
+        message: { message_id: stopCard.id, chat: { id: world.ownerId, type: 'private' } },
+        data: stopBtn.callback_data,
+      },
+    })
+    await waitFor(
+      () =>
+        world.mockTg.callbacks
+          .slice(cbBefore)
+          .some((c) => c.callback_query_id === 'cb-stop-e2e' && c.text?.includes('Interrupt sent')),
+      15_000,
+      'Stop callback acknowledged',
+    )
+    await waitFor(() => world.sessionState() === 'idle', 15_000, 'session idle after Stop turn')
+    await waitFor(
+      () =>
+        world.mockTg.edits
+          .slice(editsBefore)
+          .some(
+            (e) => e.message_id === stopCard.id && !e.reply_markup?.inline_keyboard.flat().some((b) => b.callback_data),
+          ),
+      15_000,
+      'Stop card buttons stripped after interrupt',
+    )
   })
 
   it('exits non-zero when its tmag credential is revoked', async () => {

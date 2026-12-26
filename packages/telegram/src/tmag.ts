@@ -1,7 +1,7 @@
 // Client for tmag/http/v2: info, request, read --last, act and /v2/watch SSE.
 // Control actions are never retried automatically on timeout or network error.
 
-import type { Action, ErrorDoc, InfoDoc, LastReadDoc, RequestDoc, WatchDoc } from './contract.ts'
+import type { Action, ErrorDoc, InfoDoc, LastReadDoc, RequestDoc, TurnDoc, WatchDoc } from './contract.ts'
 import { parseSSE } from './sse.ts'
 
 // Deadlines mirror packages/client/src/api.ts and internal/serve bounds.
@@ -32,6 +32,7 @@ export interface TmagClient {
   info(signal?: AbortSignal): Promise<InfoDoc>
   request(target: string, requestId: string, signal?: AbortSignal): Promise<RequestDoc>
   readLast(target: string, signal?: AbortSignal): Promise<LastReadDoc>
+  readTurn(target: string, turnId: string, signal?: AbortSignal): Promise<string | undefined>
   act(action: Action, signal?: AbortSignal): Promise<Record<string, unknown>>
   watch(handlers: WatchHandlers): Promise<void>
 }
@@ -121,6 +122,16 @@ export class HttpTmagClient implements TmagClient {
     return within(deadlines.read, signal, async (s) => {
       const res = await this.#fetch(`/v2/read?${q}`, { signal: s })
       return (await res.json()) as LastReadDoc
+    })
+  }
+
+  readTurn(target: string, turnId: string, signal?: AbortSignal): Promise<string | undefined> {
+    const q = new URLSearchParams({ target, turn: turnId })
+    return within(deadlines.read, signal, async (s) => {
+      const res = await this.#fetch(`/v2/read?${q}`, { signal: s })
+      const doc = (await res.json()) as TurnDoc
+      const found = doc.turns?.find((t) => t.id === turnId)
+      return typeof found?.reply === 'string' ? found.reply : undefined
     })
   }
 

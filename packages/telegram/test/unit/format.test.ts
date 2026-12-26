@@ -95,4 +95,26 @@ describe('format', () => {
     assert.ok(fin.length <= MAX_MESSAGE_LENGTH)
     assert.ok(fin.includes('reply truncated'))
   })
+
+  it('disambiguates parallel Codex session IDs sharing their first eight characters and shared IDs across agents', () => {
+    const v = apply(empty, {
+      type: 'snapshot',
+      seq: 1,
+      sessions: [
+        { id: '019a1fda-0001-7000-8000-000000000001', agent: 'codex', state: 'working', cwd: '/tmp/a' },
+        { id: '019a1fda-0002-7000-8000-000000000002', agent: 'codex', state: 'idle', cwd: '/tmp/b' },
+        { id: 'same-id-1234', agent: 'claude', state: 'idle', cwd: '/tmp/c' },
+        { id: 'same-id-1234', agent: 'pi', state: 'idle', cwd: '/tmp/d' },
+      ],
+      panes: [
+        { server: 'srv', id: '%1', agent: 'claude', session: 'same-id-1234' },
+        { server: 'srv', id: '%2', agent: 'pi', session: 'same-id-1234' },
+      ],
+    })
+    const list = formatSessionList(v)
+    assert.ok(list.includes('<code>019a1fda-0001</code>'))
+    assert.ok(list.includes('<code>019a1fda-0002</code>'))
+    assert.ok(list.includes('<code>srv:%1</code>'))
+    assert.ok(list.includes('<code>srv:%2</code>'))
+  })
 })
