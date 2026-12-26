@@ -193,13 +193,30 @@ describe('tmag-telegram e2e', { skip: reason || false }, () => {
       ['plan', 'Review and decide in tmag-client or tmux.'],
     ] as const) {
       const sentBefore = world.mockTg.sent.length
+      const editsBefore = world.mockTg.edits.length
       world.person(`tmag send ${world.sessionId} ${prompt}`)
+      await waitFor(() => world.openRequests().length > 0, 15_000, `${prompt} request open`)
+      const req = world.openRequests()[0]
+      assert.ok(req)
+      const expectedUrl = `/s/${world.sessionId}/r/${req.id}`
       await waitFor(
-        () => world.mockTg.sent.slice(sentBefore).some((m) => m.text.includes(marker)),
+        () =>
+          world.mockTg.sent
+            .slice(sentBefore)
+            .some(
+              (m) =>
+                m.text.includes(marker) &&
+                m.reply_markup?.inline_keyboard.flat().some((b) => b.url?.includes(expectedUrl)),
+            ),
         15_000,
         `${prompt} summary card`,
       )
-      const card = world.mockTg.sent.slice(sentBefore).find((m) => m.text.includes(marker))
+      const card = world.mockTg.sent
+        .slice(sentBefore)
+        .find(
+          (m) =>
+            m.text.includes(marker) && m.reply_markup?.inline_keyboard.flat().some((b) => b.url?.includes(expectedUrl)),
+        )
       assert.ok(card)
       const buttons = card.reply_markup?.inline_keyboard.flat() ?? []
       assert.equal(
@@ -207,13 +224,18 @@ describe('tmag-telegram e2e', { skip: reason || false }, () => {
         false,
         `${prompt} should have no callback buttons`,
       )
-      assert.ok(buttons.some((b) => b.url?.includes(`/s/${world.sessionId}/r/`)))
 
-      // Resolve in tmux/CLI so session returns to idle.
-      const req = world.openRequests()[0]
-      assert.ok(req)
+      // Resolve in tmux/CLI and verify the read-only card updates to show external resolution.
       world.person(`tmag answer ${world.sessionId} ${req.id} deny`)
       await waitFor(() => world.sessionState() === 'idle', 15_000, `session idle after ${prompt}`)
+      await waitFor(
+        () =>
+          world.mockTg.edits
+            .slice(editsBefore)
+            .some((e) => e.message_id === card.id && e.text.includes('Resolved outside Telegram')),
+        15_000,
+        `read-only ${prompt} card updated after external resolution`,
+      )
     }
   })
 
