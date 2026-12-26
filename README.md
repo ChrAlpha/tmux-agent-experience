@@ -95,6 +95,24 @@ $ tmag read 01a19fda --last
 Agents receive the `tmag-peers` skill during setup. Ask yours to have another
 agent review a change, investigate a bug or compare approaches.
 
+## Remote clients
+
+`tmag` ships no native mobile or desktop app and installs no daemon. Press
+`prefix + M-r` to open the optional local HTTP API (`tmag/http/v2`) and bring
+the client that fits your workflow:
+
+- **[`tmag-client`](packages/client/README.md)** — static web app for phones,
+  tablets and desktops served directly by `tmag serve --page` over Tailscale
+  with ntfy alerts. Read turns, review diffs with line comments, view terminal
+  screens, and decide permissions, questions and plans.
+- **[`tmag-telegram`](packages/telegram/README.md)** — foreground private-chat
+  Telegram bridge for permission approvals, finished-turn alerts and short
+  reply-to prompts, with optional deep links into `tmag-client`.
+- **Stateless recipes** ([HTTP API & recipes](docs/http-api.md#clients-and-recipes))
+  — `tmag auth issue` with `curl` or iOS Shortcuts for quick voice/text
+  dispatch, and local menu bars (SwiftBar, SketchyBar, Raycast) directly over
+  `tmag list --json` and `tmag jump`.
+
 ## Documentation
 
 The [Wiki](https://github.com/ChrAlpha/tmux-agent-experience/wiki) has the guides

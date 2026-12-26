@@ -68,6 +68,14 @@ $ tmag read 01a19fda --last
 
 设置时，agents 会获得 `tmag-peers` skill。你可以请当前 agent 找另一个 agent review 改动、排查 bug，或比较不同方案。
 
+## 远程客户端
+
+`tmag` 不做原生手机或桌面 App，也不安装常驻 daemon。按 `prefix + M-r` 启动可选的本地 HTTP API（`tmag/http/v2`），按你的习惯接入客户端：
+
+- **[`tmag-client`](packages/client/README.md)** — 面向手机、平板与桌面的静态网页客户端，直接由 `tmag serve --page` 配合 Tailscale Serve 和 ntfy 提供，免装 App。支持查看对话、行级 diff 评论、终端屏幕，以及处理 permission、question 和 plan 请求。
+- **[`tmag-telegram`](packages/telegram/README.md)** — 运行在 tmux window 中的私聊 Telegram 桥接器，支持权限按钮审批、任务完成提醒、直接回复发 prompt，以及跳转到 `tmag-client` 查看复杂内容。
+- **无状态短配方**（[HTTP API 与配方](docs/http-api.md#clients-and-recipes)）— 用 `tmag auth issue` 搭配 `curl` 或 iOS 快捷指令随时语音/文字派活；本机菜单栏（SwiftBar、SketchyBar、Raycast）直接调用 `tmag list --json` 和 `tmag jump`，无需启动 HTTP 服务。
+
 ## 文档
 
 [Wiki](https://github.com/ChrAlpha/tmux-agent-experience/wiki/Home-zh-CN) 提供使用指南与参考：
