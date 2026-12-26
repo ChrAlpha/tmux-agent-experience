@@ -251,10 +251,11 @@ tmag watch</code></pre>
     <article class="practice">
       <div class="practice-text">
         <h4><span class="n">07</span> Reach agents from elsewhere, on your terms</h4>
-        <p><span class="keys"><kbd>prefix</kbd> <kbd>M-r</kbd></span> opens <code>tmag serve</code> in a tmux window, on <code>127.0.0.1:7777</code>; closing the window stops it. Pair each client with its own single-use invitation and revoke any one later. A tunnel or reverse proxy of your choice reaches it from elsewhere, named with <code>--host</code>.</p>
+        <p><span class="keys"><kbd>prefix</kbd> <kbd>M-r</kbd></span> opens <code>tmag serve</code> in a tmux window, on <code>127.0.0.1:7777</code>; closing the window stops it. Serve the static <a href="https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/client"><code>tmag-client</code></a> web page beside it with <code>--page</code> over Tailscale and ntfy—no native app—or connect <a href="https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/telegram"><code>tmag-telegram</code></a> for private-chat approvals, or <a href="https://github.com/ChrAlpha/tmux-agent-experience/blob/main/docs/http-api.md#clients-and-recipes">iOS Shortcuts and scripts</a> with a revocable token.</p>
       </div>
       <div class="snippet">
-        <pre><code>tmag auth pair phone     <span class="c"># one use, valid for ten minutes</span>
+        <pre><code>tmag auth pair phone       <span class="c"># one use, ten minutes (tmag-client)</span>
+tmag auth issue shortcuts  <span class="c"># token for scripts, Shortcuts, Telegram</span>
 tmag auth list
 tmag auth revoke ID</code></pre>
       </div>
@@ -298,6 +299,8 @@ prefix + M-a    <span class="c">update tmag's plugins in every agent</span>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/Agent-Collaboration">Agent Collaboration</a><span>How agents find, prompt and answer each other.</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/CLI-Reference">CLI Reference</a><span>List, send, read, wait, interrupt and answer.</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/HTTP-API">HTTP API</a><span>Serve local state and controls to authorized clients.</span></li>
+    <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/client">tmag-client</a><span>Static web page for phones and desktops over <code>--page</code> and Tailscale.</span></li>
+    <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/telegram">tmag-telegram</a><span>Private-chat Telegram bridge for approvals and short prompts.</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/Notifications">Notifications</a><span>The variables your alert command receives.</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/Troubleshooting">Troubleshooting</a><span>Diagnostics and known limitations.</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/Architecture-and-Contracts">Architecture &amp; Contracts</a><span>Guarantees, JSON, events and storage.</span></li>

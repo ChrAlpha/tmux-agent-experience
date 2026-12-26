@@ -188,3 +188,87 @@ requester disconnects or its credential is subsequently revoked. Reads
 cancel with the request. Server shutdown waits for admitted operations. A lost
 response is an unknown outcome; clients reconcile state instead of automatically
 retrying a control action. Subscriptions and content are never persisted by serve.
+
+## Clients and recipes
+
+tmag keeps remote access in this contract and `@tmag-notify`, with no native
+app or daemon of its own. Clients maintained in this repository consume only
+`tmag/http/v2`:
+
+- **[`tmag-client`](../packages/client/README.md)** — static web page for
+  phones, tablets and desktops served directly by `tmag serve --page` (pair
+  with Tailscale Serve and ntfy). Shows turns, diffs with line comments,
+  terminal screens, and permission/question/plan decisions.
+- **[`tmag-telegram`](../packages/telegram/README.md)** — foreground
+  private-chat Telegram bridge over `/v2/watch` and `/v2/act` for permission
+  approvals, finished-turn summaries, short reply-to prompts and optional deep
+  links into `tmag-client`.
+
+### Stateless HTTP scripts (`curl`)
+
+Issue a dedicated credential for a script or automation (revocable on its own
+with `tmag auth revoke ID`):
+
+```sh
+TOKEN="$(tmag auth issue scripts)"
+```
+
+List sessions currently waiting on a request:
+
+```sh
+curl -fsS -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:7777/v2/list \
+  | jq -r '.sessions[] | select(.state == "blocked") | "\(.id[0:8]) \(.agent) \(.requests[0].kind // .kind)"'
+```
+
+Send a prompt to a session (accepts a session id prefix, window name or pane),
+or start a fresh agent in a directory:
+
+```sh
+curl -fsS -X POST http://127.0.0.1:7777/v2/act \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"verb":"send","target":"api","text":"Run the unit tests and report any failure"}'
+```
+
+```sh
+curl -fsS -X POST http://127.0.0.1:7777/v2/act \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"verb":"start","agent":"codex","dir":"/home/you/src/api","text":"Review HEAD and list risky changes"}'
+```
+
+### iOS Shortcuts (voice or text dispatch over Tailscale)
+
+No app or resident bridge is needed to send a quick voice prompt from your
+phone while `tmag serve` is exposed over Tailscale Serve:
+
+1. On your computer, issue a token: `tmag auth issue ios-shortcuts`.
+2. In the Shortcuts app, create a shortcut with two actions:
+   - **Dictate Text** (or **Ask for Input**).
+   - **Get Contents of URL**:
+     - URL: `https://box.tail1234.ts.net/v2/act`
+     - Method: `POST`
+     - Headers: `Authorization` = `Bearer <TOKEN>`, `Content-Type` = `application/json`
+     - Request Body (`JSON`): `{"verb": "send", "target": "api", "text": "<Dictated Text>"}`
+       (or `"verb": "start"` with `"agent"` and `"dir"` to launch a new agent).
+3. For a quick status check shortcut, `GET https://box.tail1234.ts.net/v2/list`
+   with the same `Authorization` header returns every active session as JSON.
+
+### Local menu bar or launcher (CLI directly)
+
+On the same computer, tools such as SwiftBar, SketchyBar or Raycast do not
+need `tmag serve` or a bearer token—call the `tmag` CLI directly:
+
+```sh
+PATH="$HOME/.tmux/plugins/tmux-agent-experience/bin:$PATH"
+tmag list --json | jq -r '
+  (.sessions | map(select(.state == "blocked")) | length) as $b |
+  (.sessions | map(select(.state == "working")) | length) as $w |
+  if $b > 0 then "\($b) blocked · \($w) working"
+  elif $w > 0 then "\($w) working"
+  else "tmag" end'
+```
+
+Bind a click action to `tmag jump` to focus the longest-waiting agent in tmux,
+or `tmag jump <id>` for a specific session.

@@ -252,10 +252,11 @@ tmag watch</code></pre>
     <article class="practice">
       <div class="practice-text">
         <h4><span class="n">07</span> 按你的规则，从别处访问 agents</h4>
-        <p><span class="keys"><kbd>prefix</kbd> <kbd>M-r</kbd></span> 在一个 tmux window 中打开 <code>tmag serve</code>，监听 <code>127.0.0.1:7777</code>；关闭该 window 即停止。每个客户端用各自的一次性邀请配对，之后可以单独撤销任意一个。用你自己选择的隧道或反向代理从别处访问，并用 <code>--host</code> 指定其地址。</p>
+        <p><span class="keys"><kbd>prefix</kbd> <kbd>M-r</kbd></span> 在一个 tmux window 中打开 <code>tmag serve</code>，监听 <code>127.0.0.1:7777</code>；关闭该 window 即停止。用 <code>--page</code> 顺手托管静态网页客户端 <a href="https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/client"><code>tmag-client</code></a>，配合 Tailscale 和 ntfy 免装 App；也可以接入私聊审批桥接器 <a href="https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/telegram"><code>tmag-telegram</code></a>，或用可单独撤销的 token 对接 <a href="https://github.com/ChrAlpha/tmux-agent-experience/blob/main/docs/http-api.md#clients-and-recipes">iOS 快捷指令与脚本</a>。</p>
       </div>
       <div class="snippet">
-        <pre><code>tmag auth pair phone     <span class="c"># 仅可使用一次，十分钟内有效</span>
+        <pre><code>tmag auth pair phone       <span class="c"># 仅可用一次，十分钟有效（tmag-client）</span>
+tmag auth issue shortcuts  <span class="c"># 用于脚本、快捷指令或 Telegram 的 token</span>
 tmag auth list
 tmag auth revoke ID</code></pre>
       </div>
@@ -299,6 +300,8 @@ prefix + M-a    <span class="c">更新每个 agent 中的 tmag 插件</span>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/Agent-Collaboration-zh-CN">Agent 协作</a><span>Agents 如何发现彼此、发送 prompts 并相互回复。</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/CLI-Reference-zh-CN">CLI 参考</a><span>查看、发送、读取、等待、中断和回应请求。</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/HTTP-API-zh-CN">HTTP API</a><span>向获授权的客户端提供本地状态和控制能力。</span></li>
+    <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/client">tmag-client</a><span>通过 <code>--page</code> 与 Tailscale 使用的手机与桌面静态网页客户端。</span></li>
+    <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/telegram">tmag-telegram</a><span>用于私聊审批与短指令回复的 Telegram 桥接器。</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/Notifications-zh-CN">通知</a><span>你的提醒命令收到的变量。</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/Troubleshooting-zh-CN">故障排查</a><span>诊断和已知限制。</span></li>
     <li><a href="https://github.com/ChrAlpha/tmux-agent-experience/wiki/Architecture-and-Contracts-zh-CN">架构与协议</a><span>设计保证、JSON/events 和存储。</span></li>
