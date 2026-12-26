@@ -41,7 +41,6 @@ export interface BridgeOptions {
   replyRetryDelaysMs?: readonly number[]
   backoffMs?: readonly number[]
   editRetryMs?: readonly number[]
-  answerCheckDelaysMs?: readonly number[]
   maxRateLimitRetries?: number
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
 }
@@ -57,10 +56,6 @@ interface CardState {
   clientUrl: string | undefined
   messageId: number | undefined
   acting: boolean
-  /** Set while a delayed external-Answer probe loop is active for this card. */
-  probing: boolean
-  /** Set when an external Answer event arrives while acting is true. */
-  recheckAfterAct: boolean
   /** Set once an inline Stop turn succeeded so watch closure reports interruption. */
   interrupted: boolean
   /** Set synchronously once req.id disappears from /v2/watch. */
@@ -91,7 +86,6 @@ const MAX_ROUTES = 512
 const DEFAULT_REPLY_RETRIES = [400, 800]
 const DEFAULT_BACKOFF = [1000, 2000, 4000, 8000, 15_000]
 const DEFAULT_EDIT_RETRIES = [500, 1000, 2000]
-const DEFAULT_ANSWER_CHECKS = [150, 500, 1500, 4000]
 const DEFAULT_MAX_429_RETRIES = 3
 
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -140,15 +134,6 @@ function isUnknownOutcome(err: unknown): boolean {
   )
 }
 
-function isRequestAbsentError(err: unknown): boolean {
-  if (!(err instanceof Failure)) return false
-  return err.code === 'not_found' || err.code === 'ended' || err.code === 'refused:changed'
-}
-
-function isRequestResolvedError(err: unknown): boolean {
-  return isRequestAbsentError(err) || (err instanceof Failure && err.code === 'refused:unsupported')
-}
-
 function isTransientTelegramError(err: unknown): boolean {
   if (!(err instanceof TelegramError)) return false
   return err.status === 0 || err.status >= 500
@@ -165,7 +150,6 @@ export class Bridge {
   readonly #replyRetryDelaysMs: readonly number[]
   readonly #backoffMs: readonly number[]
   readonly #editRetryMs: readonly number[]
-  readonly #answerCheckDelaysMs: readonly number[]
   readonly #maxRateLimitRetries: number
   readonly #sleep: (ms: number, signal: AbortSignal) => Promise<void>
 
@@ -191,7 +175,6 @@ export class Bridge {
     this.#replyRetryDelaysMs = opts.replyRetryDelaysMs ?? DEFAULT_REPLY_RETRIES
     this.#backoffMs = opts.backoffMs ?? DEFAULT_BACKOFF
     this.#editRetryMs = opts.editRetryMs ?? DEFAULT_EDIT_RETRIES
-    this.#answerCheckDelaysMs = opts.answerCheckDelaysMs ?? DEFAULT_ANSWER_CHECKS
     this.#maxRateLimitRetries = opts.maxRateLimitRetries ?? DEFAULT_MAX_429_RETRIES
     this.#sleep = opts.sleep ?? defaultSleep
   }
@@ -273,9 +256,6 @@ export class Bridge {
     }
 
     this.#reconcileRequests(next, signal)
-    if (doc.type === 'event' && doc.event.event === 'Answer' && doc.event.request) {
-      this.#scheduleExternalAnswerCheck(doc.event.agent, doc.event.session, doc.event.request, signal)
-    }
     this.#reconcileFinished(prev, next, signal)
   }
 
@@ -429,8 +409,6 @@ export class Bridge {
             clientUrl: clientLink(this.#clientUrl, s.id, req.id),
             messageId: undefined,
             acting: false,
-            probing: false,
-            recheckAfterAct: false,
             interrupted: false,
             gone: false,
             closed: false,
@@ -454,55 +432,6 @@ export class Bridge {
     }
   }
 
-  // Codex retains a service-answered request in s.requests while the tool runs
-  // and logs Answer before daemon delivery completes, emitting no second Answer
-  // on success. Probe /v2/request over a short bounded schedule so one Answer
-  // event settles the card once confirmed absent while preserving failed deliveries.
-  #scheduleExternalAnswerCheck(agent: string, sid: string, reqId: string, signal: AbortSignal): void {
-    const rk = `${sessionKey(agent, sid)}/${reqId}`
-    const card = this.#cards.get(rk)
-    if (!card || card.closed || card.gone) return
-    if (card.acting) {
-      card.recheckAfterAct = true
-      return
-    }
-    if (card.probing) return
-    card.probing = true
-    this.#track(
-      this.#probeExternalAnswer(card, signal).finally(() => {
-        card.probing = false
-      }),
-    )
-  }
-
-  async #probeExternalAnswer(card: CardState, signal: AbortSignal): Promise<void> {
-    for (const delay of this.#answerCheckDelaysMs) {
-      await this.#sleep(delay, signal)
-      if (signal.aborted || card.closed || card.gone) return
-      if (card.acting) {
-        card.recheckAfterAct = true
-        return
-      }
-      const s = this.#view.sessions.get(card.sessionKey)
-      if (!s) return
-      try {
-        await this.#tmag.request(targetOf(this.#view, s), card.requestId, signal)
-        // Still pending in the daemon / hook: try next check window.
-      } catch (err) {
-        if (signal.aborted || card.closed || card.gone) return
-        if (card.acting) {
-          card.recheckAfterAct = true
-          return
-        }
-        if (isRequestResolvedError(err)) {
-          this.#enqueueCard(card.reqKey, () => this.#settleCard(card, '<i>Resolved outside Telegram</i>', true, signal))
-          return
-        }
-        return
-      }
-    }
-  }
-
   #finishActing(card: CardState, signal: AbortSignal): void {
     card.acting = false
     if (signal.aborted || card.closed) return
@@ -514,18 +443,6 @@ export class Bridge {
           ? '<i>Turn interrupted</i>'
           : '<i>Resolved outside Telegram</i>'
       this.#enqueueCard(card.reqKey, () => this.#settleCard(card, footer, live, signal))
-      return
-    }
-    if (card.recheckAfterAct) {
-      card.recheckAfterAct = false
-      if (!card.probing) {
-        card.probing = true
-        this.#track(
-          this.#probeExternalAnswer(card, signal).finally(() => {
-            card.probing = false
-          }),
-        )
-      }
     }
   }
 
@@ -883,13 +800,15 @@ export class Bridge {
         this.#enqueueCard(card.reqKey, () =>
           this.#settleCard(card, '<i>Cannot answer remotely — decide in tmux</i>', true, signal),
         )
-      } else if (code === 'not_found' || code === 'ended' || code === 'refused:changed') {
+      } else if (code === 'not_found' || code === 'ended') {
         card.acting = false
         const live = this.#view.sessions.has(card.sessionKey)
         this.#enqueueCard(card.reqKey, () =>
           this.#settleCard(card, live ? '<i>Resolved outside Telegram</i>' : '<i>Session ended</i>', live, signal),
         )
       } else {
+        // refused:changed on Codex may indicate an in-flight competing delivery
+        // that can still fail and reopen; settle only once watch removes the request.
         this.#finishActing(card, signal)
       }
       await this.#answerToast(cb.id, toast, signal)
@@ -944,8 +863,9 @@ export class Bridge {
     }
     if (probeErr) {
       token.used = false
-      const absent = isRequestAbsentError(probeErr)
-      const unsupported = probeErr instanceof Failure && probeErr.code === 'refused:unsupported'
+      const code = probeErr instanceof Failure ? probeErr.code : ''
+      const absent = code === 'not_found' || code === 'ended' || code === 'refused:changed'
+      const unsupported = code === 'refused:unsupported'
       const toast = absent
         ? 'Already resolved.'
         : unsupported
@@ -991,15 +911,18 @@ export class Bridge {
     if (actErr) {
       const code = actErr instanceof Failure ? actErr.code : ''
       const unknown = isUnknownOutcome(actErr)
-      if (!unknown && !isRequestResolvedError(actErr)) {
+      const gone = code === 'not_found' || code === 'ended'
+      // Reset the Stop button guard after any definitive refusal on a still-open
+      // card; keep it spent only on success, gone session, or unknown outcome.
+      if (!unknown && !gone) {
         token.used = false
       }
       const toast = unknown
         ? 'Outcome unknown — check /list before retrying.'
-        : code === 'not_found' || code === 'ended'
+        : gone
           ? 'Already resolved.'
           : truncate(actErr instanceof Error ? actErr.message : String(actErr), 180)
-      if (code === 'not_found' || code === 'ended') {
+      if (gone) {
         card.acting = false
         const live = this.#view.sessions.has(card.sessionKey)
         this.#enqueueCard(card.reqKey, () =>

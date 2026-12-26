@@ -161,7 +161,6 @@ function makeBridge(
     replyRetryDelaysMs: [5, 5],
     backoffMs: [5, 10],
     editRetryMs: [5, 10],
-    answerCheckDelaysMs: [5, 5, 5],
     ...extra,
   })
 }
@@ -475,7 +474,7 @@ describe('Bridge', () => {
     assert.ok(tg.callbacks.some((c) => c.id === 'cb-stop-2' && c.text?.includes('already sent')))
   })
 
-  it('updates read-only cards on external resolution or session exit, and settles Codex on one Answer event', async () => {
+  it('updates read-only cards on exit, keeps competing refused:changed open until watch clears, and resets Stop after refusal', async () => {
     const tmag = new FakeTmag()
     const tg = new FakeTelegram()
     const bridge = makeBridge(tmag, tg, 'https://box.ts.net')
@@ -494,12 +493,10 @@ describe('Bridge', () => {
     )
     assert.ok(unsupCard.text.includes('Cannot answer remotely'))
 
-    // Panes event while retained must NOT re-post.
     bridge.applyWatchDoc({ type: 'panes', panes: [] }, ctl.signal)
     await bridge.waitIdle()
     assert.equal(tg.sent.length, 1)
 
-    // SessionEnd MUST edit the read-only card to "Session ended" and strip the client link.
     bridge.applyWatchDoc(
       {
         type: 'event',
@@ -512,24 +509,12 @@ describe('Bridge', () => {
     assert.ok(tg.edits[0]?.text.includes('Session ended'))
     assert.deepEqual(tg.edits[0]?.reply_markup, { inline_keyboard: [] })
 
-    // 2. Codex external Answer: ONE Answer event only; first probe still pending, second returns refused:changed -> settles!
-    let codexProbes = 0
-    tmag.requestHook = async (_target, reqId) => {
-      if (reqId === 'req-codex') {
-        codexProbes++
-        if (codexProbes <= 2) {
-          return { request: { id: 'req-codex', kind: 'permission', tool: 'Bash' }, input: { command: 'make' } }
-        }
-        throw new Failure(409, 'refused:changed', 'Codex daemon holds no approval')
-      }
-      if (reqId === 'req-still-pending') {
-        return {
-          request: { id: 'req-still-pending', kind: 'permission', tool: 'Bash' },
-          input: { command: 'make test' },
-        }
-      }
-      throw new Failure(422, 'not_found', 'no such request')
-    }
+    // 2. Competing refused:changed on POST answer while request stays listed in s.requests
+    // must NOT prematurely close the card; it settles once /v2/watch removes req-codex.
+    tmag.requests.set('req-codex', {
+      request: { id: 'req-codex', kind: 'permission', tool: 'Bash' },
+      input: { command: 'make' },
+    })
     bridge.applyWatchDoc(
       {
         type: 'event',
@@ -540,16 +525,66 @@ describe('Bridge', () => {
           session: 'c-1',
           event: 'PermissionRequest',
           state: 'blocked',
-          capabilities: ['answer'],
+          capabilities: ['answer', 'interrupt'],
           requests: [{ id: 'req-codex', kind: 'permission', tool: 'Bash' }],
         },
       },
       ctl.signal,
     )
     await bridge.waitIdle()
-    assert.equal(tg.sent.length, 2)
+    const codexCard = tg.sent[1]
+    assert.ok(codexCard)
+    const codexAllow = codexCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Allow')?.callback_data
+    const codexStop = codexCard.reply_markup?.inline_keyboard.flat().find((b) => b.text === 'Stop turn')?.callback_data
+    assert.ok(codexAllow && codexStop)
 
-    // Emit ONE Answer event while req-codex stays in s.requests; no second Answer ever arrives.
+    tmag.actImpl = async () => {
+      throw new Failure(409, 'refused:changed', 'request is being answered')
+    }
+    await bridge.handleUpdate(
+      {
+        update_id: 30,
+        callback_query: {
+          id: 'cb-codex-competing',
+          from: { id: OWNER_ID },
+          message: { message_id: codexCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: codexAllow,
+        },
+      },
+      ctl.signal,
+    )
+    await bridge.waitIdle()
+    assert.equal(tg.edits.length, 1, 'competing refused:changed must not prematurely close live card')
+
+    // 3. A definitive refused:changed from POST interrupt must reset the Stop guard so a retry dispatches.
+    await bridge.handleUpdate(
+      {
+        update_id: 31,
+        callback_query: {
+          id: 'cb-stop-refused-1',
+          from: { id: OWNER_ID },
+          message: { message_id: codexCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: codexStop,
+        },
+      },
+      ctl.signal,
+    )
+    tmag.actImpl = undefined
+    await bridge.handleUpdate(
+      {
+        update_id: 32,
+        callback_query: {
+          id: 'cb-stop-refused-2',
+          from: { id: OWNER_ID },
+          message: { message_id: codexCard.id, chat: { id: OWNER_ID, type: 'private' } },
+          data: codexStop,
+        },
+      },
+      ctl.signal,
+    )
+    assert.ok(tg.callbacks.some((c) => c.id === 'cb-stop-refused-2' && c.text === 'Interrupt sent.'))
+
+    // Once /v2/watch removes req-codex, the card settles cleanly and panes does not re-post.
     bridge.applyWatchDoc(
       {
         type: 'event',
@@ -558,62 +593,18 @@ describe('Bridge', () => {
           time: '2026-01-01T00:00:04Z',
           agent: 'codex',
           session: 'c-1',
-          event: 'Answer',
-          via: 'service',
-          request: 'req-codex',
-          state: 'blocked',
-          capabilities: ['answer'],
-          requests: [{ id: 'req-codex', kind: 'permission', tool: 'Bash' }],
+          event: 'PostToolUse',
+          state: 'working',
+          requests: [],
         },
       },
       ctl.signal,
     )
     await bridge.waitIdle()
     assert.equal(tg.edits.length, 2)
-    assert.ok(tg.edits[1]?.text.includes('Resolved outside Telegram'))
-    // Retained request + panes does not re-post.
     bridge.applyWatchDoc({ type: 'panes', panes: [] }, ctl.signal)
     await bridge.waitIdle()
     assert.equal(tg.sent.length, 2)
-
-    // 3. Failed delivery: approval remains pending across all probe windows -> card stays live (no edit).
-    bridge.applyWatchDoc(
-      {
-        type: 'event',
-        event: {
-          seq: 5,
-          time: '2026-01-01T00:00:05Z',
-          agent: 'codex',
-          session: 'c-2',
-          event: 'PermissionRequest',
-          state: 'blocked',
-          capabilities: ['answer'],
-          requests: [{ id: 'req-still-pending', kind: 'permission', tool: 'Bash' }],
-        },
-      },
-      ctl.signal,
-    )
-    await bridge.waitIdle()
-    bridge.applyWatchDoc(
-      {
-        type: 'event',
-        event: {
-          seq: 6,
-          time: '2026-01-01T00:00:06Z',
-          agent: 'codex',
-          session: 'c-2',
-          event: 'Answer',
-          via: 'service',
-          request: 'req-still-pending',
-          state: 'blocked',
-          capabilities: ['answer'],
-          requests: [{ id: 'req-still-pending', kind: 'permission', tool: 'Bash' }],
-        },
-      },
-      ctl.signal,
-    )
-    await bridge.waitIdle()
-    assert.equal(tg.edits.length, 2)
   })
 
   it('never leaks a later collected turn reply into an earlier finished alert', async () => {

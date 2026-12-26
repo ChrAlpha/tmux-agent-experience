@@ -24,8 +24,12 @@ questions or terminal screens.
   `chat.id === TELEGRAM_USER_ID`, `from.id === TELEGRAM_USER_ID`). Group chats
   and all other users are ignored silently.
 - **Live reconciliation.** Subscribes to `/v2/watch` instead of relying on
-  one-way notifications. If you approve a permission in tmux or `tmag-client`,
-  the Telegram card updates automatically and removes its stale buttons.
+  one-way notifications. When a request clears from `/v2/watch` (for example
+  when approved in tmux or `tmag-client`, or when the session ends), the
+  Telegram card updates automatically and removes its stale buttons. (Codex
+  daemon approvals remain in `s.requests` while the approved tool runs, so
+  externally answered Codex cards clear once the tool finishes; tapping a
+  button meanwhile is safely refused by `tmag`.)
 - **Intentionally lightweight.**
   - `permission` requests: **Allow**, **Deny**, and **Stop turn** buttons (plus
     an optional **Open in tmag-client** link).

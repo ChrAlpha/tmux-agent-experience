@@ -33,10 +33,15 @@ when requests are decided outside Telegram.
   `SIGTERM`. Active card mappings, callback tokens and message routes live in
   bounded in-memory maps (`MAX_TOKENS`, `MAX_ROUTES`) and are never persisted
   to disk.
-- **Live reconciliation, no blind retries.** Subscribes to `/v2/watch` so a
-  request decided in tmux or `tmag-client` removes its Telegram action buttons
-  automatically. Control actions (`POST /v2/act`) are never retried
-  automatically on timeout or network failure.
+- **Live reconciliation, no blind retries.** Subscribes to `/v2/watch` as the
+  single source of truth for open requests so a request removed from
+  `s.requests` (decided in tmux or `tmag-client`, or on session exit) updates
+  its Telegram card and strips inline controls automatically. For Codex daemon
+  approvals answered outside Telegram, `tmag` retains the request in
+  `s.requests` while the tool executes, so card cleanup is best-effort until
+  `s.requests` clears (any tap meanwhile is safely refused by `tmag`). Control
+  actions (`POST /v2/act`) are never retried automatically on timeout, gateway
+  or network failure.
 - **Explicit scope boundary.** Inline Allow/Deny buttons are shown only for
   answerable `permission` requests. Complex `question` and `plan` requests show
   a read-only summary and an optional `TMAG_CLIENT_URL` deep link to

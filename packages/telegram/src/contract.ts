@@ -74,8 +74,6 @@ export interface Event {
   agent: string
   session: string
   event: string
-  via?: string
-  request?: string
   state?: State
   kind?: string
   reason?: string
