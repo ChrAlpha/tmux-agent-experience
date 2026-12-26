@@ -25,6 +25,7 @@ jobs:
       code: ${{ steps.changes.outputs.code }}
       client: ${{ steps.changes.outputs.client }}
       flow: ${{ steps.changes.outputs.flow }}
+      telegram: ${{ steps.changes.outputs.telegram }}
       go: ${{ steps.go.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -52,7 +53,7 @@ jobs:
           flow_plugins=':(glob)plugins/*/tmag-flow/**'
           not_flow_skills=':(exclude,glob)plugins/*/tmag-flow/skills/**'
           workspace=(packages/package.json packages/pnpm-workspace.yaml packages/pnpm-lock.yaml)
-          code=false client=false flow=false
+          code=false client=false flow=false telegram=false
           if changed . ':!*.md' ':!docs/' ':!LICENSE' ':!.github/ISSUE_TEMPLATE/' ':!packages/' "$not_flow_skills" ||
             changed plugins/ README.md README.zh-CN.md "$not_flow_skills"; then
             code=true
@@ -63,8 +64,11 @@ jobs:
           if [ $code = true ] || changed packages/flow/ "$flow_plugins" "${workspace[@]}"; then
             flow=true
           fi
-          echo "code=$code client=$client flow=$flow"
-          printf 'code=%s\nclient=%s\nflow=%s\n' $code $client $flow >> "$GITHUB_OUTPUT"
+          if [ $code = true ] || changed packages/telegram/ "${workspace[@]}"; then
+            telegram=true
+          fi
+          echo "code=$code client=$client flow=$flow telegram=$telegram"
+          printf 'code=%s\nclient=%s\nflow=%s\ntelegram=%s\n' $code $client $flow $telegram >> "$GITHUB_OUTPUT"
       # Every job of a run uses the same release, the latest one.
       - id: go
         uses: ./.github/actions/go-release
@@ -218,13 +222,62 @@ jobs:
       - working-directory: packages/flow
         run: pnpm e2e
 
+  telegram-check:
+    needs: plan
+    if: needs.plan.outputs.telegram == 'true'
+    name: telegram-check (node ${{ matrix.node }})
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Node that strips types by default, and the latest.
+        node: ['22.18', '26']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-packages
+        with:
+          node-version: ${{ matrix.node }}
+      - working-directory: packages/telegram
+        run: pnpm check && pnpm build
+
+  telegram-e2e:
+    needs: plan
+    if: needs.plan.outputs.telegram == 'true'
+    name: telegram-e2e (${{ matrix.os }}${{ matrix.packaged && ', packaged' || '' }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, macos-26]
+        include:
+          - os: ubuntu-26.04
+            packaged: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-go
+        with:
+          go-version: ${{ needs.plan.outputs.go }}
+      - uses: ./.github/actions/setup-tmux
+      - uses: ./.github/actions/setup-packages
+        with:
+          node-version: 26
+      - if: matrix.packaged
+        name: Install the package
+        working-directory: packages/telegram
+        run: |
+          pnpm pack
+          npm install -g --prefix "$RUNNER_TEMP/pkg" ./tmag-telegram-*.tgz
+          echo "TMAG_TELEGRAM_CLI=$RUNNER_TEMP/pkg/bin/tmag-telegram" >> "$GITHUB_ENV"
+      - working-directory: packages/telegram
+        run: pnpm e2e
+
   # The one check to require: it passes when every job passed, or when the
   # plan skipped a job because nothing it checks changed, whatever the
   # matrix. It runs in a cancelled run too, failing there: a skipped check
   # would pass.
   ci:
     if: always()
-    needs: [plan, test, lint, vulncheck, manifests, client-check, client-e2e, flow-check, flow-e2e]
+    needs: [plan, test, lint, vulncheck, manifests, client-check, client-e2e, flow-check, flow-e2e, telegram-check, telegram-e2e]
     runs-on: ubuntu-26.04
     steps:
       # A package's jobs are named after it and follow its output of the
@@ -233,7 +286,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r '.plan.outputs as $plan | to_entries[]
-            | [.key, .value.result, ($plan[.key | capture("^(?<p>client|flow)-").p // "code"] // "")]
+            | [.key, .value.result, ($plan[.key | capture("^(?<p>client|flow|telegram)-").p // "code"] // "")]
             | @tsv' <<< "$NEEDS" |
           while IFS=$'\t' read -r job result changed; do
             case "$result" in

@@ -1,0 +1,45 @@
+{
+  "name": "tmag-telegram",
+  "version": "0.1.0",
+  "description": "Private-chat Telegram bridge over tmag/http/v2 for agent notifications, permission approvals and short prompts",
+  "license": "MIT",
+  "author": "ChrAlpha",
+  "homepage": "https://github.com/ChrAlpha/tmux-agent-experience/tree/main/packages/telegram#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ChrAlpha/tmux-agent-experience.git",
+    "directory": "packages/telegram"
+  },
+  "keywords": [
+    "tmux",
+    "agents",
+    "telegram",
+    "claude-code",
+    "codex"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "tmag-telegram": "dist/src/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "check": "biome ci . && tsc --noEmit && node --test 'test/unit/*.test.ts'",
+    "test": "node --test 'test/unit/*.test.ts'",
+    "e2e": "node --test --test-concurrency=1 'test/e2e/*.test.ts'",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/src/cli.js",
+    "prepack": "pnpm build",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  }
+}

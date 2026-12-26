@@ -241,6 +241,18 @@ importers:
         specifier: ^7.0.2
         version: 7.0.2
 
+  telegram:
+    devDependencies:
+      '@biomejs/biome':
+        specifier: ^2.6.9
+        version: 2.6.9
+      '@types/node':
+        specifier: ^26.6.6
+        version: 26.6.10
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+
 packages:
 
   '@biomejs/biome@2.6.8':
