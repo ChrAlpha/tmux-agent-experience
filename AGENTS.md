@@ -89,8 +89,10 @@ promise is documented in the package, and changes with it.
   no prompt, message or tool-input field, and tmag's extensions send none;
   records, events and alerts hold ids, states, paths and times. A prompt
   sent through an inbox is written to the agent's channel and kept nowhere.
-  `answer-hook` keeps a tool input in memory only, and `read --last`,
-  `read --turns` and `changes` print what they read and keep nothing.
+  `answer-hook` keeps a tool input in memory only, Pi's extension keeps
+  in-turn `confirm`/`select`/`input` dialog details in memory only and relays
+  them over its verified inbox, and `read --last`, `read --turns` and
+  `changes` print what they read and keep nothing.
 - **What tmag accepts is bounded where it is read.** `adapter.Decode` bounds
   every field it keeps and records cap their lists, so state stays small
   whatever an agent sends. A new field comes with its bound.
@@ -116,8 +118,10 @@ promise is documented in the package, and changes with it.
 - **Control is gated.** `send`, `interrupt` and `answer` act only through a
   channel proven to reach the session, after checking the state they need
   again under the locks they need; an inbox is proven when its listener is
-  the agent process that named it. `send` delivers now without needing an idle
-  turn, and `--wait` keeps today's idle gate. `internal/driver` alone picks
+  the agent process that named it. `send` delivers while working when the
+  agent serves an inbox or daemon (agents without one, such as Antigravity CLI
+  and pane-bound Codex, take no busy delivery and must wait for `idle`), and
+  `--wait` keeps today's idle gate. `internal/driver` alone picks
   the channel from the agent, runtime, caller and response mode. `keys` is
   the person's own typing, refused to agents, typed only once tmag checked,
   right before, that the pane shows the screen the person read.
@@ -177,7 +181,7 @@ promise is documented in the package, and changes with it.
 | `internal/query` | list / send / reply / wait / start / snapshot over sessions and panes; the control verbs' gates; what agents' asks owe, and the bounds on waits and on passing work on |
 | `internal/driver` | Which channel (pane, service, hook, inbox) carries each verb for each agent and runtime |
 | `internal/codexsvc` | One-command client of the Codex daemon's control socket (JSON-RPC over WebSocket) |
-| `internal/inbox` | The socket a session's agent serves for messages and interrupts: dial, proof, Claude Code's envelope and the extension framing, with a declared agent's turns |
+| `internal/inbox` | The socket a session's agent serves for messages, interrupts and Pi in-turn dialog requests/answers: dial, proof, Claude Code's envelope and the extension framing, with a declared agent's turns |
 | `internal/answer` | The answer hook's socket, under `/tmp/tmag-<uid>`, its protocol, and the decision it prints for Claude Code |
 | `internal/transcript` | A session's turns, their prompts, what the agent wrote on its way (updates), their replies and when they ran, read backward from Claude Code's JSONL transcript, Codex's rollout, Pi's session file or Antigravity CLI's transcript, from its end or before a turn named by its id |
 | `internal/eventlog` | Append-only, sequence-numbered event log, and tails that know when they missed events |
@@ -187,7 +191,7 @@ promise is documented in the package, and changes with it.
 | `internal/lockfile` | flock bounded by a context, and the fixed pools of pane and session locks |
 | `internal/binpath` | Where hooks look for the binary; the hook command and the agents' launcher |
 | `internal/e2e` | End-to-end tests with real tmux and a fake agent |
-| `plugins/<host>/tmag` | Agent plugins: hooks for Claude Code, Codex and Antigravity CLI, where Claude's `PermissionRequest` runs `tmag answer-hook`; for Pi and oh-my-pi a package whose extension runs `tmag hook` and serves the session's inbox, interrupts included for Pi |
+| `plugins/<host>/tmag` | Agent plugins: hooks for Claude Code, Codex and Antigravity CLI, where Claude's `PermissionRequest` runs `tmag answer-hook`; for Pi and oh-my-pi a package whose extension runs `tmag hook` and serves the session's inbox, with interrupts and in-turn `confirm`/`select`/`input` dialog requests/answers for Pi |
 | `plugins/<host>/tmag-peers` | The `peers` skill and the `tmag` launcher (`bin/` in Claude Code, which puts it on `PATH`; the skill's `scripts/` elsewhere) |
 | `plugins/{claude,codex}/tmag-flow` | tmag-flow's `flow` skill, which `packages/flow` keeps; `tmag setup` installs it nowhere |
 | `.claude-plugin/`, `.agents/plugins/` | Marketplace manifests |
@@ -424,14 +428,23 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   a sandbox with a process table of its own that hides most of the home
   directory: an agent's tmag runs through `run_command` with `BypassSandbox`,
   and one in the sandbox is refused. Escape, Ctrl+C and a denied permission
-  fire no hook, and a permission dialog fires none while it waits.
+  fire no hook, and a permission dialog fires none while it waits. agy has no
+  inbox and takes no busy delivery (prompts wait for `idle`). On agy 1.6.4,
+  `--server` cannot prove a pane; a `@tmag-start-NAME` template with
+  `--no-server` avoids that.
 - Pi and oh-my-pi inboxes: the package's extension serves
   `/tmp/tmag-<uid>/inbox/<agent>-<pid>.sock`; `tmag send` reaches it with
   `sendUserMessage`, as `steer` in Pi and `aside` in oh-my-pi.
   `tmag interrupt` reaches Pi's with an interrupt request that calls
-  `ctx.abort()`; oh-my-pi keeps the pane. Check that each payload names the
-  socket, that its peer is the agent process, and that a stale session is
-  refused while an idle Pi session refuses with `idle`.
+  `ctx.abort()`; oh-my-pi keeps the pane. `tmag request` and `tmag answer`
+  also reach Pi's verified inbox for in-turn TUI `confirm`, `select` and
+  `input` dialogs with no content stored (`allow` confirms, `deny` declines or
+  cancels; `select` and `input` use `--answers` JSON mapping the exact prompt
+  title to option label or text on `allow`; Pi takes no refusal `--message`;
+  local close or timeout expires the request; `custom` and `editor` dialogs
+  stay local only; `@tmag-answer` still governs who may answer). Check that
+  each payload names the socket, that its peer is the agent process, and that
+  a stale session is refused while an idle Pi session refuses with `idle`.
 - Transcripts: `internal/transcript` reads Claude Code 2.1.337's JSONL (a
   line per content block, each with its time and its message's `id`,
   `model` and `stop_reason`, a tool's result at times between two blocks of

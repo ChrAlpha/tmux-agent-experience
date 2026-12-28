@@ -48,9 +48,9 @@ again outside the sandbox, or with the permissions it needs.
    record.
 5. Your own session is the `(you)` row of `tmag list`. tmag refuses verbs on
    it.
-6. A permission request is the user's decision. Answer one only when the user
-   tells you to; tmag refuses agents unless the user set `@tmag-answer` to
-   `agents`.
+6. An open request (permission, question, plan or Pi dialog) is the user's
+   decision. Answer one only when the user tells you to; tmag refuses agents
+   unless the user set `@tmag-answer` to `agents`.
 
 ## Verbs
 
@@ -58,8 +58,8 @@ again outside the sandbox, or with the permissions it needs.
 | --- | --- |
 | `tmag list` | every agent: target, window, pane, agent, state, for how long, id and who started it, directory; `--mine` for only those tied to you; `--json` for all fields |
 | `tmag inspect ID` | one agent, the title it set for what it works on, who started it, what it owes, its open requests and its recent events |
-| `tmag send ID -` | deliver a message now: an idle agent starts a turn, a working one reads it at its next step; no answer is asked |
-| `tmag send ID --reply -` | deliver now and ask it to answer with `tmag reply` when done |
+| `tmag send ID -` | deliver a message: an idle agent starts a turn, and a working one reads it when its agent has an inbox or daemon; no answer is asked |
+| `tmag send ID --reply -` | deliver a message and ask it to answer with `tmag reply` when done |
 | `tmag send ID --wait --timeout 8m -` | a turn of its own, then wait until it is idle or blocked |
 | `tmag start claude --reply -` | start an agent in a window beside yours, and prompt it as send does |
 | `tmag read ID --last` | the reply that ended its last turn, as the agent keeps it |
@@ -69,8 +69,8 @@ again outside the sandbox, or with the permissions it needs.
 | `tmag read ID --lines 80` | the recent text of its pane, to see what it shows |
 | `tmag changes ID` | what its directory changed against HEAD; `--base main` for all its branch changed since it left `main`, commits included; `--file PATH` for one file's patch |
 | `tmag interrupt ID` | stop its running turn |
-| `tmag request ID REQ` | what an open request asks: the tool and its input |
-| `tmag answer ID REQ allow` | decide an open request, or `deny --message M` (rule 6) |
+| `tmag request ID REQ` | what an open request asks: tool and input, or an in-turn Pi `confirm`/`select`/`input` dialog |
+| `tmag answer ID REQ allow` | decide an open request (`--answers JSON` on `allow` for questions or Pi `select`/`input`), or `deny` (Claude takes `--message M`; rule 6) |
 
 `ID` is a session id or a unique prefix of at least 4 characters, as `tmag
 list` shows it; a pane works too, as tmux names it (`%N`, `work:1.0`), and
@@ -89,14 +89,16 @@ EOF
 
 ## Prompting a peer
 
-A prompt or message reaches a peer through its own channel, an inbox or the
-Codex daemon, whatever its state: an idle agent starts a turn, a working one
-reads it at its next step. Claude Code may hold it for its person's approval.
-Choose the response you need:
+A prompt or message reaches a peer through its inbox (Claude Code, Pi,
+oh-my-pi) or the Codex daemon in any state—an idle agent starts a turn, a
+working one reads it at its next step—and through its pane only while idle.
+Antigravity CLI and Codex in a pane have no inbox, so they take no busy
+delivery and must wait for `idle`. Claude Code may hold a message for its
+person's approval. Choose the response you need:
 
-- **No answer**: `tmag send ID -` for what a peer should know now, even while
-  it works. It gets the first line `No answer needed.`, and you finish your
-  turn without waiting.
+- **No answer**: `tmag send ID -` for what a peer should know now, including
+  while it works when its agent has an inbox or daemon. It gets the first line
+  `No answer needed.`, and you finish your turn without waiting.
 - **An answer later**: `tmag send ID --reply -` for long work. The peer is
   asked to run `tmag reply` with its answer when done. Finish your own turn:
   the reply arrives later as a prompt to you. To gather several answers in
@@ -107,9 +109,15 @@ Choose the response you need:
   that turn. The command ends with the state the peer reached: `ID idle`
   when the turn is over, then `tmag read ID --last` prints the answer; or
   `ID blocked (KIND)` when it stopped in the middle to wait on a request,
-  often a permission prompt. A blocked peer needs the user: show them `tmag
-  inspect ID`, which lists the open requests, and `tmag request ID REQ`;
-  then `tmag wait ID --for idle` and read the answer.
+  such as a permission prompt or an in-turn Pi TUI dialog. A blocked peer
+  needs the user: show them `tmag inspect ID`, which lists the open requests,
+  and `tmag request ID REQ` (relayed live, never stored; for Pi, `confirm`,
+  `select` and `input` dialogs travel over its verified inbox, while `custom`
+  and `editor` dialogs are local only). When answering (rule 6), `allow`
+  confirms and `deny` declines or cancels; Pi takes no refusal `--message`,
+  its `select` and `input` dialogs use `--answers` JSON on `allow` mapping the
+  exact prompt title to option label or text, and local close or timeout
+  expires the request. Then `tmag wait ID --for idle` and read the answer.
 
 A peer receives your prompt as if the user had typed it, under a first line
 tmag writes from what it proves of you: which agent and session sent it, and
@@ -142,7 +150,9 @@ so it changes none of your files; `--dir` names another directory; `--name
 NAME` names its window, which the user then tells apart from others in tmux
 and you can use as its `ID`. The user
 may have set templates, their own command for an agent, which `tmag start
-NAME` runs; use one when the user names it. If `tmag start` fails, never run
+NAME` runs; use one when the user names it (on Antigravity CLI 1.6.4,
+`--server` cannot prove a pane, so a template with `--no-server` avoids
+that). If `tmag start` fails, never run
 it again: the agent may already run, and its `next:` line says what to do.
 
 ## Working with many agents

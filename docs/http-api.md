@@ -62,7 +62,7 @@ Successful commands and command failures preserve their `tmag/v2` documents.
 | GET /v2/info | none | HTTP schema, state schema, binary version, stable instance id, `keys`, every key a keys action presses (the named keys, then each printable ASCII character but space, `!` to `~`), and `notify`: true when serve's tmux server tells the person of alerts away from the terminal, its `@tmag-notify` set and its `@tmag-alert` naming an alert, false when it does not, and absent when serve could not read those options; never the command, which may hold a secret |
 | GET /v2/list | optional calls=1 | `list --json`; with calls=1, `list --json --calls`: each session also carries `calls`, the tool calls it runs as inspect gives them, an empty array when none, and `title`, what its first pane's title says it works on, as inspect gives it, and the document `at`, when tmag read them: no event reports them, so a client reads them here for every session at once |
 | GET /v2/inspect | target | `inspect --json`; for a session, `calls` lists the tool calls it runs, oldest first, each its `tool`, the subagent that called it as `agent`, and `since`, when tmag saw it start: no event reports them, so a client reads them here |
-| GET /v2/request | target, request | `request --json` |
+| GET /v2/request | target, request | `request --json`: what an open request asks, relayed live and never stored (tool and input, or an in-turn Pi TUI `confirm`/`select`/`input` dialog over its verified inbox) |
 | GET /v2/changes | target or dir, optional file and base | `changes --json`: what the agent's directory, or with dir (an absolute directory in its shortest form, read whether or not a session runs there) that directory, changed against HEAD, or, with base (a branch, tag or commit), since its history left base's: each file with its status against HEAD and in `since` how it differs from the base, and the commits made since; or one file's patch, which with base names in `base` the ref and the commit it compared with, as the list does |
 | GET /v2/dirs | optional dir | `dirs --json`: without dir, the home directory, the directories sessions ran in lately with their repositories, the agents this computer has (`agents`, each a `name`, and in `resume` whether a start opens the agent's picker of the sessions to resume, those whose program is on the PATH serve runs with, which the windows it opens get, in the order claude, codex, pi, omp, agy, every one while that PATH has a relative entry, which a window looks up from the directory it opens in), and the start templates (`templates`, each a `name`, the `agent` its command runs, `missing: true` when the program its command names is not there, and in `resume` whether a start of it with resume opens that agent's picker, which needs the template's program, not the agent's on the PATH); with an absolute dir in its shortest form, its subdirectories and its repository |
 | GET /v2/read | target and one of last=1, lines=1..2000, turns=1..20 (optionally with before, a turn's id) or turn | `read --json`; with lines, `ansi`, `cursor` (`x,y`, a cell of the pane counted from 0,0 at its top left), `width` and `height` (the pane's size in cells) show the screen, and `screen` names it for keys. A line the pane wrapped comes as one, longer than `width`: a client draws the pane by wrapping it at `width`. `title`, when the agent's pane title names its work, is that title as `inspect` gives it, read in the same shot and no part of `screen`. With turns, the last turns, or with before the turns before the turn of that `id`, oldest first, and `earlier`, true when the transcript holds a turn before the first of them, absent for a declared agent, whose turns its inbox gives and which refuses before as `unsupported`; before names a turn the transcript does not hold: `not_found`. Each turn has its `id`, its `prompts` and its `reply` (`""` while it runs and when it ended without one), each text within 16 KiB, `cut: true` when tmag cut the reply to that bound, where the transcript gives times `since` and `until`, when its first line and its last as far as written were written, and `updates`, what the agent wrote on its way other than its reply, oldest first, each its `text` and, where the transcript gives it, `at`: the last 20, each within 2 KiB, after `earlier_updates` left out. turn, a turn's `id` as turns gives it, gives that turn whole, any the transcript holds or one of a declared agent's last 20, nothing of it cut and every update, a running one as far as the agent wrote it, as the one turn of `turns`, and is `not_found` when it holds none of that id; last=1 gives a session's last reply whole once its main agent ended that turn, whatever background work runs on, as `text`, with its turn's id as `turn` |
@@ -85,11 +85,18 @@ that shows it, and no `seq`. Lists and watch snapshots
 also carry `schema` and `seq`, so clients use the verb's fields to recognize its
 receipt.
 Actions contain `verb` and `target`. A send carries `text`; an answer carries
-`request` and `decision` (`allow` or `deny`), with optional `message` and
-`answers` (question text to selected answer). A send delivers now: an idle
-session starts a turn, a working one reads the prompt at its next step, and
-the Codex daemon joins an active turn. A person's or an owner's prompt carries
-no sender line.
+`request` and `decision` (`allow` confirms, `deny` declines or cancels), with
+optional `message` (Claude Code refusal text on `deny`; Pi and Codex take
+none) and `answers` (on `allow`, mapping question text to label for Claude
+Code, or the exact prompt title to chosen option label or input text for Pi
+`select` and `input`). Pi's in-turn `confirm`, `select` and `input` dialogs
+travel over its verified inbox with no content stored, expire on local close
+or timeout, and leave `custom` and `editor` dialogs local only; `@tmag-answer`
+continues to govern who may answer. A send starts a turn on an idle session,
+delivers while working only when the agent serves an inbox (Claude Code, Pi,
+oh-my-pi) or the Codex daemon, and refuses a busy Antigravity CLI or
+pane-bound Codex session, which has no inbox and must wait for `idle`. A
+person's or an owner's prompt carries no sender line.
 Unknown body fields are rejected.
 A start carries no target but `agent` (claude, codex, pi, omp or agy) or
 `template` (a name the person set as `@tmag-start-NAME`), an absolute `dir`,
@@ -104,7 +111,9 @@ holding it. A start waits at most twenty seconds for its agent to show its
 session, where `tmag start` waits two minutes by default;
 one that shows none by then fails as a timeout (504) with `pane`, the pane
 its window keeps, beside the error: a read with lines and keys reach it
-there, where a trust dialog or a login holds the agent. Once the session
+there, where a trust dialog or a login holds the agent. On Antigravity CLI
+1.6.4, `--server` cannot prove a pane; a `@tmag-start-NAME` template with
+`--no-server` avoids that. Once the session
 shows, `text` has the rest of the operation's bound. One whose window closes
 before its session shows, as an agent that exits at once closes it, fails
 saying so, and so does one whose pane tmux keeps, dead, while
