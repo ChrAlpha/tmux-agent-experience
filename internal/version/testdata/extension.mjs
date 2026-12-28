@@ -76,27 +76,33 @@ const sessionManager = {
 	getEntry: (entryId) => entries.find((e) => e.id === entryId),
 };
 let aborts = 0;
+let finishLocal;
+const openDialog = (kind, title, fallback, opts) => {
+	const signal = opts?.signal;
+	return new Promise((resolve) => {
+		let done = false;
+		const finish = (value) => {
+			if (done) return;
+			done = true;
+			if (finishLocal === finish) finishLocal = undefined;
+			signal?.removeEventListener("abort", onAbort);
+			resolve(value);
+			void emit("ui_prompt_end");
+		};
+		const onAbort = () => finish(fallback);
+		finishLocal = finish;
+		void emit("ui_prompt_start", { kind, title });
+		if (signal?.aborted) {
+			onAbort();
+			return;
+		}
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+};
 const ui = {
-	confirm(title, _message, opts) {
-		const signal = opts?.signal;
-		return new Promise((resolve) => {
-			let done = false;
-			const finish = (value) => {
-				if (done) return;
-				done = true;
-				signal?.removeEventListener("abort", onAbort);
-				resolve(value);
-				void emit("ui_prompt_end");
-			};
-			const onAbort = () => finish(false);
-			void emit("ui_prompt_start", { kind: "confirm", title });
-			if (signal?.aborted) {
-				onAbort();
-				return;
-			}
-			signal?.addEventListener("abort", onAbort, { once: true });
-		});
-	},
+	confirm: (title, _message, opts) => openDialog("confirm", title, false, opts),
+	select: (title, _options, opts) => openDialog("select", title, undefined, opts),
+	input: (title, _placeholder, opts) => openDialog("input", title, undefined, opts),
 };
 const ctx = (extra = {}) => ({
 	cwd: "/work",
@@ -121,7 +127,8 @@ async function waitInbox() {
 	if (!existsSync(inbox)) throw new Error(`no inbox at ${inbox}`);
 }
 
-/** Polls $TMAG_LOG for the latest Pi ui_prompt_start hook's prompt_id. */
+const seenPrompts = new Set();
+/** Polls $TMAG_LOG for a new Pi ui_prompt_start hook's prompt_id. */
 async function waitPromptId() {
 	const prefix = "hook pi ";
 	for (let n = 0; n < 200; n++) {
@@ -131,9 +138,12 @@ async function waitPromptId() {
 				if (!lines[i].startsWith(prefix)) continue;
 				try {
 					const payload = JSON.parse(lines[i].slice(prefix.length));
-					if (payload.hook_event_name === "ui_prompt_start" && typeof payload.prompt_id === "string" && payload.prompt_id) {
+					if (payload.hook_event_name !== "ui_prompt_start") continue;
+					if (typeof payload.prompt_id === "string" && payload.prompt_id && !seenPrompts.has(payload.prompt_id)) {
+						seenPrompts.add(payload.prompt_id);
 						return payload.prompt_id;
 					}
+					break;
 				} catch {}
 			}
 		}
@@ -236,18 +246,69 @@ if (host === "pi") {
 	if (workedInterrupt.ok !== true || aborts !== 1) throw new Error(`a working interrupt was not delivered: ${JSON.stringify(workedInterrupt)}`);
 	await emit("tool_execution_start", { toolCallId: "c2", toolName: "read", parentToolCallId: "c1" });
 	await emit("tool_execution_end", { toolCallId: "c2", toolName: "read", parentToolCallId: "c1" });
+	const check = (ok, msg, value) => {
+		if (!ok) throw new Error(`${msg}: ${JSON.stringify(value)}`);
+	};
 	const pendingConfirm = ui.confirm("secret confirm", "secret confirm message");
-	const promptId = await waitPromptId();
-	const shown = await exchange({ session: id, request: promptId });
-	if (shown.ok !== true || shown.tool !== "confirm" || shown.input?.title !== "secret confirm" || shown.input?.message !== "secret confirm message")
-		throw new Error(`confirm request mismatch: ${JSON.stringify(shown)}`);
-	const allowed = await exchange({ session: id, request: promptId, decision: { behavior: "allow" } });
-	if (allowed.ok !== true) throw new Error(`confirm decision refused: ${JSON.stringify(allowed)}`);
+	const confirmId = await waitPromptId();
+	await emit("ui_prompt_start", { kind: "select" }); // nested in the first
+	const shownConfirm = await exchange({ session: id, request: confirmId });
+	check(
+		shownConfirm.ok === true && shownConfirm.tool === "confirm" && shownConfirm.input?.title === "secret confirm" && shownConfirm.input?.message === "secret confirm message",
+		"confirm request mismatch",
+		shownConfirm,
+	);
+	const allowedConfirm = await exchange({ session: id, request: confirmId, decision: { behavior: "allow" } });
+	check(allowedConfirm.ok === true, "confirm decision refused", allowedConfirm);
 	const confirmed = await pendingConfirm;
-	if (confirmed !== true) throw new Error(`confirm did not resolve true: ${JSON.stringify(confirmed)}`);
-	const staleDecision = await exchange({ session: id, request: promptId, decision: { behavior: "allow" } });
-	if (staleDecision.ok !== false || (staleDecision.refused !== "changed" && staleDecision.refused !== "unsupported"))
-		throw new Error(`stale confirm decision was not refused: ${JSON.stringify(staleDecision)}`);
+	check(confirmed === true, "confirm did not resolve true", confirmed);
+	const staleDecision = await exchange({ session: id, request: confirmId, decision: { behavior: "allow" } });
+	check(staleDecision.ok === false && (staleDecision.refused === "changed" || staleDecision.refused === "unsupported"), "stale confirm decision was not refused", staleDecision);
+
+	const pendingSelect = ui.select("secret select", ["secret choice A", "secret choice B"]);
+	const selectId = await waitPromptId();
+	const shownSelect = await exchange({ session: id, request: selectId });
+	check(
+		shownSelect.ok === true && shownSelect.tool === "select" && shownSelect.input?.title === "secret select" && shownSelect.input?.options?.join(",") === "secret choice A,secret choice B",
+		"select request mismatch",
+		shownSelect,
+	);
+	const badSelect = await exchange({ session: id, request: selectId, decision: { behavior: "allow", answers: { "secret select": "wrong" } } });
+	check(badSelect.ok === false && badSelect.refused === "invalid", "invalid select answer was not refused", badSelect);
+	const okSelect = await exchange({ session: id, request: selectId, decision: { behavior: "allow", answers: { "secret select": "secret choice B" } } });
+	check(okSelect.ok === true, "select decision refused", okSelect);
+	const selected = await pendingSelect;
+	check(selected === "secret choice B", "select did not resolve exact label", selected);
+
+	const pendingInput = ui.input("secret input", "secret placeholder");
+	const inputId = await waitPromptId();
+	const shownInput = await exchange({ session: id, request: inputId });
+	check(
+		shownInput.ok === true && shownInput.tool === "input" && shownInput.input?.title === "secret input" && shownInput.input?.placeholder === "secret placeholder",
+		"input request mismatch",
+		shownInput,
+	);
+	const okInput = await exchange({ session: id, request: inputId, decision: { behavior: "allow", answers: { "secret input": "secret text" } } });
+	check(okInput.ok === true, "input decision refused", okInput);
+	const entered = await pendingInput;
+	check(entered === "secret text", "input did not resolve exact text", entered);
+
+	const pendingDeny = ui.confirm("secret deny", "secret deny message");
+	const denyId = await waitPromptId();
+	const denied = await exchange({ session: id, request: denyId, decision: { behavior: "deny" } });
+	check(denied.ok === true, "deny decision refused", denied);
+	const denyResult = await pendingDeny;
+	check(denyResult === false, "deny did not cancel confirm", denyResult);
+
+	const pendingLocal = ui.input("secret local", "secret hint");
+	const localId = await waitPromptId();
+	finishLocal("secret local value");
+	const localResult = await pendingLocal;
+	check(localResult === "secret local value", "local close did not return local value", localResult);
+	const expiredShow = await exchange({ session: id, request: localId });
+	check(expiredShow.ok === false && expiredShow.refused === "changed", "locally closed dialog show was not refused", expiredShow);
+	const expiredDecide = await exchange({ session: id, request: localId, decision: { behavior: "allow", answers: { "secret local": "late" } } });
+	check(expiredDecide.ok === false && expiredDecide.refused === "changed", "locally closed dialog decision was not refused", expiredDecide);
 	await emit("tool_execution_end", { toolCallId: "c1", toolName: "bash" });
 	append({ type: "message", message: assistant("stop") });
 	await emit("agent_settled", { aborted: false });
