@@ -739,4 +739,14 @@ exec ${join(w.bin, 'agents', 'pi')} "$@"
       assert.ok(windows.includes(name), `${name} in ${windows.join(' ')}`)
     }
   })
+
+  it('starts and asks agy as a role target', async () => {
+    w = new World()
+    const r = await w.person(`tmag-flow start ${plan('one')} --run agycheck --arg agent=agy --json`)
+    assert.equal(r.code, 0, r.out)
+    const doc = JSON.parse(r.out.trim().split('\n').at(-1) as string) as { result: string }
+    assert.match(doc.result, /one done/)
+    const role = records('agycheck', 'role.bound')[0] as { agent?: string } | undefined
+    assert.equal(role?.agent, 'agy')
+  })
 })

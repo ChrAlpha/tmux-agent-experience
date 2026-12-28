@@ -55,6 +55,7 @@ describe('the skill', () => {
     for (const copy of [
       '../../plugins/claude/tmag-flow/skills/flow/SKILL.md',
       '../../plugins/codex/tmag-flow/skills/flow/SKILL.md',
+      '../../plugins/agy/tmag-flow/skills/flow/SKILL.md',
     ]) {
       assert.equal(read(copy), skill, `${copy} is a copy of skills/flow/SKILL.md`)
     }
@@ -67,6 +68,7 @@ describe('versions', () => {
     for (const manifest of [
       '../../plugins/claude/tmag-flow/.claude-plugin/plugin.json',
       '../../plugins/codex/tmag-flow/.codex-plugin/plugin.json',
+      '../../plugins/agy/tmag-flow/plugin.json',
     ]) {
       assert.equal((JSON.parse(read(manifest)) as { version: string }).version, version, manifest)
     }

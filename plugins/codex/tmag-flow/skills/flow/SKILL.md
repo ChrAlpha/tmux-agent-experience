@@ -1,6 +1,6 @@
 ---
 name: flow
-description: Load this skill when the user asks to run several coding agents (Claude Code, Codex, Pi, oh-my-pi) in this machine's tmux panes through a process with steps, such as independent reviews whose findings are fixed and re-checked, or work done in units that commands accept, or to write or run a tmag-flow plan, and whenever a tmag-flow run you started ends, halts or prints a next: line. tmag-flow runs a plan written as code over tmag: it starts and asks the agents, runs the checks itself, keeps a journal so the run survives restarts, and halts for decisions.
+description: Load this skill when the user asks to run several coding agents (Claude Code, Codex, Pi, oh-my-pi, Antigravity CLI) in this machine's tmux panes through a process with steps, such as independent reviews whose findings are fixed and re-checked, or work done in units that commands accept, or to write or run a tmag-flow plan, and whenever a tmag-flow run you started ends, halts or prints a next: line. tmag-flow runs a plan written as code over tmag: it starts and asks the agents, runs the checks itself, keeps a journal so the run survives restarts, and halts for decisions.
 ---
 
 # Running agents through a plan with tmag-flow
@@ -27,7 +27,9 @@ Run it as your own tool, never in a tmux window you open: tmag proves who
 runs each of its calls from the process that runs it, so a run started by
 your tool asks the agents as you, and one started in a window would ask
 them as the user. In Claude Code, run it with the Bash tool in the
-background; you are told when it exits. Where your tool cannot keep a
+background; you are told when it exits. In Antigravity CLI, run it outside
+its sandbox (through `run_command` with `BypassSandbox`), as with `peers`:
+its sandbox hides tmag. Where your tool cannot keep a
 process running, give it a time with `--for 8m`: it stops at that time,
 exits 4, and continues with `tmag-flow resume RUN`.
 
@@ -106,8 +108,9 @@ does within the ask's timeout. Tell the user; never answer it yourself.
   undone and halts: resolve it on the unit's branch, then `retry`; or
   `skip` or `stop`.
 
-An agent is `claude`, `codex`, `pi` or `omp`, or a template the user set in
-tmux as `@tmag-start-NAME`; use the user's templates when they name them.
+An agent is `claude`, `codex`, `pi`, `omp` or `agy`, or a template the user
+set in tmux as `@tmag-start-NAME`; use the user's templates when they name
+them.
 
 ## Writing a plan
 
