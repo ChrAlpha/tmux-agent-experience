@@ -281,6 +281,9 @@ func answerInbox(ctx context.Context, log *eventlog.Log, v View, s Session, id s
 }
 
 func inboxAnswerError(err error) error {
+	if errors.Is(err, inbox.ErrNotTaken) {
+		return &RefusedError{RefuseUnsupported, "this Pi extension cannot answer dialogs; answer it in Pi"}
+	}
 	var refused *inbox.Refusal
 	if !errors.As(err, &refused) {
 		return err
