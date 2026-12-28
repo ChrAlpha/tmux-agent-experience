@@ -87,6 +87,7 @@ func TestMap(t *testing.T) {
 		{"pi tool start", "pi", map[string]any{"hook_event_name": "tool_execution_start", "tool_name": "bash", "tool_use_id": "call_1"}, Transition{Action: Start, Call: Call{Tool: "bash", ID: "call_1"}}},
 		{"pi tool finish", "pi", map[string]any{"hook_event_name": "tool_execution_end", "tool_name": "bash", "tool_use_id": "call_1"}, Transition{Action: Finish, Call: Call{Tool: "bash", ID: "call_1"}}},
 		{"pi dialog", "pi", map[string]any{"hook_event_name": "ui_prompt_start"}, Transition{Action: Ask, State: Blocked, Kind: KindQuestion, Prompt: Prompt{Tool: dialog}}},
+		{"pi dialog with request id", "pi", map[string]any{"hook_event_name": "ui_prompt_start", "prompt_id": "abcde1234567"}, Transition{Action: Ask, State: Blocked, Kind: KindQuestion, Prompt: Prompt{Tool: dialog}, Request: "abcde1234567"}},
 		{"pi dialog closed", "pi", map[string]any{"hook_event_name": "ui_prompt_end"}, Transition{Action: Answer, Prompt: Prompt{Tool: dialog}}},
 		{"pi settled", "pi", map[string]any{"hook_event_name": "agent_settled", "stop_reason": "aborted"}, Transition{Action: Set, State: Idle}},
 		{"pi failed turn", "pi", map[string]any{"hook_event_name": "agent_settled", "stop_reason": "error"}, Transition{Action: Set, State: Idle, Kind: KindError}},
