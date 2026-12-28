@@ -266,13 +266,7 @@ func answerInbox(ctx context.Context, log *eventlog.Log, v View, s Session, id s
 		after, _ = session.Apply(cur, adapter.Transition{Action: adapter.Answer, Request: id, Synthetic: true}, time.Now())
 		ev := eventlog.Event{Event: eventlog.Answer, Via: driver.Inbox, Request: id, Decision: d.Behavior}
 		caller.stamp(&ev)
-		logCtx := ctx
-		if logCtx.Err() != nil {
-			var cancelLog context.CancelFunc
-			logCtx, cancelLog = context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
-			defer cancelLog()
-		}
-		if err := store.Report(logCtx, log, after, &ev); err != nil {
+		if err := store.Report(ctx, log, after, &ev); err != nil {
 			return fmt.Errorf("answer delivered but not logged: %w", err)
 		}
 		dl = Delivery{Session: sessionOf(after, s.Panes), Via: driver.Inbox, Seq: ev.Seq}

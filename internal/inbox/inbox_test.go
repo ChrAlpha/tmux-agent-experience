@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ChrAlpha/tmux-agent-experience/internal/answer"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/sockettest"
@@ -147,6 +148,80 @@ func TestExtensionInterruptRefusal(t *testing.T) {
 	var refused *Refusal
 	if !errors.As(err, &refused) || refused.Reason != "idle" || refused.Detail != "this agent runs no turn to interrupt" {
 		t.Fatalf("Interrupt = %v", err)
+	}
+}
+
+func TestExtensionShowAndAnswerFraming(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	showLines := make(chan string, 1)
+	sock := serve(t, func(conn net.Conn) {
+		line, _ := bufio.NewReader(conn).ReadString('\n')
+		showLines <- line
+		_, _ = io.WriteString(conn, `{"ok":true,"tool":"select","input":{"title":"Pick","options":["a","b"]}}`+"\n")
+	})
+	got, err := dial(t, sock).Show(ctx, "s1", "0123456789ab")
+	if err != nil || got.Tool != "select" || string(got.Input) != `{"title":"Pick","options":["a","b"]}` {
+		t.Fatalf("Show = %+v, %v", got, err)
+	}
+	var showReq struct {
+		Session  string           `json:"session"`
+		Request  string           `json:"request"`
+		Decision *answer.Decision `json:"decision"`
+	}
+	if line := <-showLines; !strings.HasSuffix(line, "\n") || strings.Count(line, "\n") != 1 ||
+		json.Unmarshal([]byte(line), &showReq) != nil || showReq.Session != "s1" || showReq.Request != "0123456789ab" || showReq.Decision != nil {
+		t.Fatalf("show request = %q", line)
+	}
+
+	answerLines := make(chan string, 1)
+	sock = serve(t, func(conn net.Conn) {
+		line, _ := bufio.NewReader(conn).ReadString('\n')
+		answerLines <- line
+		_, _ = io.WriteString(conn, "{\"ok\":true}\n")
+	})
+	dec := answer.Decision{Behavior: answer.Allow, Answers: map[string]string{"Pick": "a"}}
+	if err := dial(t, sock).Answer(ctx, "s1", "0123456789ab", dec); err != nil {
+		t.Fatal(err)
+	}
+	var ansReq struct {
+		Session  string          `json:"session"`
+		Request  string          `json:"request"`
+		Decision answer.Decision `json:"decision"`
+	}
+	if line := <-answerLines; !strings.HasSuffix(line, "\n") || strings.Count(line, "\n") != 1 ||
+		json.Unmarshal([]byte(line), &ansReq) != nil || ansReq.Session != "s1" || ansReq.Request != "0123456789ab" ||
+		ansReq.Decision.Behavior != answer.Allow || ansReq.Decision.Answers["Pick"] != "a" {
+		t.Fatalf("answer request = %q", line)
+	}
+}
+
+func TestExtensionShowAndAnswerRefusals(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	for _, reason := range []string{"changed", "unsupported", "invalid"} {
+		sock := serve(t, func(conn net.Conn) {
+			_, _ = bufio.NewReader(conn).ReadString('\n')
+			_, _ = io.WriteString(conn, `{"ok":false,"refused":"`+reason+`","error":"nope"}`+"\n")
+		})
+		var refused *Refusal
+		if _, err := dial(t, sock).Show(ctx, "s1", "0123456789ab"); !errors.As(err, &refused) || refused.Reason != reason || refused.Detail != "nope" {
+			t.Fatalf("Show(%s) = %v", reason, err)
+		}
+		refused = nil
+		if err := dial(t, sock).Answer(ctx, "s1", "0123456789ab", answer.Decision{Behavior: answer.Allow}); !errors.As(err, &refused) || refused.Reason != reason || refused.Detail != "nope" {
+			t.Fatalf("Answer(%s) = %v", reason, err)
+		}
+	}
+
+	sock := serve(t, func(conn net.Conn) {
+		_, _ = bufio.NewReader(conn).ReadString('\n')
+		_, _ = io.WriteString(conn, "{\"ok\":true}\n")
+	})
+	if _, err := dial(t, sock).Show(ctx, "s1", "0123456789ab"); err == nil {
+		t.Fatal("Show without tool succeeded")
 	}
 }
 

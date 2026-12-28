@@ -653,14 +653,8 @@ func compacted(p Payload) Transition {
 // promptRequestID keeps an extension-provided request id only when it is 12
 // lowercase hex characters, matching session.NewRequestID.
 func promptRequestID(id string) string {
-	if len(id) != 12 {
+	if len(id) != 12 || strings.Trim(id, "0123456789abcdef") != "" {
 		return ""
-	}
-	for i := range len(id) {
-		c := id[i]
-		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
-			return ""
-		}
 	}
 	return id
 }
