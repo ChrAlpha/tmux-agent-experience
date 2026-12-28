@@ -176,8 +176,8 @@ func Run(parent context.Context, in Input) error {
 	if tr.Action == adapter.Ignore {
 		return nil
 	}
-	if tr.Action == adapter.Ask {
-		tr.Request, tr.Waits = in.Request, in.Request != ""
+	if tr.Action == adapter.Ask && in.Request != "" {
+		tr.Request, tr.Waits = in.Request, true
 	}
 	if !session.ValidID(p.SessionID) {
 		return fmt.Errorf("unusable session id %q", p.SessionID)

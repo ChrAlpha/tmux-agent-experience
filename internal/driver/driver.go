@@ -45,9 +45,12 @@ const (
 	Agent
 )
 
-// service is the runtime of a session in a background service, which no
-// pane shows.
-const service = string(proc.Service)
+// service and terminal are the runtimes of a session in a background service
+// or in an interactive terminal.
+const (
+	service  = string(proc.Service)
+	terminal = string(proc.Terminal)
+)
 
 // Plan is how a verb reaches a session: the channels to try, in order, each
 // next one when the previous cannot be proven to reach the session. When
@@ -156,14 +159,17 @@ func TurnsChannel(agent, runtime string) string {
 }
 
 // AnswerChannel carries an answer to a session of agent with runtime, or is
-// "": Claude Code's answer hook, wherever the session runs, and the Codex
-// daemon for its approvals.
+// "": Claude Code's answer hook, wherever the session runs, the Codex
+// daemon for its approvals, and Pi's inbox for an interactive extension
+// dialog.
 func AnswerChannel(agent, runtime string) string {
 	switch {
 	case agent == proc.Claude:
 		return Hook
 	case agent == proc.Codex && runtime == service:
 		return Service
+	case agent == proc.Pi && runtime == terminal:
+		return Inbox
 	}
 	return ""
 }
