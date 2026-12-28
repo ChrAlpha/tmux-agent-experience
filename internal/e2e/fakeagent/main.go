@@ -1310,9 +1310,14 @@ func serveInbox(ln net.Listener, agent string, messages chan<- message, held *hi
 				Send      string `json:"send"`
 				Interrupt bool   `json:"interrupt"`
 				Turns     int    `json:"turns"`
+				Request   string `json:"request"`
 				Session   string `json:"session"`
 			}
 			if json.Unmarshal([]byte(line), &msg) != nil {
+				return
+			}
+			if msg.Request != "" {
+				_, _ = conn.Write([]byte(`{"ok":false,"refused":"unsupported","error":"local dialog"}` + "\n"))
 				return
 			}
 			if msg.Turns > 0 && proc.Declarable(agent) {

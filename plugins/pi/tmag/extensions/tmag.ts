@@ -120,6 +120,7 @@ export default function (pi: ExtensionAPI) {
 		if (ctx.mode !== "tui") throw new UnsupportedRequest("dialog requests require tui mode");
 		if (ctx.isIdle()) throw new SessionChanged("this agent has no open dialog");
 		const current = pending;
+		if (!current && asking) throw new UnsupportedRequest("answer this dialog in Pi");
 		if (!current || current.decided || current.id !== requestId) throw new SessionChanged("dialog request is no longer open");
 		if (!decision) return { tool: current.tool, input: current.input };
 		const chosen = decideDialog(current, decision);

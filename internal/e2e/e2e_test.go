@@ -444,7 +444,8 @@ func TestPiAndOhMyPi(t *testing.T) {
 			out := filepath.Join(h.dir, "received")
 			pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_KEYS": "1", "FAKE_INBOX": "1", "FAKE_TURN_MS": "300"}, filepath.Join(bin, agent))
 			p, s := h.waitPane(pane, "idle", "process")
-			if s.Agent != agent || s.Runtime != "terminal" || p.Command != agent || !slices.Equal(s.Capabilities, []string{"send", "interrupt"}) {
+			wantCaps := map[string][]string{"pi": {"send", "interrupt", "answer"}, "omp": {"send", "interrupt"}}[agent]
+			if s.Agent != agent || s.Runtime != "terminal" || p.Command != agent || !slices.Equal(s.Capabilities, wantCaps) {
 				t.Fatalf("pane %+v shows %+v", p, s)
 			}
 			if want := (eventlog.Transcript{Path: filepath.Join(h.dir, sidA+".jsonl"), Format: "pi-jsonl"}); s.Transcript == nil || *s.Transcript != want {
@@ -463,8 +464,8 @@ func TestPiAndOhMyPi(t *testing.T) {
 			}
 			f.agrees(h)
 
-			// A dialog blocks the session until the person answers it in
-			// the terminal; no channel carries tmag answer to it.
+			// A local-only dialog blocks the session until the person answers it
+			// in the terminal; tmag answer is refused as unsupported.
 			kind := map[string]string{"pi": "question", "omp": "permission"}[agent]
 			if r := h.tmag("", "send", sidA[:8], "--wait", "block"); r.code != 0 || !strings.Contains(r.out, "blocked ("+kind+")") {
 				t.Fatalf("send block: %d %s", r.code, r.out)
