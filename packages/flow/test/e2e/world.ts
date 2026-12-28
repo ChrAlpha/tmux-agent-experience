@@ -36,7 +36,7 @@ function build(): string {
   // with a session id of its own: a template's command is one of these.
   const agents = join(bin, 'agents')
   mkdirSync(agents)
-  for (const agent of ['claude', 'codex', 'pi', 'omp']) {
+  for (const agent of ['claude', 'codex', 'pi', 'omp', 'agy']) {
     execFileSync('ln', [join(bin, 'fake'), join(bin, agent)])
     writeFileSync(
       join(agents, agent),

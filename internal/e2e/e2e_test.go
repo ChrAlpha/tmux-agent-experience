@@ -444,7 +444,8 @@ func TestPiAndOhMyPi(t *testing.T) {
 			out := filepath.Join(h.dir, "received")
 			pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_KEYS": "1", "FAKE_INBOX": "1", "FAKE_TURN_MS": "300"}, filepath.Join(bin, agent))
 			p, s := h.waitPane(pane, "idle", "process")
-			if s.Agent != agent || s.Runtime != "terminal" || p.Command != agent || !slices.Equal(s.Capabilities, []string{"send", "interrupt"}) {
+			wantCaps := map[string][]string{"pi": {"send", "interrupt", "answer"}, "omp": {"send", "interrupt"}}[agent]
+			if s.Agent != agent || s.Runtime != "terminal" || p.Command != agent || !slices.Equal(s.Capabilities, wantCaps) {
 				t.Fatalf("pane %+v shows %+v", p, s)
 			}
 			if want := (eventlog.Transcript{Path: filepath.Join(h.dir, sidA+".jsonl"), Format: "pi-jsonl"}); s.Transcript == nil || *s.Transcript != want {
@@ -463,8 +464,8 @@ func TestPiAndOhMyPi(t *testing.T) {
 			}
 			f.agrees(h)
 
-			// A dialog blocks the session until the person answers it in
-			// the terminal; no channel carries tmag answer to it.
+			// A local-only dialog blocks the session until the person answers it
+			// in the terminal; tmag answer is refused as unsupported.
 			kind := map[string]string{"pi": "question", "omp": "permission"}[agent]
 			if r := h.tmag("", "send", sidA[:8], "--wait", "block"); r.code != 0 || !strings.Contains(r.out, "blocked ("+kind+")") {
 				t.Fatalf("send block: %d %s", r.code, r.out)
@@ -472,6 +473,9 @@ func TestPiAndOhMyPi(t *testing.T) {
 			s, _ = h.sessionOf(sidA)
 			if len(s.Requests) != 1 || s.Requests[0].Kind != kind {
 				t.Fatalf("requests = %+v", s.Requests)
+			}
+			if r := h.tmag("", "request", sidA[:8], s.Requests[0].ID); r.code != 3 || !strings.Contains(r.out, "refused (unsupported)") {
+				t.Fatalf("request: %d %s", r.code, r.out)
 			}
 			if r := h.tmag("", "answer", sidA[:8], s.Requests[0].ID, "allow"); r.code != 3 || !strings.Contains(r.out, "refused (unsupported)") {
 				t.Fatalf("answer: %d %s", r.code, r.out)
@@ -500,6 +504,58 @@ func TestPiAndOhMyPi(t *testing.T) {
 			f.agrees(h)
 		})
 	}
+}
+
+// Pi dialogs opened with a prompt_id can be inspected and answered over the
+// session's inbox, honoring @tmag-answer without storing dialog content.
+func TestPiDialogAnswer(t *testing.T) {
+	h := start(t)
+	f := h.follow()
+	out := filepath.Join(h.dir, "received")
+	pane := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_OUT": out, "FAKE_HOOKS": "1", "FAKE_KEYS": "1", "FAKE_INBOX": "1", "FAKE_TURN_MS": "300"}, filepath.Join(bin, "pi"))
+	h.waitPane(pane, "idle", "process")
+
+	if r := h.tmag("", "send", sidA[:8], "--wait", "block-pi"); r.code != 0 || !strings.Contains(r.out, "blocked (question)") {
+		t.Fatalf("send block-pi: %d %s", r.code, r.out)
+	}
+	s, _ := h.sessionOf(sidA)
+	if len(s.Requests) != 1 || s.Requests[0].Kind != "question" || s.Requests[0].ID != "abcde1234567" {
+		t.Fatalf("requests = %+v", s.Requests)
+	}
+	reqID := s.Requests[0].ID
+
+	if r := h.tmag("", "request", sidA[:8], reqID, "--json"); r.code != 0 || !strings.Contains(r.out, `"tool":"confirm"`) || !strings.Contains(r.out, `"PrivateMarker"`) {
+		t.Fatalf("request: %d %s", r.code, r.out)
+	}
+
+	// @tmag-answer off refuses answering and leaves the dialog open.
+	h.tmux("set-option", "-g", "@tmag-answer", "off")
+	if r := h.tmag("", "answer", sidA[:8], reqID, "allow"); r.code != 3 || !strings.Contains(r.out, "refused (unsupported)") {
+		t.Fatalf("answer with @tmag-answer off: %d %s", r.code, r.out)
+	}
+	s, _ = h.sessionOf(sidA)
+	if s.State != "blocked" || len(s.Requests) != 1 || s.Requests[0].ID != reqID {
+		t.Fatalf("request did not stay open: %+v", s)
+	}
+
+	h.tmux("set-option", "-g", "@tmag-answer", "on")
+	if r := h.tmag("", "answer", sidA[:8], reqID, "allow", "--json"); r.code != 0 || !strings.Contains(r.out, `"via":"inbox"`) {
+		t.Fatalf("answer allow: %d %s", r.code, r.out)
+	}
+	h.waitSession(sidA, "idle")
+
+	if r := h.tmag("", "answer", sidA[:8], reqID, "allow"); r.code != 3 || !strings.Contains(r.out, "refused (changed)") {
+		t.Fatalf("repeated answer: %d %s", r.code, r.out)
+	}
+	if got := h.eventNames(sidA); !strings.Contains(got, "Answer:") {
+		t.Fatalf("events = %s, want Answer event", got)
+	}
+	heldNowhere(t, h, "PrivateMarker")
+	f.agrees(h)
+
+	h.tmux("send-keys", "-t", pane, "C-d")
+	h.eventually("session end", func() bool { return strings.HasSuffix(h.eventNames(sidA), "SessionEnd: Detach:") })
+	f.agrees(h)
 }
 
 // Pi without a proved inbox still takes an interrupt through its pane.

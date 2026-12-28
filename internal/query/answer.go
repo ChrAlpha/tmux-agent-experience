@@ -14,6 +14,7 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/driver"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/inbox"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 )
 
@@ -84,6 +85,12 @@ func Show(ctx context.Context, log *eventlog.Log, target, id string) (Asked, err
 			return Asked{}, err
 		}
 		return Asked{Session: s, Request: refOf(s, id), Asked: a}, nil
+	case driver.Inbox:
+		a, err := showInbox(ctx, v, s, id)
+		if err != nil {
+			return Asked{}, err
+		}
+		return Asked{Session: s, Request: refOf(s, id), Asked: a}, nil
 	}
 	return Asked{}, unsupported(s, driver.Answer)
 }
@@ -117,6 +124,8 @@ func Answer(ctx context.Context, log *eventlog.Log, target, id string, d answer.
 		return answerHook(ctx, log, s, id, d, caller)
 	case driver.Service:
 		return answerService(ctx, log, v, s, id, d, caller)
+	case driver.Inbox:
+		return answerInbox(ctx, log, v, s, id, d, caller)
 	}
 	return Delivery{}, unsupported(s, driver.Answer)
 }
@@ -195,6 +204,98 @@ func hookError(s Session, id string, err error) error {
 		return &RefusedError{RefuseChanged, fmt.Sprintf("the answer hook of request %s of %s has left: %v", id, s.ID, err)}
 	}
 	return err
+}
+
+// showInbox asks the session's proven inbox what an open dialog request asks.
+func showInbox(ctx context.Context, v View, s Session, id string) (answer.Asked, error) {
+	_, rec, ok := openRequest(v, s, id)
+	if !ok {
+		return answer.Asked{}, &RefusedError{RefuseChanged, fmt.Sprintf("%s has no open request %s", s.ID, id)}
+	}
+	ctx, cancel := context.WithTimeout(ctx, answerTimeout)
+	defer cancel()
+	c, err := inboxAt(ctx, s, rec)
+	if err != nil {
+		return answer.Asked{}, err
+	}
+	defer c.Close()
+	a, err := c.Show(ctx, s.ID, id)
+	if err != nil {
+		return answer.Asked{}, inboxAnswerError(err)
+	}
+	return a, nil
+}
+
+// answerInbox hands a decision for an open dialog to the session's proven
+// inbox. The inbox is dialled and proven before taking the session's lock;
+// under the lock, the request and inbox are checked again before sending once,
+// and on success the request closes and Answer metadata is logged before the
+// lock is released.
+func answerInbox(ctx context.Context, log *eventlog.Log, v View, s Session, id string, d answer.Decision, caller Caller) (Delivery, error) {
+	_, rec, ok := openRequest(v, s, id)
+	if !ok {
+		return Delivery{}, &RefusedError{RefuseChanged, fmt.Sprintf("%s has no open request %s", s.ID, id)}
+	}
+	dialCtx, cancelDial := context.WithTimeout(ctx, answerTimeout)
+	defer cancelDial()
+	c, err := inboxAt(dialCtx, s, rec)
+	if err != nil {
+		return Delivery{}, err
+	}
+	defer c.Close()
+
+	store := session.Store{Dir: log.Dir}
+	var dl Delivery
+	var after session.Record
+	err = store.Lock(ctx, s.Agent, s.ID, func() error {
+		cur, ok, err := store.Get(ctx, s.Agent, s.ID)
+		if err != nil || !ok {
+			return sessionEnded(s.ID)
+		}
+		if _, open := cur.Request(id); !open {
+			return &RefusedError{RefuseChanged, fmt.Sprintf("request %s of %s was answered or withdrawn", id, s.ID)}
+		}
+		if err := inboxChanged(s, cur, rec.Inbox); err != nil {
+			return err
+		}
+		decideCtx, cancel := context.WithTimeout(ctx, decideTimeout)
+		defer cancel()
+		if err := c.Answer(decideCtx, s.ID, id, d); err != nil {
+			return inboxAnswerError(err)
+		}
+		after, _ = session.Apply(cur, adapter.Transition{Action: adapter.Answer, Request: id, Synthetic: true}, time.Now())
+		ev := eventlog.Event{Event: eventlog.Answer, Via: driver.Inbox, Request: id, Decision: d.Behavior}
+		caller.stamp(&ev)
+		if err := store.Report(ctx, log, after, &ev); err != nil {
+			return fmt.Errorf("answer delivered but not logged: %w", err)
+		}
+		dl = Delivery{Session: sessionOf(after, s.Panes), Via: driver.Inbox, Seq: ev.Seq}
+		return nil
+	})
+	if err == nil && len(after.Shown) > 0 {
+		projCtx, cancelProj := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		defer cancelProj()
+		projectNative(projCtx, log, store, after)
+	}
+	return dl, err
+}
+
+func inboxAnswerError(err error) error {
+	if errors.Is(err, inbox.ErrNotTaken) {
+		return &RefusedError{RefuseUnsupported, "this Pi extension cannot answer dialogs; answer it in Pi"}
+	}
+	var refused *inbox.Refusal
+	if !errors.As(err, &refused) {
+		return err
+	}
+	switch refused.Reason {
+	case "invalid":
+		return fmt.Errorf("%w: %s", answer.ErrInvalid, refused.Error())
+	case RefuseUnsupported:
+		return &RefusedError{RefuseUnsupported, refused.Error()}
+	default:
+		return &RefusedError{RefuseChanged, refused.Error()}
+	}
 }
 
 // openRequest is the request id as the session's record holds it.

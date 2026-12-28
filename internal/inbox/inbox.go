@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/answer"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/transcript"
@@ -194,21 +195,54 @@ func (c *Conn) Interrupt(ctx context.Context, session string) error {
 	}{Interrupt: true, Session: session})
 }
 
-// Bounds of an extension's answer: an acknowledgement is a short line, and a
-// declared agent's turns, which are its own, no longer than a transcript's
-// line tmag reads.
+// Bounds of an extension's answer: an acknowledgement is a short line, a
+// dialog request carries its title, message and options, and a declared
+// agent's turns, which are its own, no longer than a transcript's line tmag
+// reads.
 const (
-	maxAnswer = 64 << 10
-	maxTurns  = 64 << 20
+	maxAnswer  = 64 << 10
+	maxRequest = 1 << 20
+	maxTurns   = 64 << 20
 )
 
-// answer is what an extension answers on its socket: whether it carried the
-// request out, and with turns, the turns it was asked for.
-type answer struct {
+// reply is what an extension answers on its socket: whether it carried the
+// request out, and with turns or a dialog request, what was asked for.
+type reply struct {
 	OK      *bool             `json:"ok"`
 	Refused string            `json:"refused"`
 	Error   string            `json:"error"`
 	Turns   []transcript.Turn `json:"turns"`
+	Tool    string            `json:"tool"`
+	Input   json.RawMessage   `json:"input"`
+}
+
+// Show asks tmag's extension in Pi what its open dialog request asks: the
+// dialog kind as tool and its fields as input. The extension refuses a
+// session or request it no longer serves, or an agent that serves no dialog
+// answers. tmag relays the reply and keeps none of it.
+func (c *Conn) Show(ctx context.Context, session, request string) (answer.Asked, error) {
+	r, err := c.exchange(ctx, struct {
+		Session string `json:"session"`
+		Request string `json:"request"`
+	}{Session: session, Request: request}, maxRequest)
+	if err != nil {
+		return answer.Asked{}, err
+	}
+	if r.Tool == "" {
+		return answer.Asked{}, errors.New("the extension answered no tool")
+	}
+	return answer.Asked{Tool: r.Tool, Input: r.Input}, nil
+}
+
+// Answer hands decision for request to tmag's extension in Pi and reads its
+// reply. The extension refuses a session or request it no longer serves, an
+// invalid decision, or an agent that serves no dialog answers.
+func (c *Conn) Answer(ctx context.Context, session, request string, decision answer.Decision) error {
+	return c.extension(ctx, struct {
+		Session  string          `json:"session"`
+		Request  string          `json:"request"`
+		Decision answer.Decision `json:"decision"`
+	}{Session: session, Request: request, Decision: decision})
 }
 
 // Turns asks a declared agent's inbox for session's last n turns, oldest
@@ -238,8 +272,11 @@ func (c *Conn) extension(ctx context.Context, request any) error {
 
 // exchange writes request as one line and reads the answer, of at most limit
 // bytes: one line, or what came before the extension closed.
-func (c *Conn) exchange(ctx context.Context, request any, limit int64) (answer, error) {
-	var r answer
+func (c *Conn) exchange(ctx context.Context, request any, limit int64) (reply, error) {
+	if err := ctx.Err(); err != nil {
+		return reply{}, err
+	}
+	var r reply
 	err := c.within(ctx, func() error {
 		line, err := json.Marshal(request)
 		if err != nil {

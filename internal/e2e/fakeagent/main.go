@@ -170,8 +170,12 @@ import (
 type message struct {
 	name, mode, session, text string
 	interrupt                 bool
+	answer                    bool
+	allow                     bool
 	done                      chan error
 }
+
+const piDialogID = "abcde1234567"
 
 var (
 	errInboxChanged = errors.New("this agent now serves another session")
@@ -678,7 +682,7 @@ func main() {
 			file := filepath.Join(cwd, session+".plan.md")
 			_ = os.WriteFile(file, []byte(plan), 0o600)
 			ask("ExitPlanMode", map[string]any{"plan": plan, "planFilePath": file})
-		case line == "block" && piLike(agent):
+		case (line == "block" || line == "block-pi" && agent == "pi") && piLike(agent):
 			// An extension's dialog in Pi, an approval in oh-my-pi, about a
 			// call that started, open until the next line answers it.
 			begin(in)
@@ -686,6 +690,9 @@ func main() {
 			dialogs = append(dialogs, p)
 			call := map[string]any{turnKey: turn, "tool_name": p.tool, "tool_use_id": p.call}
 			hook(ev.toolStart, call)
+			if line == "block-pi" {
+				call["prompt_id"] = piDialogID
+			}
 			hook(ev.ask, call)
 		case line == "block":
 			hook("PermissionRequest", map[string]any{turnKey: fmt.Sprintf("t%d", n), "tool_name": "Bash"})
@@ -785,6 +792,12 @@ loop:
 						hook("Interrupt", map[string]any{turnKey: turn})
 					}
 					m.done <- nil
+				}
+				continue
+			}
+			if m.answer {
+				if len(dialogs) > 0 {
+					settle(dialogs[0], m.allow)
 				}
 				continue
 			}
@@ -1310,9 +1323,28 @@ func serveInbox(ln net.Listener, agent string, messages chan<- message, held *hi
 				Send      string `json:"send"`
 				Interrupt bool   `json:"interrupt"`
 				Turns     int    `json:"turns"`
-				Session   string `json:"session"`
+				Request   string `json:"request"`
+				Decision  *struct {
+					Behavior string `json:"behavior"`
+				} `json:"decision"`
+				Session string `json:"session"`
 			}
 			if json.Unmarshal([]byte(line), &msg) != nil {
+				return
+			}
+			if msg.Request != "" {
+				if agent == "pi" && msg.Request == piDialogID && msg.Session == os.Getenv("FAKE_SESSION") {
+					if msg.Decision == nil {
+						_, _ = conn.Write([]byte(`{"ok":true,"tool":"confirm","input":{"title":"PrivateMarker"}}` + "\n"))
+						return
+					}
+					if msg.Decision.Behavior == "allow" || msg.Decision.Behavior == "deny" {
+						_, _ = conn.Write([]byte("{\"ok\":true}\n"))
+						messages <- message{answer: true, allow: msg.Decision.Behavior == "allow"}
+						return
+					}
+				}
+				_, _ = conn.Write([]byte(`{"ok":false,"error":"invalid request"}` + "\n"))
 				return
 			}
 			if msg.Turns > 0 && proc.Declarable(agent) {

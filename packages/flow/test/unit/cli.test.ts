@@ -64,14 +64,14 @@ describe('the command line', () => {
     )
     const dir = scratch('tmag-flow-old-')
     const old = join(dir, 'tmag')
-    execFileSync('sh', ['-c', `printf '#!/bin/sh\\necho "tmag 0.10.2 (tmag/v2)"\\n' > ${old}; chmod +x ${old}`])
+    execFileSync('sh', ['-c', `printf '#!/bin/sh\\necho "tmag 0.11.0 (tmag/v2)"\\n' > ${old}; chmod +x ${old}`])
     const before = process.env.TMAG_FLOW_TMAG
     process.env.TMAG_FLOW_TMAG = old
     try {
       const r = await run('start', 'review')
       assert.equal(r.code, 1)
       assert.ok(
-        r.err.includes(`needs tmag ${minimum} or later, and ${old} is 0.10.2\nnext: update the tmux plugin`),
+        r.err.includes(`needs tmag ${minimum} or later, and ${old} is 0.11.0\nnext: update the tmux plugin`),
         r.err,
       )
     } finally {

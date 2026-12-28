@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/codexsvc/svctest"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/inbox"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/sockettest"
@@ -170,5 +173,16 @@ func TestAnswerRefusesADialogTheAgentShowsClosed(t *testing.T) {
 	events, err := log.Since(ctx, 0)
 	if err != nil || len(events) != 1 || events[0].Event != eventlog.Working {
 		t.Fatalf("events = %+v, %v", events, err)
+	}
+}
+
+func TestInboxAnswerError(t *testing.T) {
+	wrapped := fmt.Errorf("%w: invalid request", inbox.ErrNotTaken)
+	if err := inboxAnswerError(wrapped); !isRefused(err, RefuseUnsupported) {
+		t.Fatalf("wrapped ErrNotTaken = %v, want refused unsupported", err)
+	}
+	transport := io.EOF
+	if err := inboxAnswerError(transport); !errors.Is(err, transport) || isRefused(err, RefuseUnsupported) || isRefused(err, RefuseChanged) || errors.Is(err, answer.ErrInvalid) {
+		t.Fatalf("transport error = %v, want preserved EOF", err)
 	}
 }

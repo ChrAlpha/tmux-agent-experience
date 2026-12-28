@@ -616,9 +616,15 @@ func mapPi(p Payload) Transition {
 		return finish(p)
 	case "ui_prompt_start":
 		// An extension's dialog during a turn: a permission gate, a question.
-		return ask(p, dialog)
+		// prompt_id names the dialog, not a turn.
+		tr := ask(p, dialog)
+		tr.Turn = p.TurnID
+		tr.Request = promptRequestID(p.PromptID)
+		return tr
 	case "ui_prompt_end":
-		return answer(p, dialog)
+		tr := answer(p, dialog)
+		tr.Turn = p.TurnID
+		return tr
 	case "agent_settled":
 		// Pi runs no more on its own: the turn is over, aborted or not.
 		return settled(p)
@@ -642,6 +648,15 @@ func compacted(p Payload) Transition {
 		state = Idle
 	}
 	return Transition{Action: Set, State: state, Turn: turn(p), KeepSubagents: true}
+}
+
+// promptRequestID keeps an extension-provided request id only when it is 12
+// lowercase hex characters, matching session.NewRequestID.
+func promptRequestID(id string) string {
+	if len(id) != 12 || strings.Trim(id, "0123456789abcdef") != "" {
+		return ""
+	}
+	return id
 }
 
 func mapOMP(p Payload) Transition {
