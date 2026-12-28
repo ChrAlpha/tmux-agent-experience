@@ -5,8 +5,8 @@
 // prompt, a message or a tool's input.
 //
 // The inbox below serves what tmag hands an agent: a prompt for `tmag send`,
-// or an interrupt for `tmag interrupt`. tmag's reports carry only where the
-// socket is.
+// an interrupt for `tmag interrupt`, or a show/decide request for a dialog.
+// tmag's reports carry only where the socket is.
 //
 // Both extensions ship this file as it is: edit plugins/pi/tmag/extensions/
 // report.ts and copy it to plugins/omp/tmag/extensions/.
@@ -92,25 +92,51 @@ export class NoTurn extends Error {
 	readonly refused = "idle";
 }
 
+/** InvalidDecision reports a decision the open dialog cannot take. */
+export class InvalidDecision extends Error {
+	readonly refused = "invalid";
+}
+
+/** UnsupportedRequest reports a request the agent does not serve. */
+export class UnsupportedRequest extends Error {
+	readonly refused = "unsupported";
+}
+
+/** A remote decision for an open dialog request. */
+export interface Decision {
+	behavior: "allow" | "deny";
+	message?: string;
+	answers?: Record<string, string>;
+}
+
+/** What an open dialog asks, returned to show and held in memory only. */
+export interface ShownDialog {
+	tool: "confirm" | "select" | "input";
+	input: Record<string, unknown>;
+}
+
 /**
  * Serves the session's inbox on a Unix socket, for prompts `tmag send`
  * hands the agent: /tmp/tmag-<uid>/inbox/<agent>-<pid>.sock. The socket is
  * the agent's own, as answer hooks keep theirs under /tmp; both directories
  * must be this user's alone, or no inbox is served and payloads carry none.
  *
- * A connection sends one JSON line, {"send":TEXT,"session":ID} or
- * {"interrupt":true,"session":ID}. deliver checks the session the agent
- * serves now and hands the text over in one step; abort does the same before
- * it stops the turn. A mismatch throws SessionChanged, answered as a
- * `changed` refusal; an agent that passes no abort refuses an interrupt as
- * `unsupported`. Nothing here throws into the agent, and close destroys open
- * connections, clears their timers and unlinks the socket. Stale sockets of
- * this agent that died are removed when a connection to them is refused.
+ * A connection sends one JSON line, {"send":TEXT,"session":ID},
+ * {"interrupt":true,"session":ID}, or {"session":ID,"request":PROMPT_ID}
+ * (with optional "decision"). deliver checks the session the agent serves
+ * now and hands the text over in one step; abort does the same before it
+ * stops the turn; dialog shows or decides an open dialog. A mismatch throws
+ * SessionChanged, answered as a `changed` refusal; an agent that passes no
+ * abort or dialog refuses those as `unsupported`. Nothing here throws into
+ * the agent, and close destroys open connections, clears their timers and
+ * unlinks the socket. Stale sockets of this agent that died are removed when
+ * a connection to them is refused.
  */
 export function inbox(
 	agent: string,
 	deliver: (text: string, session: string) => Promise<void> | void,
 	abort?: (session: string) => Promise<void> | void,
+	dialog?: (session: string, request: string, decision?: Decision) => Promise<ShownDialog | void> | ShownDialog | void,
 ): { path: string | undefined; close(): void } {
 	const uid = process.getuid?.();
 	if (uid === undefined) return { path: undefined, close: () => {} };
@@ -134,7 +160,7 @@ export function inbox(
 		conn.unref?.();
 		const client: InboxClient = { conn };
 		clients.add(client);
-		serveInbox(client, deliver, abort, () => clients.delete(client));
+		serveInbox(client, deliver, abort, dialog, () => clients.delete(client));
 	});
 	server.on("error", () => {});
 	let listening = false;
@@ -254,6 +280,7 @@ function serveInbox(
 	client: InboxClient,
 	deliver: (text: string, session: string) => Promise<void> | void,
 	abort: ((session: string) => Promise<void> | void) | undefined,
+	dialog: ((session: string, request: string, decision?: Decision) => Promise<ShownDialog | void> | ShownDialog | void) | undefined,
 	done: () => void,
 ): void {
 	const conn = client.conn;
@@ -295,14 +322,15 @@ function serveInbox(
 			return;
 		}
 		conn.pause();
-		let request: { send?: unknown; interrupt?: unknown; session?: unknown } | null;
+		let request: { send?: unknown; interrupt?: unknown; request?: unknown; decision?: unknown; session?: unknown } | null;
 		try {
 			request = JSON.parse(buffer.slice(0, at));
 		} catch {
 			finish(JSON.stringify({ ok: false, error: "invalid request" }) + "\n");
 			return;
 		}
-		if (!request || (typeof request.send !== "string" && request.interrupt !== true)) {
+		const hasRequest = !!request && typeof request.request === "string";
+		if (!request || (typeof request.send !== "string" && request.interrupt !== true && !hasRequest)) {
 			finish(JSON.stringify({ ok: false, error: "invalid request" }) + "\n");
 			return;
 		}
@@ -318,15 +346,29 @@ function serveInbox(
 			finish(JSON.stringify({ ok: false, refused: "unsupported", error: "this agent does not serve interrupts" }) + "\n");
 			return;
 		}
-		let result: Promise<void> | void;
+		if (hasRequest && !dialog) {
+			finish(JSON.stringify({ ok: false, refused: "unsupported", error: "this agent does not serve dialog requests" }) + "\n");
+			return;
+		}
+		const hasDecision = hasRequest && "decision" in request && request.decision !== undefined;
+		if (hasDecision && (!request.decision || typeof request.decision !== "object" || Array.isArray(request.decision))) {
+			finish(JSON.stringify({ ok: false, refused: "invalid", error: "decision must be an object" }) + "\n");
+			return;
+		}
+		let result: Promise<ShownDialog | void> | ShownDialog | void;
 		try {
-			result = request.interrupt === true ? abort!(session) : deliver(request.send as string, session);
+			result =
+				request.interrupt === true
+					? abort!(session)
+					: hasRequest
+						? dialog!(session, request.request as string, hasDecision ? (request.decision as Decision) : undefined)
+						: deliver(request.send as string, session);
 		} catch (err) {
 			finishDelivery(err);
 			return;
 		}
 		Promise.resolve(result).then(
-			() => finish(JSON.stringify({ ok: true }) + "\n"),
+			(shown) => finish(JSON.stringify(hasRequest && !hasDecision && shown ? { ok: true, ...shown } : { ok: true }) + "\n"),
 			(err) => finishDelivery(err),
 		);
 	});
