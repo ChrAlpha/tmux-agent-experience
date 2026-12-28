@@ -15,7 +15,7 @@ layers, in order of importance:
    alerts, key bindings and status placeholders by default.
 2. **Agent plugins** (`plugins/<host>/`), two for each of Claude Code,
    Codex, Pi, oh-my-pi and Antigravity CLI, beside tmag-flow's skill
-   (`packages/flow`) for Claude Code and Codex. `tmag` is the sensor: hooks
+   (`packages/flow`) for Claude Code, Codex and Antigravity CLI. `tmag` is the sensor: hooks
    that report state by calling `tmag hook` (in Pi and oh-my-pi, which have
    no hooks, an extension that runs it), and for Claude Code's permission
    prompts `tmag answer-hook`, which also carries a decision made with `tmag
@@ -193,7 +193,7 @@ promise is documented in the package, and changes with it.
 | `internal/e2e` | End-to-end tests with real tmux and a fake agent |
 | `plugins/<host>/tmag` | Agent plugins: hooks for Claude Code, Codex and Antigravity CLI, where Claude's `PermissionRequest` runs `tmag answer-hook`; for Pi and oh-my-pi a package whose extension runs `tmag hook` and serves the session's inbox, with interrupts and in-turn `confirm`/`select`/`input` dialog requests/answers for Pi |
 | `plugins/<host>/tmag-peers` | The `peers` skill and the `tmag` launcher (`bin/` in Claude Code, which puts it on `PATH`; the skill's `scripts/` elsewhere) |
-| `plugins/{claude,codex}/tmag-flow` | tmag-flow's `flow` skill, which `packages/flow` keeps; `tmag setup` installs it nowhere |
+| `plugins/{claude,codex,agy}/tmag-flow` | tmag-flow's `flow` skill, which `packages/flow` keeps; `tmag setup` installs it nowhere |
 | `.claude-plugin/`, `.agents/plugins/` | Marketplace manifests |
 | `SKILL.md` | Install and update procedure that agents follow from its raw URL |
 | `site/` | The landing page, in English and `zh-CN/`: static files that `.github/workflows/pages.yml` publishes from each release |

@@ -77,7 +77,7 @@ a design problem.
 | `src/types.ts`, `src/index.ts` | The types plans import |
 | `plans/` | The plans that ship (`review`, `units`) and what they share |
 | `skills/flow/` | The skill, as the npm package (and Pi, oh-my-pi) ships it |
-| `../../plugins/claude/tmag-flow`, `../../plugins/codex/tmag-flow` | The skill as Claude Code and Codex plugins, in tmag's marketplaces, where `tmag setup`'s checkouts find them |
+| `../../plugins/{claude,codex,agy}/tmag-flow` | The skill as Claude Code, Codex (in tmag's marketplaces, where `tmag setup`'s checkouts find them) and Antigravity CLI plugins |
 | `test/unit/` | Tests that need no tmux |
 | `test/e2e/` | Plans run over tmag and fake agents in a private tmux server |
 
@@ -98,7 +98,7 @@ pnpm build                                          # dist/, what the package sh
   relative imports with their `.ts` extension, which the build rewrites.
 - Biome formats and lints; `pnpm format` applies it.
 - Commits follow Conventional Commits. Code comments and docs are in English.
-- The version lives in `package.json` and the two plugin manifests; a
+- The version lives in `package.json` and the three plugin manifests; a
   `flow/vX.Y.Z` tag that matches it publishes the package
   (`flow-release.yml`), never as the repository's latest release. npm takes
   it through trusted publishing, from that workflow file by name: renaming

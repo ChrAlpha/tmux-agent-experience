@@ -1,7 +1,8 @@
 # tmag-flow
 
 Plans written as code, run over [tmag](https://github.com/ChrAlpha/tmux-agent-experience):
-coding agents in your tmux panes (Claude Code, Codex, Pi, oh-my-pi) through
+coding agents in your tmux panes (Claude Code, Codex, Pi, oh-my-pi,
+Antigravity CLI) through
 reviews whose findings get fixed and checked again, units of work that
 commands accept, and decisions only you or the agent that started the run
 can take.
@@ -37,7 +38,8 @@ tmag-flow version
 ```
 
 Agents learn tmag-flow from a skill, `flow`. Claude Code and Codex get it
-from a plugin in tmag's marketplace, which `tmag setup` added. Install it for
+from a plugin in tmag's marketplace, which `tmag setup` added; Antigravity
+CLI installs it from the tmux plugin's directory. Install it for
 each agent that should run plans:
 
 ```sh
@@ -50,6 +52,8 @@ codex plugin add tmag-flow@tmux-agent-experience
 # Pi and oh-my-pi: the npm package is their package
 pi install "$(npm root -g)/tmag-flow"
 omp plugin install "$(npm root -g)/tmag-flow"
+# Antigravity CLI: copied from the tmux plugin's directory
+agy plugin install "$HOME/.tmux/plugins/tmux-agent-experience/plugins/agy/tmag-flow"
 ```
 
 ## Quick start
@@ -167,9 +171,10 @@ A run lives in `.tmag-flow/<run>/` in the main worktree of the repository it
 started in (a directory that ignores itself): its journal, and the files its
 agents write under `artifacts/`. Only one process advances a run at a time.
 
-**Roles.** A role starts its agent with `tmag start` the first time it is
-asked, in the project, a directory or a worktree of its own, and in a window
-named after the role.
+**Roles.** A role names an agent (`claude`, `codex`, `pi`, `omp` or `agy`) or
+a `@tmag-start-NAME` template and starts it with `tmag start` the first time
+it is asked, in the project, a directory or a worktree of its own, and in a
+window named after the role.
 When a role's session ends between asks, its next ask starts another. An
 agent that starts at a trust dialog or a login, as Codex does the first time
 it runs in a repository, shows no session until you answer it in its pane:
@@ -229,7 +234,8 @@ calls are its own processes, so:
 An agent must never start a run in a tmux window it opens: that would make
 its plan look like yours to tmag. The skill teaches agents to run it as
 their tool; in Claude Code, in the background, so they are told when it
-exits.
+exits, and in Antigravity CLI, outside its sandbox (`run_command` with
+`BypassSandbox`), as with `peers`, because its sandbox hides `tmag`.
 
 ## Writing a plan
 
