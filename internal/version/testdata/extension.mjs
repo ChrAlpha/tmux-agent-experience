@@ -4,7 +4,7 @@
 // to the tmag its hook command finds. oh-my-pi also gets a second API, as a
 // subagent does, to check that only the main instance owns the inbox.
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, unlinkSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync } from "node:fs";
 import { connect } from "node:net";
 import { pathToFileURL } from "node:url";
 
@@ -44,6 +44,7 @@ if (uid !== undefined) {
 	await exited;
 }
 
+const hookLog = process.env.TMAG_LOG ?? "";
 const calls = process.env.TMAG_CALLS ?? "";
 const makeApi = (name) => {
 	const handlers = new Map();
@@ -75,6 +76,28 @@ const sessionManager = {
 	getEntry: (entryId) => entries.find((e) => e.id === entryId),
 };
 let aborts = 0;
+const ui = {
+	confirm(title, _message, opts) {
+		const signal = opts?.signal;
+		return new Promise((resolve) => {
+			let done = false;
+			const finish = (value) => {
+				if (done) return;
+				done = true;
+				signal?.removeEventListener("abort", onAbort);
+				resolve(value);
+				void emit("ui_prompt_end");
+			};
+			const onAbort = () => finish(false);
+			void emit("ui_prompt_start", { kind: "confirm", title });
+			if (signal?.aborted) {
+				onAbort();
+				return;
+			}
+			signal?.addEventListener("abort", onAbort, { once: true });
+		});
+	},
+};
 const ctx = (extra = {}) => ({
 	cwd: "/work",
 	mode: "tui",
@@ -82,6 +105,7 @@ const ctx = (extra = {}) => ({
 	abort: () => {
 		aborts += 1;
 	},
+	...(host === "pi" ? { ui } : {}),
 	sessionManager,
 	...extra,
 });
@@ -95,6 +119,27 @@ async function emit(name, event = {}, extra, api = main) {
 async function waitInbox() {
 	for (let n = 0; n < 200 && !existsSync(inbox); n++) await new Promise((resolve) => setTimeout(resolve, 10));
 	if (!existsSync(inbox)) throw new Error(`no inbox at ${inbox}`);
+}
+
+/** Polls $TMAG_LOG for the latest Pi ui_prompt_start hook's prompt_id. */
+async function waitPromptId() {
+	const prefix = "hook pi ";
+	for (let n = 0; n < 200; n++) {
+		if (hookLog && existsSync(hookLog)) {
+			const lines = readFileSync(hookLog, "utf8").split("\n");
+			for (let i = lines.length - 1; i >= 0; i--) {
+				if (!lines[i].startsWith(prefix)) continue;
+				try {
+					const payload = JSON.parse(lines[i].slice(prefix.length));
+					if (payload.hook_event_name === "ui_prompt_start" && typeof payload.prompt_id === "string" && payload.prompt_id) {
+						return payload.prompt_id;
+					}
+				} catch {}
+			}
+		}
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+	throw new Error("no ui_prompt_start prompt_id in hook log");
 }
 
 /** Reads one answer line from an open inbox connection. */
@@ -191,9 +236,18 @@ if (host === "pi") {
 	if (workedInterrupt.ok !== true || aborts !== 1) throw new Error(`a working interrupt was not delivered: ${JSON.stringify(workedInterrupt)}`);
 	await emit("tool_execution_start", { toolCallId: "c2", toolName: "read", parentToolCallId: "c1" });
 	await emit("tool_execution_end", { toolCallId: "c2", toolName: "read", parentToolCallId: "c1" });
-	await emit("ui_prompt_start", { kind: "confirm", title: "secret" });
-	await emit("ui_prompt_start", { kind: "select" }); // nested in the first
-	await emit("ui_prompt_end");
+	const pendingConfirm = ui.confirm("secret confirm", "secret confirm message");
+	const promptId = await waitPromptId();
+	const shown = await exchange({ session: id, request: promptId });
+	if (shown.ok !== true || shown.tool !== "confirm" || shown.input?.title !== "secret confirm" || shown.input?.message !== "secret confirm message")
+		throw new Error(`confirm request mismatch: ${JSON.stringify(shown)}`);
+	const allowed = await exchange({ session: id, request: promptId, decision: { behavior: "allow" } });
+	if (allowed.ok !== true) throw new Error(`confirm decision refused: ${JSON.stringify(allowed)}`);
+	const confirmed = await pendingConfirm;
+	if (confirmed !== true) throw new Error(`confirm did not resolve true: ${JSON.stringify(confirmed)}`);
+	const staleDecision = await exchange({ session: id, request: promptId, decision: { behavior: "allow" } });
+	if (staleDecision.ok !== false || (staleDecision.refused !== "changed" && staleDecision.refused !== "unsupported"))
+		throw new Error(`stale confirm decision was not refused: ${JSON.stringify(staleDecision)}`);
 	await emit("tool_execution_end", { toolCallId: "c1", toolName: "bash" });
 	append({ type: "message", message: assistant("stop") });
 	await emit("agent_settled", { aborted: false });
