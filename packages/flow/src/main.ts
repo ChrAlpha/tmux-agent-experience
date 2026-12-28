@@ -16,7 +16,7 @@ export const code = { done: 0, error: 1, usage: 2, stopped: 4, halted: 5 } as co
 // minimum is the tmag release tmag-flow needs: the latest when it releases,
 // whose tmag code is the release commit's (flow-release.yml checks it).
 // README.md names it too.
-export const minimum = '0.11.0'
+export const minimum = '0.12.0'
 
 const usage = `tmag-flow — plans written as code, run over tmag
 

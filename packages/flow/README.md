@@ -29,7 +29,7 @@ and type into, and every prompt says who asked.
 
 ## Install
 
-You need tmag 0.11.0 or later (the tmux plugin, with its agent plugins set
+You need tmag 0.12.0 or later (the tmux plugin, with its agent plugins set
 up), tmux, Node.js 22.18 or later, and Linux or macOS.
 
 ```sh

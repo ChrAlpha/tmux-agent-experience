@@ -39,8 +39,8 @@ export interface Flow {
 }
 
 export interface RoleSpec {
-  // An agent (claude, codex, pi, omp) or a template the person set in tmux
-  // as @tmag-start-NAME.
+  // An agent (claude, codex, pi, omp, agy) or a template the person set in
+  // tmux as @tmag-start-NAME.
   agent: string
   // Where it runs: a directory (relative to the project), by default the
   // project; or a git worktree of its own on this branch.
