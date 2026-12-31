@@ -366,7 +366,7 @@ const nameTaken = "tmag-name-taken"
 
 // Shot is what a pane shows at one moment: its last lines as text, the same
 // lines with tmux's escapes for their colours and attributes, where the
-// cursor is, the pane's size, and a digest of all of them, so that a menu
+// cursor is, the pane's size, and a digest of their still parts, so a menu
 // whose selection moved, or a pane resized, reads, and shows, as another
 // screen; and, beside them, the pane's title and directory, which the
 // digest leaves out: a title an agent animates is no other screen.
@@ -383,39 +383,51 @@ type Shot struct {
 }
 
 // Shot captures the pane's last lines, its cursor, its size, its title and
-// its directory in one tmux command.
-func (s Server) Shot(ctx context.Context, pane string, lines int) (Shot, error) {
+// its directory in one tmux command. For the digest alone, screen can
+// take the animation out of the pane's lines.
+func (s Server) Shot(ctx context.Context, pane string, lines int, screen func(string) string) (Shot, error) {
 	out, err := s.Run(ctx, "capture-pane", "-p", "-e", "-J", "-t", pane, "-S", strconv.Itoa(-lines),
-		";", "display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y} #{pane_width},#{pane_height}",
+		";", "display-message", "-p", "-t", pane, "#{cursor_x},#{cursor_y} #{pane_width},#{pane_height} #{cursor_flag}",
 		";", "display-message", "-p", "-t", pane, clean("pane_current_path")+sep+clean("pane_title"))
 	if err != nil {
 		return Shot{}, err
 	}
-	return shot(string(out)), nil
+	return shot(string(out), screen), nil
 }
 
 // shot reads capture-pane -e's output followed by the line of the cursor and
 // the pane's size, and the line of its directory and title.
-func shot(out string) Shot {
+func shot(out string, screen func(string) string) Shot {
 	out, about := strings.TrimRight(out, "\n"), ""
 	if i := strings.LastIndexByte(out, '\n'); i >= 0 {
 		out, about = out[:i+1], out[i+1:]
 	}
 	path, title, _ := strings.Cut(about, sep)
-	sum := sha256.Sum256([]byte(out))
 	ansi, last := strings.TrimRight(out, "\n"), ""
 	if i := strings.LastIndexByte(ansi, '\n'); i >= 0 {
 		ansi, last = ansi[:i], ansi[i+1:]
 	} else {
 		ansi, last = "", ansi
 	}
+	cursor, size, _ := strings.Cut(last, " ")
+	size, visible, _ := strings.Cut(size, " ")
+	width, height, _ := strings.Cut(size, ",")
+	w, _ := strconv.Atoi(width)
+	h, _ := strconv.Atoi(height)
+	if screen != nil {
+		if still := screen(ansi); still != ansi {
+			// A hidden cursor follows the last cell the animation drew.
+			pos := cursor
+			if visible == "0" {
+				pos = "hidden"
+			}
+			out = still + "\n" + pos + " " + size + "\n"
+		}
+	}
+	sum := sha256.Sum256([]byte(out))
 	ansi = strings.TrimRight(ansi, "\n") + "\n"
-	s := Shot{Text: escapes.ReplaceAllString(ansi, ""), Ansi: ansi, Digest: hex.EncodeToString(sum[:]), Title: title, Path: path}
-	s.Cursor, last, _ = strings.Cut(last, " ")
-	width, height, _ := strings.Cut(last, ",")
-	s.Width, _ = strconv.Atoi(width)
-	s.Height, _ = strconv.Atoi(height)
-	return s
+	return Shot{Text: escapes.ReplaceAllString(ansi, ""), Ansi: ansi, Digest: hex.EncodeToString(sum[:]),
+		Cursor: cursor, Width: w, Height: h, Title: title, Path: path}
 }
 
 // escapes matches the escape sequences capture-pane -e writes: SGR and

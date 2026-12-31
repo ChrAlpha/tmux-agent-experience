@@ -53,7 +53,7 @@ func TestSettleScreenKeepsToItsTime(t *testing.T) {
 	}
 	p := Pane{Server: filepath.Join(dir, "socket"), ID: "%1"}
 	next("sleep 5")
-	read, err := tmux.Server{Socket: p.Server}.Shot(context.Background(), p.ID, 20)
+	read, err := p.Shot(context.Background(), 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,5 +84,48 @@ func TestSettleScreenKeepsToItsTime(t *testing.T) {
 	next("echo \"can't find pane: %1\" >&2; exit 1")
 	if shot, ok := settle(true); ok {
 		t.Errorf("a shot of a pane since closed was taken: %+v", shot)
+	}
+}
+
+// Codex 0.180.0 pulses its bullet and ticks its clock while a question
+// waits. Keep the rest of the shot, including what option is highlighted.
+func TestCodexQueuedQuestionScreen(t *testing.T) {
+	const working = " \x1b[2mWorking\x1b[0m \x1b[2m(59s • \x1b[0;1mesc\x1b[0;2m to interrupt)\n"
+	const work = "\x1b[1m\x1b[38;2;128;128;128m•\x1b[0m" + working
+	const queue = "\x1b[0m \n\x1b[2m• \x1b[0mQueued follow-up inputs\n"
+	const prompt = "  ? 2 questions\n    \x1b[1mshift+←\x1b[0;2m to answer\n"
+	const ask = "  Choose a color?\n  \x1b[1;7m› 1. Blue\x1b[0m\n    2. Green\n  \x1b[1mshift+→\x1b[0m main prompt\n"
+	codex := Pane{Agent: "codex"}
+	other := Pane{Agent: "claude"}
+	tick := strings.NewReplacer("128;128;128", "242;242;242", "59s", "1m 00s").Replace(work)
+	for _, footer := range []string{prompt, ask} {
+		before, after := work+queue+footer, tick+queue+footer
+		if codex.screen(before) != codex.screen(after) {
+			t.Errorf("a ticking clock changed the question: %q", footer)
+		}
+		if other.screen(before) == other.screen(after) {
+			t.Error("another agent's output was treated as Codex's clock")
+		}
+	}
+	// tmux 3.2a, without true colour.
+	const reset = "\x1b[39m\x1b[49m"
+	const old = " \x1b[2mWorking\x1b[0m" + reset + " \x1b[2m(2s • \x1b[0;1m" + reset + "esc\x1b[0;2m" + reset + " to interrupt)\x1b[0m" + reset + "  \n" +
+		"   \n\x1b[2m• \x1b[0m" + reset + "Queued follow-up inputs   \n  ? 2 questions\n    \x1b[1mshift+←\x1b[0;2m" + reset + " to answer\n"
+	if codex.screen("•"+old) != codex.screen("\x1b[2m◦\x1b[0m"+reset+old) {
+		t.Error("the pulsing bullet changed the question")
+	}
+	before := work + queue + ask
+	for _, change := range [][2]string{
+		{"128;128;128", "128;0;128"}, {"Blue", "Red"}, {"1;7m", "1m"},
+		{"color", "shape"}, {"Working", "Stopping"}, {"esc", "tab"},
+	} {
+		if codex.screen(before) == codex.screen(strings.Replace(before, change[0], change[1], 1)) {
+			t.Errorf("screen missed %q becoming %q", change[0], change[1])
+		}
+	}
+	for _, rest := range []string{"", queue + "  pending message\n", ask, "other output\n" + queue + ask} {
+		if codex.screen(work+rest) == codex.screen(tick+rest) {
+			t.Errorf("an unrelated clock was ignored: %q", rest)
+		}
 	}
 }

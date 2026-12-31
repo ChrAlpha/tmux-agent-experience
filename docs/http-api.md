@@ -136,7 +136,11 @@ Keys carry `target`, `screen` (as a read with lines gave it), and
 Home, End, PPage, NPage, Space, BSpace, DC, C-c, C-d, C-a, C-e, C-u, C-w,
 C-l, and any one printable ASCII character but space, as info's `keys`
 lists them) after an optional `text`. They are typed only once a shot of
-the pane right before matches that screen. The result carries `read`, the screen the keys made,
+the pane right before matches that screen. While Codex shows a queued
+question, its Working clock, the pulsing dot beside it and the position
+of the hidden cursor that draws them can change without changing
+`screen`. The question, the highlight and any visible cursor still count.
+The result carries `read`, the screen the keys made,
 as a read with as many lines gives it, without `pane`: the first shot that
 differs from `screen`, taken within 75 ms of typing, or the last shot then.
 Its `screen` is what the next keys types on; nothing holds the pane

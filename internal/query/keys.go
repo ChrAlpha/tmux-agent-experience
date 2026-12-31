@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/ChrAlpha/tmux-agent-experience/internal/attach"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/helper"
+	"github.com/ChrAlpha/tmux-agent-experience/internal/proc"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/tmux"
 )
 
@@ -40,6 +42,53 @@ const (
 
 // ErrKeys reports keys tmag does not press, or too many of them.
 var ErrKeys = errors.New("keys")
+
+// Shot is the same read for the person, for the check before typing and
+// for the screen the keys made.
+func (p Pane) Shot(ctx context.Context, lines int) (tmux.Shot, error) {
+	return tmux.Server{Socket: p.Server}.Shot(ctx, p.ID, lines, p.screen)
+}
+
+// Codex 0.180 pulses a grey bullet in true colour and alternates • and
+// ◦ otherwise. Only its clock immediately above a queued question moves
+// without changing what the person answers.
+var codexClock = regexp.MustCompile(`^(?:•|\x1b\[2m◦\x1b\[0m|\x1b\[1m\x1b\[38;2;(\d{1,3});(\d{1,3});(\d{1,3})m•\x1b\[0m)` +
+	` \x1b\[2mWorking\x1b\[0m \x1b\[2m\((?:\d+h )?(?:\d+m )?\d+s • \x1b\[0;1mesc\x1b\[0;2m to interrupt\)$`)
+
+// screen keeps every other byte, including the colours of the choices.
+// Unrecognised output is compared in full.
+func (p Pane) screen(ansi string) string {
+	if p.Agent != proc.Codex {
+		return ansi
+	}
+	// tmux 3.2a repeats the default foreground and background after
+	// resetting attributes, and pads lines with spaces.
+	const reset = "\x1b[39m\x1b[49m"
+	const queue = "\n\x1b[2m• \x1b[0m"
+	at := strings.LastIndex(ansi, "Queued follow-up inputs")
+	if at < 0 {
+		return ansi
+	}
+	footer := strings.ReplaceAll(ansi[at:], reset, "")
+	if !strings.Contains(footer, "shift+←\x1b[0;2m to answer") && !strings.Contains(footer, "shift+→\x1b[0m main prompt") {
+		return ansi
+	}
+	head, ok := strings.CutSuffix(strings.TrimSuffix(ansi[:at], reset), queue)
+	if !ok {
+		return ansi
+	}
+	end := strings.LastIndexByte(head, '\n')
+	if end < 0 || strings.TrimSpace(strings.TrimPrefix(head[end+1:], "\x1b[0m")) != "" {
+		return ansi
+	}
+	start := strings.LastIndexByte(head[:end], '\n') + 1
+	line := strings.ReplaceAll(head[start:end], reset, "")
+	rgb := codexClock.FindStringSubmatch(strings.TrimSuffix(strings.TrimRight(line, " "), "\x1b[0m"))
+	if rgb == nil || rgb[1] != rgb[2] || rgb[2] != rgb[3] {
+		return ansi
+	}
+	return ansi[:start] + "\x00" + ansi[end:]
+}
 
 // Screen names a shot of a pane for the person to answer: how many lines it
 // took and its digest (see tmux.Shot), as read --lines --json gives it.
@@ -126,7 +175,7 @@ func Keys(ctx context.Context, log *eventlog.Log, target, screen, text string, k
 		}
 	}()
 	err = attach.Lock(ctx, log.Dir, p.Server, p.ID, func() error {
-		shot, err := srv.Shot(ctx, p.ID, lines)
+		shot, err := p.Shot(ctx, lines)
 		if err != nil {
 			return err
 		}
@@ -168,7 +217,6 @@ const (
 func SettleScreen(parent context.Context, p Pane, screen string) (tmux.Shot, int, bool) {
 	lines := screenLines(screen)
 	_, typedOn, _ := strings.Cut(screen, ":")
-	srv := tmux.Server{Socket: p.Server}
 	// helper.Command kills a command helper.Drain before its deadline, and so
 	// every shot from settleFor on.
 	ctx, cancel := context.WithTimeout(parent, settleFor+helper.Drain)
@@ -189,7 +237,7 @@ func SettleScreen(parent context.Context, p Pane, screen string) (tmux.Shot, int
 			return end(ctx.Err())
 		case <-tick.C:
 		}
-		shot, err := srv.Shot(ctx, p.ID, lines)
+		shot, err := p.Shot(ctx, lines)
 		if err != nil {
 			return end(err)
 		}
