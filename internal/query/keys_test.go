@@ -98,7 +98,9 @@ func TestCodexQueuedQuestionScreen(t *testing.T) {
 	codex := Pane{Agent: "codex"}
 	other := Pane{Agent: "claude"}
 	tick := strings.NewReplacer("128;128;128", "242;242;242", "59s", "1m 00s").Replace(work)
-	for _, footer := range []string{prompt, ask} {
+	for _, footer := range []string{
+		prompt, ask, strings.Replace(ask, "Choose a color?", "Rename Queued follow-up inputs?", 1),
+	} {
 		before, after := work+queue+footer, tick+queue+footer
 		if codex.screen(before) != codex.screen(after) {
 			t.Errorf("a ticking clock changed the question: %q", footer)
@@ -123,7 +125,10 @@ func TestCodexQueuedQuestionScreen(t *testing.T) {
 			t.Errorf("screen missed %q becoming %q", change[0], change[1])
 		}
 	}
-	for _, rest := range []string{"", queue + "  pending message\n", ask, "other output\n" + queue + ask} {
+	for _, rest := range []string{
+		"", queue + "  pending message\n", ask, "other output\n" + queue + ask,
+		strings.TrimSuffix(queue, "\n") + " here\n" + ask,
+	} {
 		if codex.screen(work+rest) == codex.screen(tick+rest) {
 			t.Errorf("an unrelated clock was ignored: %q", rest)
 		}

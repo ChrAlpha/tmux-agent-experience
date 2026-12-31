@@ -55,34 +55,31 @@ func (p Pane) Shot(ctx context.Context, lines int) (tmux.Shot, error) {
 var codexClock = regexp.MustCompile(`^(?:•|\x1b\[2m◦\x1b\[0m|\x1b\[1m\x1b\[38;2;(\d{1,3});(\d{1,3});(\d{1,3})m•\x1b\[0m)` +
 	` \x1b\[2mWorking\x1b\[0m \x1b\[2m\((?:\d+h )?(?:\d+m )?\d+s • \x1b\[0;1mesc\x1b\[0;2m to interrupt\)$`)
 
+// Match the blank line and styled heading as a unit. The question or
+// the person's prompt can itself contain the words of that heading.
+var codexQueue = regexp.MustCompile(`\n(?:\x1b\[0m)? *\n\x1b\[2m• \x1b\[0m(?:\x1b\[39m\x1b\[49m)?Queued follow-up inputs *\n`)
+
 // screen keeps every other byte, including the colours of the choices.
 // Unrecognised output is compared in full.
 func (p Pane) screen(ansi string) string {
-	if p.Agent != proc.Codex {
+	if p.Agent != proc.Codex || !strings.Contains(ansi, "Queued follow-up inputs") {
+		return ansi
+	}
+	queues := codexQueue.FindAllStringIndex(ansi, -1)
+	if len(queues) == 0 {
 		return ansi
 	}
 	// tmux 3.2a repeats the default foreground and background after
 	// resetting attributes, and pads lines with spaces.
 	const reset = "\x1b[39m\x1b[49m"
-	const queue = "\n\x1b[2m• \x1b[0m"
-	at := strings.LastIndex(ansi, "Queued follow-up inputs")
-	if at < 0 {
-		return ansi
-	}
-	footer := strings.ReplaceAll(ansi[at:], reset, "")
+	last := queues[len(queues)-1]
+	footer := strings.ReplaceAll(ansi[last[1]:], reset, "")
 	if !strings.Contains(footer, "shift+←\x1b[0;2m to answer") && !strings.Contains(footer, "shift+→\x1b[0m main prompt") {
 		return ansi
 	}
-	head, ok := strings.CutSuffix(strings.TrimSuffix(ansi[:at], reset), queue)
-	if !ok {
-		return ansi
-	}
-	end := strings.LastIndexByte(head, '\n')
-	if end < 0 || strings.TrimSpace(strings.TrimPrefix(head[end+1:], "\x1b[0m")) != "" {
-		return ansi
-	}
-	start := strings.LastIndexByte(head[:end], '\n') + 1
-	line := strings.ReplaceAll(head[start:end], reset, "")
+	end := last[0]
+	start := strings.LastIndexByte(ansi[:end], '\n') + 1
+	line := strings.ReplaceAll(ansi[start:end], reset, "")
 	rgb := codexClock.FindStringSubmatch(strings.TrimSuffix(strings.TrimRight(line, " "), "\x1b[0m"))
 	if rgb == nil || rgb[1] != rgb[2] || rgb[2] != rgb[3] {
 		return ansi
