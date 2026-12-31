@@ -819,6 +819,9 @@ test("puts the agent's quit command in its screen's line, which ends it once the
     await expect(line).toHaveCount(0)
     await page.getByRole('tab', { name: 'Screen' }).click()
     await expect(line).toHaveValue('/quit')
+    // Even on a narrow phone the person can read the whole command before sending it.
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect.poll(() => line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     await keyOf(page, 'Enter').click()
     await expect.poll(ending.state, { timeout: 15_000 }).toBeUndefined()
     await expect(page.getByText('This session is not running')).toBeVisible()
