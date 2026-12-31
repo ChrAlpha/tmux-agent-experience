@@ -132,11 +132,15 @@ person used last to the pane that shows the session the target names, or to
 the pane it names, as attachments prove them; one whose server has no client
 attached is `not_found`.
 Keys carry `target`, `screen` (as a read with lines gave it), and
-`keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, Home, End, PPage,
-NPage, Space, BSpace, DC, C-c, C-d, C-a, C-e, C-u, C-w, C-l, and any one
-printable ASCII character but space, as info's `keys` lists them) after an
-optional `text`: they are typed only once a shot of the pane right before
-matches that screen. The result carries `read`, the screen the keys made,
+`keys` (Enter, Escape, Tab, BTab, Up, Down, Left, Right, S-Left, S-Right,
+Home, End, PPage, NPage, Space, BSpace, DC, C-c, C-d, C-a, C-e, C-u, C-w,
+C-l, and any one printable ASCII character but space, as info's `keys`
+lists them) after an optional `text`. They are typed only once a shot of
+the pane right before matches that screen. While Codex shows a queued
+question, its Working clock, the pulsing dot beside it and the position
+of the hidden cursor that draws them can change without changing
+`screen`. The question, the highlight and any visible cursor still count.
+The result carries `read`, the screen the keys made,
 as a read with as many lines gives it, without `pane`: the first shot that
 differs from `screen`, taken within 75 ms of typing, or the last shot then.
 Its `screen` is what the next keys types on; nothing holds the pane

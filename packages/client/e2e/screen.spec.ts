@@ -419,6 +419,30 @@ test('lays the keys a thumb answers with in two rows of eight on one grid, each 
   await expect(lineOf(page)).toBeFocused()
 })
 
+test("sends Codex's Shift-Left and Shift-Right from a keyboard and from the keys on a phone", async ({
+  page,
+  browser,
+}) => {
+  const session = '4b000000-0000-7000-8000-00000000004b'
+  // Read a line verbatim so that the fake records the arrows' escape sequences.
+  const agent = await another('arrows', session, { FAKE_KEYS: '0' })
+  const lines = () => said({ ...api, name: 'arrows' })
+  try {
+    await onDesk(browser, async (desk) => {
+      await desk.goto(`/#/s/${session}/screen`)
+      await inkOf(desk).click()
+      for (const key of ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Enter']) await desk.keyboard.press(key)
+      await expect.poll(lines).toContain('\x1b[1;2D\x1b[1;2C')
+    })
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    for (const key of ['Shift-Right', 'Shift-Left', 'Enter']) await keyOf(page, key).click()
+    await expect.poll(lines).toContain('\x1b[1;2C\x1b[1;2D')
+  } finally {
+    agent.stop()
+  }
+})
+
 test('opens the pane of an agent that shows no session yet, with keys to answer it and its prompt kept', async ({
   page,
 }) => {
@@ -795,6 +819,9 @@ test("puts the agent's quit command in its screen's line, which ends it once the
     await expect(line).toHaveCount(0)
     await page.getByRole('tab', { name: 'Screen' }).click()
     await expect(line).toHaveValue('/quit')
+    // Even on a narrow phone the person can read the whole command before sending it.
+    await page.setViewportSize({ width: 320, height: 640 })
+    await expect.poll(() => line.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
     await keyOf(page, 'Enter').click()
     await expect.poll(ending.state, { timeout: 15_000 }).toBeUndefined()
     await expect(page.getByText('This session is not running')).toBeVisible()

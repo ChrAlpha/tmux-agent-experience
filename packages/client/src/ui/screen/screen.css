@@ -199,6 +199,9 @@
   .kl-in::placeholder {
     color: var(--ink-dim);
   }
+  .kl-in:not(:focus) {
+    text-overflow: ellipsis;
+  }
   .kl-in:disabled {
     color: var(--ink-dim);
   }
@@ -208,7 +211,7 @@
     color: var(--ink-demand);
     white-space: nowrap;
   }
-  .key-send {
+  .keyline .key {
     min-width: 36px;
   }
   .keybar {
@@ -405,6 +408,7 @@
   }
   .p-inkbar .keyline {
     height: 52px;
+    gap: 6px;
     border-top: 0;
     border-bottom: 1px solid var(--ink-line);
   }
@@ -412,7 +416,15 @@
     height: 40px;
     font-size: 16px;
   }
-  .p-inkbar .key-send {
+  /* Keep the staged command readable beside the keys, even at 320px. */
+  @media (width < 24rem) {
+    .p-inkbar .kl-note {
+      max-width: 5em;
+      white-space: normal;
+      text-wrap: balance;
+    }
+  }
+  .p-inkbar .keyline .key {
     height: 40px;
     min-width: 44px;
   }

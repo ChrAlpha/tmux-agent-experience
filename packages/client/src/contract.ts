@@ -393,6 +393,8 @@ export type Key =
   | 'Down'
   | 'Left'
   | 'Right'
+  | 'S-Left'
+  | 'S-Right'
   | 'Space'
   | 'BSpace'
   | 'C-c'

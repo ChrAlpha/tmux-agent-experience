@@ -98,7 +98,10 @@ colours.
   - **Screen**: what the pane that shows the session shows, in its
     terminal's colours, with keys to answer what it asks there (a trust
     dialog, a login, a menu) and a line over them for what to type: tmag
-    types them only while the pane still shows the screen you read. Beside
+    types them only while the pane still shows the screen you read. When
+    Codex queues a question, press Shift+← to open it or move to the next
+    one, Enter to submit, and Shift+→ to return to the prompt. You can
+    also tap ⇧← and ⇧→ beside the line when tmag offers them. Beside
     the list, the screen keeps the pane's columns and rows, in type between
     10 and 13 pixels, and `i` or a click gives it the keyboard; on a phone
     it fits the width where its type stays 9 pixels or more, else it shows

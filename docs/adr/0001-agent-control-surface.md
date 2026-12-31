@@ -102,9 +102,14 @@ keeps talking to agents through the verbs.
   `screen`, all from one shot of the pane's last N lines. tmux gives a line
   the pane wrapped as one, longer than `width`, so a client draws the pane
   by wrapping the lines at `width`. `screen` is N and the SHA-256 of those
-  lines with their colours and attributes, of where the cursor is and of
-  the pane's size, so a menu whose selection moved, or a pane resized, reads
-  as another screen. `keys` loads its text into a buffer, takes the pane's
+  lines with their colours and attributes, the cursor's position and
+  visibility and the pane's size. A menu whose selection moved or a pane
+  resized reads as another screen. While Codex shows a queued question,
+  its Working clock ticks and its dot pulses under a hidden cursor. A
+  read shows them as drawn. Only the digest leaves out the clock line and
+  the position of a hidden cursor, and only when it recognises that line
+  immediately above the queue with the question's shortcuts.
+  `keys` loads its text into a buffer, takes the pane's
   lock, takes the same shot again and, only if it matches, pastes and
   presses its keys in one tmux command; otherwise it is refused `changed`.
   tmux has no compare-and-type: what the agent draws, or what is typed into
@@ -112,7 +117,8 @@ keeps talking to agents through the verbs.
   first. The check narrows that to the time between two tmux commands; it
   does not close it.
 - **A small vocabulary.** Text is a bracketed paste, its control characters
-  removed, without Enter; keys are Enter, Escape, Tab, BTab, the arrows,
+  removed, without Enter. Keys are Enter, Escape, Tab, BTab, the arrows,
+  S-Left and S-Right (to move between a Codex question and its prompt),
   Home, End, PPage, NPage, Space, BSpace, DC, C-c, C-d, C-a, C-e, C-u, C-w
   and C-l, and any one printable ASCII character but space, at most 32,
   after at most 4 KiB of text. A character is pressed by its code (tmux's

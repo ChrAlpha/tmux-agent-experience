@@ -479,7 +479,7 @@ func (a *app) cmdRead(args []string) int {
 	srv := tmux.Server{Socket: t.Pane.Server}
 	if a.json {
 		// The text and the screen tmag keys checks come from one shot.
-		shot, err := srv.Shot(ctx, t.Pane.ID, *lines)
+		shot, err := t.Pane.Shot(ctx, *lines)
 		if err != nil {
 			return a.failOn("read", pos[0], err)
 		}

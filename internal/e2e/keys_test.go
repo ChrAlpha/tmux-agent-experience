@@ -160,7 +160,8 @@ func TestKeysTypeCharactersAndNamedKeys(t *testing.T) {
 
 	// The named keys reach the agent as the bytes tmux's own send-keys
 	// presses for them, not as their names.
-	named := []string{"Home", "End", "DC", "PPage", "NPage", "Up", "Down", "Left", "Right", "Tab", "BTab", "C-a", "C-e", "C-l", "Enter"}
+	named := []string{"Home", "End", "DC", "PPage", "NPage", "Up", "Down", "Left", "Right",
+		"S-Left", "S-Right", "Tab", "BTab", "C-a", "C-e", "C-l", "Enter"}
 	lines := func(n int) []string {
 		t.Helper()
 		var got []string

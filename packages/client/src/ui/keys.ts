@@ -146,10 +146,11 @@ export type Typing = { key: string } | { text: string } | { leave: true }
 /** What of a key press a pane's screen reads. */
 export type Typed = Pick<KeyboardEvent, 'key' | 'code' | 'isComposing' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>
 
-// The keys a keyboard names, by tmux's names; Tab, Shift+Tab and Space apart.
+// The keys a keyboard names, by tmux's names, with Space handled as text too.
 const named: Record<string, string> = {
   Enter: 'Enter',
   Escape: 'Escape',
+  Tab: 'Tab',
   ArrowUp: 'Up',
   ArrowDown: 'Down',
   ArrowLeft: 'Left',
@@ -160,6 +161,11 @@ const named: Record<string, string> = {
   PageDown: 'NPage',
   Backspace: 'BSpace',
   Delete: 'DC',
+}
+const shifted: Record<string, string> = {
+  Tab: 'BTab',
+  ArrowLeft: 'S-Left',
+  ArrowRight: 'S-Right',
 }
 
 // The letters a screen types with Ctrl, as a terminal does: to stop, end
@@ -185,7 +191,7 @@ export function typing(e: Typed, can: (key: string) => boolean, line: string, se
     return control.includes(letter) && !(letter === 'c' && selected) && can(key) ? { key } : undefined
   }
   if (e.key === ' ') return !line && can('Space') ? { key: 'Space' } : { text: ' ' }
-  const key = e.key === 'Tab' ? (e.shiftKey ? 'BTab' : 'Tab') : named[e.key]
+  const key = (e.shiftKey && shifted[e.key]) || named[e.key]
   if (key) return can(key) ? { key } : undefined
   if ([...e.key].length !== 1) return undefined
   return !line && can(e.key) ? { key: e.key } : { text: e.key }
