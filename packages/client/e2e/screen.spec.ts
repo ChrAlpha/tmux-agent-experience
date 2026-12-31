@@ -419,6 +419,30 @@ test('lays the keys a thumb answers with in two rows of eight on one grid, each 
   await expect(lineOf(page)).toBeFocused()
 })
 
+test("sends Codex's Shift-Left and Shift-Right from a keyboard and from the keys on a phone", async ({
+  page,
+  browser,
+}) => {
+  const session = '4b000000-0000-7000-8000-00000000004b'
+  // Read a line verbatim so that the fake records the arrows' escape sequences.
+  const agent = await another('arrows', session, { FAKE_KEYS: '0' })
+  const lines = () => said({ ...api, name: 'arrows' })
+  try {
+    await onDesk(browser, async (desk) => {
+      await desk.goto(`/#/s/${session}/screen`)
+      await inkOf(desk).click()
+      for (const key of ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Enter']) await desk.keyboard.press(key)
+      await expect.poll(lines).toContain('\x1b[1;2D\x1b[1;2C')
+    })
+    await paired(page)
+    await page.goto(`/#/s/${session}/screen`)
+    for (const key of ['Shift-Right', 'Shift-Left', 'Enter']) await keyOf(page, key).click()
+    await expect.poll(lines).toContain('\x1b[1;2C\x1b[1;2D')
+  } finally {
+    agent.stop()
+  }
+})
+
 test('opens the pane of an agent that shows no session yet, with keys to answer it and its prompt kept', async ({
   page,
 }) => {

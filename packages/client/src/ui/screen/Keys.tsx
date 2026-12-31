@@ -31,6 +31,12 @@ const arrows: Cap[] = [
 ]
 const stop: Cap = { key: 'C-c', name: 'Control-C', label: `${ctrl}C` }
 
+// Beside the line on either layout, for moving between a Codex question and its prompt.
+const shiftedArrows: Cap[] = [
+  { key: 'S-Left', name: 'Shift-Left', label: '⇧←' },
+  { key: 'S-Right', name: 'Shift-Right', label: '⇧→' },
+]
+
 // The keys a desk answers an agent's screen with, in one row: leaving and
 // moving, then erasing, choosing and entering, and ^C, which a second press
 // makes an agent quit, last.
@@ -222,9 +228,10 @@ export function KeyLine({
         }}
       />
       {text && !typing && <span class="kl-note">staged, not sent</span>}
+      {shiftedArrows.map((k) => c.canKey(k.key) && <KeyCap key={k.key} k={k} press={press} wait={wait} />)}
       <button
         type="submit"
-        class="key key-send"
+        class="key"
         aria-label="Type it and press Enter"
         title="Type it and press Enter"
         disabled={!!wait}

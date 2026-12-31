@@ -18,8 +18,8 @@ import (
 // NamedKeys are the keys tmag keys presses by tmux's names: what a person
 // answers an agent's dialog with, and moves and edits in its prompt with.
 var NamedKeys = []string{
-	"Enter", "Escape", "Tab", "BTab", "Up", "Down", "Left", "Right", "Home", "End", "PPage", "NPage",
-	"Space", "BSpace", "DC", "C-c", "C-d", "C-a", "C-e", "C-u", "C-w", "C-l",
+	"Enter", "Escape", "Tab", "BTab", "Up", "Down", "Left", "Right", "S-Left", "S-Right",
+	"Home", "End", "PPage", "NPage", "Space", "BSpace", "DC", "C-c", "C-d", "C-a", "C-e", "C-u", "C-w", "C-l",
 }
 
 // KeyNames are the keys tmag keys presses: the named keys, then each

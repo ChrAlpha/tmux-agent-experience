@@ -134,6 +134,7 @@ describe('typing', () => {
   // A computer that lists every key tmag types, and one that lists only some.
   const named = ['Enter', 'Escape', 'Tab', 'BTab', 'Up', 'Down', 'Left', 'Right', 'Home', 'End', 'PPage', 'NPage']
   named.push('Space', 'BSpace', 'DC', 'C-c', 'C-d', 'C-a', 'C-e', 'C-u', 'C-w', 'C-l')
+  named.push('S-Left', 'S-Right')
   const all = (key: string) => named.includes(key) || /^[!-~]$/.test(key)
   const some = (key: string) => ['Enter', 'Escape', 'C-c', 'y'].includes(key)
 
@@ -167,6 +168,14 @@ describe('typing', () => {
     ]
     for (const [k, name] of names) expect(typing(key(k), all, '', false), k).toEqual({ key: name })
     expect(typing(key('Tab', { shiftKey: true }), all, '', false)).toEqual({ key: 'BTab' })
+  })
+
+  it('keeps Shift on Left and Right even where the computer only types plain arrows', () => {
+    for (const arrow of ['Left', 'Right']) {
+      const shifted = key(`Arrow${arrow}`, { shiftKey: true })
+      expect(typing(shifted, all, '', false)).toEqual({ key: `S-${arrow}` })
+      expect(typing(shifted, (k) => k === arrow, '', false)).toBeUndefined()
+    }
   })
 
   it('types with Ctrl what a terminal does, and leaves ^C over a selection to copy it', () => {

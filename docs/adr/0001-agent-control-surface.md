@@ -112,7 +112,8 @@ keeps talking to agents through the verbs.
   first. The check narrows that to the time between two tmux commands; it
   does not close it.
 - **A small vocabulary.** Text is a bracketed paste, its control characters
-  removed, without Enter; keys are Enter, Escape, Tab, BTab, the arrows,
+  removed, without Enter. Keys are Enter, Escape, Tab, BTab, the arrows,
+  S-Left and S-Right (to move between a Codex question and its prompt),
   Home, End, PPage, NPage, Space, BSpace, DC, C-c, C-d, C-a, C-e, C-u, C-w
   and C-l, and any one printable ASCII character but space, at most 32,
   after at most 4 KiB of text. A character is pressed by its code (tmux's
