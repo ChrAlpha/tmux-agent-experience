@@ -147,6 +147,42 @@ func TestCodexTurns(t *testing.T) {
 		[]Turn{{ID: "t1", Prompts: []Prompt{}, Reply: "all done"}, {ID: "t2", Prompts: []Prompt{{Text: "second"}}}})
 }
 
+func TestCodexDelegatedPrompts(t *testing.T) {
+	output := func(namespace, name, kind, body string) string {
+		t.Helper()
+		item := map[string]any{"type": "FunctionCallOutput", "namespace": namespace, "name": name, "output": body}
+		if kind != "" {
+			item["kind"] = kind
+		}
+		b, err := json.Marshal(item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return `{"type":"event_msg","payload":{"type":"item_completed","turn_id":"t1","item":` + string(b) + `}}`
+	}
+	const envelope = "<codex_delegation>\n  <source_thread_id>source-task</source_thread_id>\n  <input>Check &lt;x&gt; &amp; &amp;lt;\nplease</input>\n</codex_delegation>"
+	const message = "[tmag] From pi s1, another agent. No answer needed.\n<x> &lt;"
+	const notice = "[tmag] Notice: pi s1 ended without answering your prompt. No answer needed."
+	lines := []string{codexStarted1,
+		output("codex_tui", "send_message_to_thread", "delegation", envelope),
+		output("codex_tui", "send_message_to_thread", "tool_result", envelope),
+		output("other", "send_message_to_thread", "", envelope),
+		output("codex_app", "create_thread", "automation", "scheduled task"),
+		output("codex_app", "create_thread", "", "ordinary result"),
+		codexAsk1,
+		output("tmag", "send", "delegation", message),
+		output("tmag", "send", "delegation", notice),
+		output("tmag", "send", "", notice),
+		output("tmag", "send", "", message),
+		output("codex_app", "create_thread", "", envelope),
+		codexDone1}
+	native := Prompt{From: "codex source-task", Text: "Check <x> & &lt;\nplease"}
+	peer := Prompt{From: "peer", Text: message}
+	own := Prompt{From: "tmag", Text: notice}
+	want := Turn{ID: "t1", Prompts: []Prompt{native, {Text: "first"}, peer, own, own, peer, native}, Reply: "all done"}
+	same(t, "delegations mixed with user input and tool results", turnsOf(t, CodexRollout, 1, lines...), []Turn{want})
+}
+
 func TestPiTurns(t *testing.T) {
 	lines := []string{piHeader, piModel, piSystem, piPrompt1, piReply1, piPrompt2, piCall, piResult, piFinal, piCustom}
 	want := []Turn{

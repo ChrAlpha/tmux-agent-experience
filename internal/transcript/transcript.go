@@ -70,10 +70,10 @@ type Turn struct {
 	EarlierUpdates int      `json:"earlier_updates,omitempty"`
 }
 
-// Prompt is a prompt a turn was given. From is who sent it when the
-// transcript names someone other than the person: peer for another
-// session's message, task for a background task's notice. A prompt an agent
-// sent through tmag starts with the line tmag wrote for it.
+// Prompt is a prompt a turn was given. From labels a source other than the
+// person: peer for another session, "codex ID" for a named source thread,
+// tmag for its own notice and task for a background task's notice. An
+// agent's prompt through tmag keeps the first line tmag wrote for it.
 type Prompt struct {
 	Text string `json:"text"`
 	From string `json:"from,omitempty"`

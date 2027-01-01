@@ -252,15 +252,23 @@ func (c *Client) ThreadStatus(ctx context.Context, thread string) (string, error
 	return out.Thread.Status.Type, nil
 }
 
-// StartTurn submits text to a thread and returns the turn it went to. On a
-// busy thread the daemon steers the active turn instead of starting one.
-func (c *Client) StartTurn(ctx context.Context, thread, text string) (string, error) {
+// StartTurn submits a person's input or a delegation and returns the turn
+// it went to. A delegation keeps tool authority in the model's context.
+func (c *Client) StartTurn(ctx context.Context, thread, text string, delegated bool) (string, error) {
 	var out struct {
 		Turn struct {
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
-	params := map[string]any{"threadId": thread, "input": []map[string]string{{"type": "text", "text": text}}}
+	params := map[string]any{"threadId": thread}
+	if delegated {
+		params["input"] = []any{}
+		params["toolOutput"] = map[string]any{
+			"namespace": "tmag", "name": "send", "kind": "delegation", "retain": true, "output": text,
+		}
+	} else {
+		params["input"] = []map[string]string{{"type": "text", "text": text}}
+	}
 	if err := c.Call(ctx, "turn/start", params, &out); err != nil {
 		return "", err
 	}

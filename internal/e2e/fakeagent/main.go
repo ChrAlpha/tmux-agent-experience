@@ -926,13 +926,18 @@ func writeTurn(agent, session, path, turn, prompt, answer string) {
 		entry = map[string]any{"type": "assistant", "isSidechain": false, "message": map[string]any{"id": "msg-" + turn, "role": "assistant",
 			"model": "fake", "stop_reason": "end_turn", "content": []map[string]string{{"type": "text", "text": answer}}}}
 	case answer == "":
-		appendLine(path, map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": turn}})
-		entry = map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": turn,
-			"item": map[string]any{"type": "UserMessage", "id": "u" + turn, "content": []map[string]string{{"type": "text", "text": prompt}}}}}
+		writeCodexInput(path, turn, map[string]any{"type": "UserMessage", "id": "u" + turn,
+			"content": []map[string]string{{"type": "text", "text": prompt}}})
+		return
 	default:
 		entry = map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_complete", "turn_id": turn, "last_agent_message": answer}}
 	}
 	appendLine(path, entry)
+}
+
+func writeCodexInput(path, turn string, item map[string]any) {
+	appendLine(path, map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": turn}})
+	appendLine(path, map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": turn, "item": item}})
 }
 
 // writeUpdate appends a message the agent writes on its way in turn, which
@@ -1652,7 +1657,7 @@ func (d *fakeDaemon) run(payload map[string]any) {
 	case "SessionStart", "Stop", "Interrupt":
 		d.status[thread] = "idle"
 		delete(d.turns, thread)
-	case "UserPromptSubmit":
+	case "UserPromptSubmit", "PreModelRequest":
 		d.status[thread], d.turns[thread] = "active", turn
 	case "PreToolUse":
 		tool, _ := payload["tool_name"].(string)
@@ -1729,10 +1734,19 @@ func (d *fakeDaemon) serve() {
 
 func (d *fakeDaemon) answer(c *svctest.Conn, m svctest.Message) {
 	var p struct {
-		ThreadID string `json:"threadId"`
-		TurnID   string `json:"turnId"`
+		ThreadID   string `json:"threadId"`
+		TurnID     string `json:"turnId"`
+		ToolOutput *struct {
+			Namespace, Name, Kind, Output string
+			Retain                        bool
+		} `json:"toolOutput"`
+		Input          []struct{ Type, Text string } `json:"input"`
+		ExpectedTurnID string                        `json:"expectedTurnId"`
 	}
-	_ = json.Unmarshal(m.Params, &p)
+	if err := json.Unmarshal(m.Params, &p); err != nil && m.Method != "" {
+		_ = c.Fail(m.ID, err.Error())
+		return
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	switch m.Method {
@@ -1765,7 +1779,18 @@ func (d *fakeDaemon) answer(c *svctest.Conn, m svctest.Message) {
 		}
 		_ = c.Reply(m.ID, map[string]any{"thread": map[string]any{"id": p.ThreadID, "status": map[string]string{"type": st}}})
 	case "turn/start":
-		prompt := inputText(m.Params)
+		output := p.ToolOutput
+		var prompt string
+		switch {
+		case output == nil && len(p.Input) == 1 && p.Input[0].Type == "text":
+			prompt = p.Input[0].Text
+		case output != nil && p.Input != nil && len(p.Input) == 0 && output.Namespace == "tmag" &&
+			output.Name == "send" && output.Kind == "delegation" && output.Retain:
+			prompt = output.Output
+		default:
+			_ = c.Fail(m.ID, "expected text input or a retained tmag delegation")
+			return
+		}
 		d.record(p.ThreadID, prompt)
 		if turn, busy := d.turns[p.ThreadID]; busy {
 			_ = c.Reply(m.ID, map[string]any{"turn": map[string]string{"id": turn}}) // joins the active turn
@@ -1773,8 +1798,14 @@ func (d *fakeDaemon) answer(c *svctest.Conn, m svctest.Message) {
 		}
 		d.n = max(d.n, lastTurn(d.rollout(p.ThreadID), "turn-")) + 1
 		thread, turn := p.ThreadID, fmt.Sprintf("turn-%d", d.n)
-		writeTurn("codex", thread, d.rollout(thread), turn, prompt, "")
-		d.run(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": thread, "turn_id": turn})
+		if output != nil {
+			writeCodexInput(d.rollout(thread), turn, map[string]any{"type": "FunctionCallOutput", "id": "fco_" + turn,
+				"namespace": output.Namespace, "name": output.Name, "kind": output.Kind, "output": prompt})
+			d.run(map[string]any{"hook_event_name": "PreModelRequest", "session_id": thread, "turn_id": turn, "kind": "sampling"})
+		} else {
+			writeTurn("codex", thread, d.rollout(thread), turn, prompt, "")
+			d.run(map[string]any{"hook_event_name": "UserPromptSubmit", "session_id": thread, "turn_id": turn})
+		}
 		_ = c.Reply(m.ID, map[string]any{"turn": map[string]string{"id": turn}})
 		stop := func() {
 			if d.turns[thread] == turn {
@@ -1792,16 +1823,16 @@ func (d *fakeDaemon) answer(c *svctest.Conn, m svctest.Message) {
 			stop()
 		})
 	case "turn/steer":
-		var steer struct {
-			ExpectedTurnID string `json:"expectedTurnId"`
-		}
-		_ = json.Unmarshal(m.Params, &steer)
-		current, busy := d.turns[p.ThreadID]
-		if !busy || current != steer.ExpectedTurnID {
-			_ = c.Fail(m.ID, fmt.Sprintf("expected active turn id %s but found %s", steer.ExpectedTurnID, current))
+		if p.ToolOutput != nil || len(p.Input) != 1 || p.Input[0].Type != "text" {
+			_ = c.Fail(m.ID, "expected text input for steer")
 			return
 		}
-		d.record(p.ThreadID, inputText(m.Params))
+		current, busy := d.turns[p.ThreadID]
+		if !busy || current != p.ExpectedTurnID {
+			_ = c.Fail(m.ID, fmt.Sprintf("expected active turn id %s but found %s", p.ExpectedTurnID, current))
+			return
+		}
+		d.record(p.ThreadID, p.Input[0].Text)
 		_ = c.Reply(m.ID, map[string]string{"turnId": current})
 	case "turn/interrupt":
 		if d.turns[p.ThreadID] != p.TurnID {
@@ -1816,19 +1847,6 @@ func (d *fakeDaemon) answer(c *svctest.Conn, m svctest.Message) {
 	default:
 		_ = c.Fail(m.ID, "unknown method "+m.Method)
 	}
-}
-
-// inputText is the text a turn/start request adds.
-func inputText(params json.RawMessage) string {
-	var in struct {
-		Input []struct {
-			Text string `json:"text"`
-		} `json:"input"`
-	}
-	if json.Unmarshal(params, &in) != nil || len(in.Input) == 0 {
-		return ""
-	}
-	return in.Input[0].Text
 }
 
 // record writes what the daemon received for a thread to FAKE_OUT.

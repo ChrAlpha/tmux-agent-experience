@@ -458,9 +458,10 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   user entry with an `origin`, a peer message a meta entry whose
   `origin.kind` is `peer`, a message that arrives while a turn runs a
   `queued_command` attachment, and a paste the prompt box folded written
-  between `pasted_content` tags), Codex 0.174's rollout (every event with
-  its time and its `turn_id`: `task_started`, a `UserMessage` item for each
-  prompt, an `AgentMessage` item of the `commentary` phase for each update,
+  between `pasted_content` tags), Codex 0.180's rollout (every event with
+  its time and its `turn_id`: `task_started`, a `UserMessage` for user input
+  or a `FunctionCallOutput` for a delegation, including steers, an
+  `AgentMessage` item of the `commentary` phase for each update,
   and `task_complete` with `last_agent_message` or `turn_aborted`; an
   interrupted turn's items may complete inside the next turn), and Pi
   1.7.0's and oh-my-pi 18.18.6's session files (an entry per message, each

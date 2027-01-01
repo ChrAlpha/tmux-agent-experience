@@ -202,7 +202,7 @@ func TestDecodeBoundsWhatItKeeps(t *testing.T) {
 	}
 	payload := `{"hook_event_name":"Stop","session_id":"s1","cwd":"/` + strings.Repeat("d", MaxPath) + `",` +
 		`"transcript_path":"/t.jsonl","inbox":"/` + strings.Repeat("i", MaxPath) + `",` +
-		`"tool_name":"` + long + `","prompt_id":"` + long + `",` +
+		`"tool_name":"` + long + `","prompt_id":"` + long + `","kind":"` + long + `",` +
 		`"reason":"` + long + `","stop_reason":"` + long + `","mode":"` + long + `","error":"` + long + `","trigger":"` + long + `",` +
 		`"background_tasks":[` + strings.Join(tasks, ",") + `]}`
 	p, err := Decode([]byte(payload))
@@ -216,7 +216,7 @@ func TestDecodeBoundsWhatItKeeps(t *testing.T) {
 	if err != nil || inboxed.Inbox != "/tmp/pi.sock" {
 		t.Errorf("inbox %q: %v", inboxed.Inbox, err)
 	}
-	for _, f := range []string{p.ToolName, p.PromptID, p.Reason, p.StopReason, p.Mode, p.Error, p.Trigger, (*p.BackgroundTasks)[0].ID} {
+	for _, f := range []string{p.ToolName, p.PromptID, p.Reason, p.StopReason, p.Mode, p.Error, p.Trigger, p.RequestKind, (*p.BackgroundTasks)[0].ID} {
 		if len(f) > MaxName || !utf8.ValidString(f) || !strings.HasPrefix(long, f) {
 			t.Errorf("a name was not cut cleanly: %d bytes", len(f))
 		}

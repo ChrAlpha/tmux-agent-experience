@@ -1157,8 +1157,7 @@ func TestCodexDaemonCarriesSendAndInterrupt(t *testing.T) {
 	t.Setenv("FAKE_TURN_MS", "20000")
 	h := start(t)
 	f := h.follow()
-	d := h.daemon()
-	d.hook(map[string]any{"hook_event_name": "SessionStart", "session_id": sidC, "source": "startup"})
+	d := threads(h, sidC, sidD)
 	s := h.waitSession(sidC, "idle")
 	if !slices.Equal(s.Capabilities, []string{"send", "interrupt", "answer"}) {
 		t.Fatalf("daemon session capabilities = %v", s.Capabilities)
@@ -1199,6 +1198,9 @@ func TestCodexDaemonCarriesSendAndInterrupt(t *testing.T) {
 	}
 	if r := h.tmag("", "send", sidC[:8], "stale"); r.code != 3 || !strings.Contains(r.out, "refused (changed)") || !strings.Contains(r.out, "next: run tmag list and decide again") {
 		t.Fatalf("send with a stale turn: %d %s", r.code, r.out)
+	}
+	if r := d.tool(sidD, "send", sidC, "stale"); r.code != 3 || !strings.Contains(r.out, "refused (changed)") {
+		t.Fatalf("agent send with a stale turn: %d %s", r.code, r.out)
 	}
 	if out, _ := os.ReadFile(d.out); strings.Contains(string(out), sidC+" stale") {
 		t.Fatalf("the daemon took a stale steer: %s", out)
@@ -2411,6 +2413,13 @@ func TestDaemonThreadsActOnEachOther(t *testing.T) {
 	if r := d.tool(sidC, "read", sidD[:8], "--last"); r.code != 0 || r.out != "answered: hello\n" {
 		t.Fatalf("read --last from C: %d %q", r.code, r.out)
 	}
+	if got := h.eventNames(sidD); !strings.HasSuffix(got, "Send:idle PreModelRequest:working Stop:idle") {
+		t.Fatalf("D's delegation: %s", got)
+	}
+	if r := d.tool(sidC, "read", sidD, "--turns", "1"); r.code != 0 ||
+		r.out != "> (peer) [tmag] From codex "+sidC+", another agent. Answer in your final message.\n> hello\nanswered: hello\n" {
+		t.Fatalf("D's delegated prompt: %d %q", r.code, r.out)
+	}
 	// C asked for D's answer in its final message, not for a reply; C asks
 	// for one, and D replies.
 	if r := d.tool(sidD, "reply", sidC[:8], "thanks"); r.code != 3 || !strings.Contains(r.out, "refused (unasked)") {
@@ -2425,6 +2434,9 @@ func TestDaemonThreadsActOnEachOther(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(d.out); !strings.Contains(string(got), sidC+" [tmag] Reply from codex "+sidD+", another agent, to your prompt. Do not reply to it.\nthanks\n") {
 		t.Fatalf("C received %q", got)
+	}
+	if got := h.eventNames(sidC); !strings.Contains(got, "Send: PreModelRequest:working") {
+		t.Fatalf("C's reply: %s", got)
 	}
 }
 
