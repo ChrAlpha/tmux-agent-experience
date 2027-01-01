@@ -55,7 +55,11 @@ func (item codexItem) delegation() (Prompt, bool) {
 			return Prompt{From: "codex " + source, Text: codexUnescape.Replace(input)}, true
 		}
 	}
-	return Prompt{From: "peer", Text: text}, item.Kind == "delegation" || (item.Namespace == "tmag" && item.Name == "send")
+	tmag := item.Namespace == "tmag" && item.Name == "send"
+	if tmag && strings.HasPrefix(text, "[tmag] Notice: ") {
+		return Prompt{From: "tmag", Text: text}, true
+	}
+	return Prompt{From: "peer", Text: text}, tmag || item.Kind == "delegation"
 }
 
 // decode reads b into l, if b is an event that names a turn.

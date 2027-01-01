@@ -357,6 +357,10 @@ func TestAsksAcrossTheCodexDaemon(t *testing.T) {
 	h.waitSession(sidD, "idle")
 	d.hook(map[string]any{"hook_event_name": "SessionEnd", "session_id": sidD})
 	readEventually(t, d.out, "[tmag] Notice: codex "+sidD+" ended without answering your prompt")
+	h.eventually("the notice in C's history is from tmag", func() bool {
+		r := h.tmag("", "read", sidC, "--turns", "1")
+		return r.code == 0 && strings.HasPrefix(r.out, "> (tmag) [tmag] Notice: codex "+sidD)
+	})
 	h.waitSession(sidC, "idle")
 	f.agrees(h)
 }

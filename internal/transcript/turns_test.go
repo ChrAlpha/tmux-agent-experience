@@ -162,6 +162,7 @@ func TestCodexDelegatedPrompts(t *testing.T) {
 	}
 	const envelope = "<codex_delegation>\n  <source_thread_id>source-task</source_thread_id>\n  <input>Check &lt;x&gt; &amp; &amp;lt;\nplease</input>\n</codex_delegation>"
 	const message = "[tmag] From pi s1, another agent. No answer needed.\n<x> &lt;"
+	const notice = "[tmag] Notice: pi s1 ended without answering your prompt. No answer needed."
 	lines := []string{codexStarted1,
 		output("codex_tui", "send_message_to_thread", "delegation", envelope),
 		output("codex_tui", "send_message_to_thread", "tool_result", envelope),
@@ -170,11 +171,15 @@ func TestCodexDelegatedPrompts(t *testing.T) {
 		output("codex_app", "create_thread", "", "ordinary result"),
 		codexAsk1,
 		output("tmag", "send", "delegation", message),
-		output("tmag", "send", "", "older daemon"),
+		output("tmag", "send", "delegation", notice),
+		output("tmag", "send", "", notice),
+		output("tmag", "send", "", message),
 		output("codex_app", "create_thread", "", envelope),
 		codexDone1}
 	native := Prompt{From: "codex source-task", Text: "Check <x> & &lt;\nplease"}
-	want := Turn{ID: "t1", Prompts: []Prompt{native, {Text: "first"}, {From: "peer", Text: message}, {From: "peer", Text: "older daemon"}, native}, Reply: "all done"}
+	peer := Prompt{From: "peer", Text: message}
+	own := Prompt{From: "tmag", Text: notice}
+	want := Turn{ID: "t1", Prompts: []Prompt{native, {Text: "first"}, peer, own, own, peer, native}, Reply: "all done"}
 	same(t, "delegations mixed with user input and tool results", turnsOf(t, CodexRollout, 1, lines...), []Turn{want})
 }
 
