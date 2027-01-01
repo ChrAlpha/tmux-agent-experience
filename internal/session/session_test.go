@@ -233,6 +233,37 @@ func TestClaudeBackgroundWorkerOutlivesTheTurn(t *testing.T) {
 	}
 }
 
+func TestCodexDelegationStartsAtSampling(t *testing.T) {
+	rec := Record{Agent: proc.Codex, ID: "s1", Main: adapter.Idle, Turn: "previous", Sent: t0}
+	rec.Owe(eventlog.Actor{Agent: proc.Claude, Session: "a1"}, eventlog.OweFinal, 1, t0)
+	sample := func(fields string) {
+		t.Helper()
+		p, err := adapter.Decode([]byte(`{"hook_event_name":"PreModelRequest","session_id":"s1",` + fields + `}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec, _ = Apply(rec, adapter.Map(proc.Codex, p), t0.Add(time.Second))
+	}
+	sample(`"turn_id":"sub","agent_id":"worker","kind":"sampling"`)
+	sample(`"turn_id":"compact","kind":"background_compaction"`)
+	if rec.Turn != "previous" || rec.State() != adapter.Idle || rec.Sent.IsZero() {
+		t.Fatalf("unrelated work confirmed delivery: %+v", rec)
+	}
+	sample(`"turn_id":"next","kind":"sampling"`)
+	is(t, rec, adapter.Working, "")
+	if rec.Turn != "next" || !rec.Sent.IsZero() || len(rec.Owes) != 1 || rec.Owes[0].Turn != "next" {
+		t.Fatalf("delegation did not bind its turn: %+v", rec)
+	}
+	rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Idle, Turn: "next"}, t0.Add(time.Minute))
+	if !Collected(rec.Answered, "next", rec.Kind()) || len(rec.Owes) != 0 {
+		t.Fatalf("delegated answer was not collected: %+v", rec)
+	}
+	sample(`"turn_id":"next","kind":"sampling"`)
+	is(t, rec, adapter.Idle, "")
+	sample(`"turn_id":"legacy"`)
+	is(t, rec, adapter.Working, "")
+}
+
 func TestCodexSubagentOutlivesTheTurn(t *testing.T) {
 	// Codex 0.166: the main agent's Stop arrives before SubagentStart, and
 	// lists no background work.

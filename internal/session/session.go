@@ -611,6 +611,13 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 	main := tr.Call.Agent == "" && tr.Prompt.Agent == ""
 	ended := cur.Turn // the turn an idle report ends
 
+	// Codex starts a delegated turn without UserPromptSubmit. Its first
+	// main sampling request confirms the turn. Further samples only settle
+	// the preceding step, even if a late one arrives after Stop.
+	if tr.Action == adapter.Settle && tr.State == adapter.Working && tr.Turn != cur.Turn {
+		tr.Action, tr.KeepSubagents = adapter.Set, true
+	}
+
 	switch tr.Action {
 	case adapter.Set:
 		// Stop and UserPromptSubmit run synchronously, so they arrive in turn

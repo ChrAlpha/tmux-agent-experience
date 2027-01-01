@@ -85,6 +85,8 @@ type Payload struct {
 	PermissionMode string `json:"permission_mode"`
 	// Trigger says why a compaction started: "manual" or "auto".
 	Trigger string `json:"trigger"`
+	// RequestKind distinguishes Codex sampling from compaction.
+	RequestKind string `json:"kind"`
 	// Error is why a turn failed, as StopFailure names it.
 	Error string `json:"error"`
 	// TranscriptPath is where the agent writes the session's transcript: a
@@ -145,7 +147,7 @@ func (p *Payload) bound() {
 			*f = ""
 		}
 	}
-	for _, f := range []*string{&p.HookEventName, &p.SessionID, &p.Source, &p.Reason, &p.StopReason, &p.Mode, &p.PromptID, &p.TurnID, &p.AgentID, &p.ToolName, &p.ToolUseID, &p.NotificationType, &p.Trigger, &p.Error} {
+	for _, f := range []*string{&p.HookEventName, &p.SessionID, &p.Source, &p.Reason, &p.StopReason, &p.Mode, &p.PromptID, &p.TurnID, &p.AgentID, &p.ToolName, &p.ToolUseID, &p.NotificationType, &p.Trigger, &p.RequestKind, &p.Error} {
 		*f = cut(*f)
 	}
 	switch p.PermissionMode {
@@ -496,9 +498,16 @@ func mapCodex(p Payload) Transition {
 		// Codex reports successful calls only.
 		return finish(p)
 	case "PreModelRequest":
-		// The agent asks the model again: whatever it asked the user is
-		// settled. Calls moved to a background terminal may still run.
-		return settle(p)
+		// Codex 0.167 reported sampling without a kind. Compaction has
+		// its own hooks and says nothing about the main turn's progress.
+		if p.RequestKind != "" && p.RequestKind != "sampling" {
+			return Transition{}
+		}
+		tr := settle(p)
+		if p.AgentID == "" && p.TurnID != "" {
+			tr.State = Working
+		}
+		return tr
 	case "SubagentStart":
 		return spawn(p)
 	case "SubagentStop":

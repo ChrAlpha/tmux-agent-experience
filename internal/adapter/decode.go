@@ -103,6 +103,7 @@ func (p *Payload) textField(key []byte) *string {
 		{"notification_type", &p.NotificationType},
 		{"permission_mode", &p.PermissionMode},
 		{"trigger", &p.Trigger},
+		{"kind", &p.RequestKind},
 		{"error", &p.Error},
 		{"transcript_path", &p.TranscriptPath},
 		{"inbox", &p.Inbox},
