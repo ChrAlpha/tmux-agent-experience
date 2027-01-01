@@ -1,4 +1,5 @@
 import './Changes.css'
+import type { RefObject } from 'preact'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { Failure } from '../../api'
 import { treeOf } from '../../attention'
@@ -29,12 +30,65 @@ import { flash, fleeting, Patch, type Source, Stale, sentence, sessionOf, stop, 
 // quoted. The person writes one comment at a time; it is kept in the tab
 // until it is added or cancelled, whatever becomes of its file.
 
+// The read count before Changes last asked for a session's changes: a
+// successful read after it proves what changesOf holds is from this report.
+const readSince = new WeakMap<Session, number>()
+
+/** Whether a session's changes were read cleanly since it last reported, so that they are what its last turn left. */
+export function isRead(c: Computer, s: Session): boolean {
+  const since = readSince.get(s)
+  if (since === undefined) return false
+  const read = c.changesOf(s.id).value
+  return !!read.value && !read.error && (read.began ?? 0) > since
+}
+
 /** A session's Changes lens: what its directory changed, read again at each report of the session. */
 export function ChangesLens({ c, s }: { c: Computer; s: Session }) {
   const id = s.id
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each report of the session reads its changes again
-  useEffect(() => c.loadChanges(id), [c, id, s])
+  useEffect(() => {
+    if (!readSince.has(s)) readSince.set(s, c.begun)
+    c.loadChanges(id)
+  }, [c, id, s])
   return <Changes src={{ c, where: id, stamp: s }} />
+}
+
+// placeOf names a list of changes by its computer and where it is read, for
+// what the page keeps of it while another lens or page shows.
+const placeOf = ({ c, where }: Source) => `${c.name}\u0000${typeof where === 'string' ? where : where.dir}`
+
+// How far each list or file patch was scrolled, for as long as the page lives.
+const scrolled = new Map<string, number>()
+
+// Which files a desktop list had folded, whether its table of files is open,
+// and which base's commits were unfolded, by place, for as long as the page lives.
+const foldedOf = new Map<string, ReadonlySet<string>>()
+const tableOf = new Map<string, boolean>()
+const commitsOf = new Map<string, string | null>()
+
+// What a phone showed of each list of changes: the file it opened, if one,
+// and how far the list itself was scrolled then.
+const shownOf = new Map<string, { file: string | null; left: number }>()
+
+// useScrolled keeps how far what scrolls a list or patch is, and puts it
+// back there as it shows again. On a phone the page makes room for the bar
+// at its foot only once drawn: on the next frame its end is where it was.
+function useScrolled(list: RefObject<HTMLElement | null>, key: string) {
+  useLayoutEffect(() => {
+    const scroller = list.current?.closest<HTMLElement>('.lens-pane, .p-body')
+    if (!scroller) return
+    const at = scrolled.get(key) ?? 0
+    const put = () => {
+      scroller.scrollTop = at
+    }
+    put()
+    const frame = requestAnimationFrame(put)
+    const keep = () => scrolled.set(key, scroller.scrollTop)
+    scroller.addEventListener('scroll', keep, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      scroller.removeEventListener('scroll', keep)
+    }
+  }, [list, key])
 }
 
 /**
@@ -59,7 +113,7 @@ export function DirChanges({ c, dir }: { c: Computer; dir: string }) {
 }
 
 // Changes is a list of changes as it reads: being read, not read, or what
-// it holds, with what the person said of it.
+// it holds, with what the person said of it, scrolled to where they left it.
 function Changes({ src }: { src: Source }) {
   const { c, where } = src
   const id = sessionOf(src)
@@ -125,14 +179,25 @@ interface Shown {
 function Desk({ src, files, base, truncated, writing, unlisted, empty }: Shown) {
   const { c } = src
   const id = sessionOf(src)
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
-  const [table, setTable] = useState(true)
+  const place = placeOf(src)
+  const [folded, setFolded] = useState<ReadonlySet<string>>(() => foldedOf.get(place) ?? new Set())
+  const [table, setTable] = useState(() => tableOf.get(place) ?? true)
   const root = useRef<HTMLDivElement>(null)
+  useScrolled(root, place)
+  const updateFolded = (next: ReadonlySet<string>) => {
+    foldedOf.set(place, next)
+    setFolded(next)
+  }
+  const toggleTable = () => {
+    const next = !table
+    tableOf.set(place, next)
+    setTable(next)
+  }
   const apart = writing && (folded.has(writing.file) || !files.some((f) => f.path === writing.file))
   // to brings a file's head to the top of what scrolls, its patch unfolded,
   // and the keyboard to it.
   const to = (path: string) => {
-    if (folded.has(path)) setFolded(without(folded, path))
+    if (folded.has(path)) updateFolded(without(folded, path))
     requestAnimationFrame(() => {
       const head = root.current?.querySelector<HTMLElement>(`.dfile-h[data-file="${CSS.escape(path)}"]`)
       const scroller = head?.closest<HTMLElement>('.lens-pane, .p-body')
@@ -150,7 +215,7 @@ function Desk({ src, files, base, truncated, writing, unlisted, empty }: Shown) 
       <Unlisted said={unlisted} />
       {files.length > 1 && (
         <nav class="toc" aria-label="Files">
-          <button class="toc-h" type="button" aria-expanded={table} onClick={() => setTable(!table)}>
+          <button class="toc-h" type="button" aria-expanded={table} onClick={toggleTable}>
             <Icon name="chev-r" size="sm" />
             Files
           </button>
@@ -172,7 +237,7 @@ function Desk({ src, files, base, truncated, writing, unlisted, empty }: Shown) 
           f={f}
           base={base}
           folded={folded.has(f.path)}
-          fold={() => setFolded(folded.has(f.path) ? without(folded, f.path) : new Set(folded).add(f.path))}
+          fold={() => updateFolded(folded.has(f.path) ? without(folded, f.path) : new Set(folded).add(f.path))}
         />
       ))}
       {!files.length && <Empty title={empty} icon="check" />}
@@ -236,34 +301,48 @@ function DeskFile({
 
 // Phone is a list of changes on a phone: its head, its commits, and its
 // files, each of which opens on a page of its own, with the way back to the
-// list and on to the files beside it, which sticks over its patch. The
-// file of the comment being written opens at first.
+// list and on to the files beside it, which sticks over its patch. What
+// showed last shows again; at first, the file of the comment being written.
 function Phone({ src, files, base, truncated, writing, unlisted, empty }: Shown) {
   const { c } = src
   const id = sessionOf(src)
-  const [open, setOpen] = useState<string | null>(writing?.file ?? null)
+  const place = placeOf(src)
+  const last = shownOf.get(place)
+  const [open, setOpen] = useState<string | null>(last ? last.file : (writing?.file ?? null))
   const root = useRef<HTMLDivElement>(null)
   // Where the list was scrolled to, for the way back to it.
-  const left = useRef(0)
+  const left = useRef(last?.left ?? scrolled.get(place) ?? 0)
   const at = open === null ? -1 : files.findIndex((f) => f.path === open)
   const f = files[at]
+  // Clear a remembered selection once its file is gone so a later reappear
+  // does not silently open it over the list.
+  useEffect(() => {
+    if (open === null || f) return
+    shownOf.set(place, { file: null, left: left.current })
+    setOpen(null)
+  }, [place, open, f])
+  const scrollKey = f ? `${place}\u0000${f.path}` : place
+  useScrolled(root, scrollKey)
   // The file the person moved from, once they moved: the list's is none.
   const from = useRef<string | null | undefined>(undefined)
   const go = (path: string | null) => {
     const scroller = root.current?.closest<HTMLElement>('.lens-pane, .p-body')
-    if (scroller && !f) left.current = scroller.scrollTop
+    if (scroller && !f) {
+      left.current = scroller.scrollTop
+      scrolled.set(place, left.current)
+    }
+    if (path !== null) scrolled.set(`${place}\u0000${path}`, 0)
+    else scrolled.set(place, left.current)
     from.current = f?.path ?? null
+    shownOf.set(place, { file: path, left: left.current })
     setOpen(path)
   }
-  // A file opens at its top, and the list where it was left; the keyboard
-  // goes to the way back from a file opened from the list, back to the row
-  // of the file left for the list, and stays on the way on to the next.
+  // The keyboard goes to the way back from a file opened from the list, back
+  // to the row of the file left for the list, and stays on the way on to the next.
   useLayoutEffect(() => {
     const was = from.current
     if (was === undefined) return
     from.current = undefined
-    const scroller = root.current?.closest<HTMLElement>('.lens-pane, .p-body')
-    if (scroller) scroller.scrollTop = f ? 0 : left.current
     if (!f) focusOn(root.current?.querySelector(`.frow[data-file="${CSS.escape(was ?? '')}"]`))
     else if (was === null || nowhere()) focusOn(root.current?.querySelector('.fs-back'))
   })
@@ -298,7 +377,7 @@ function Phone({ src, files, base, truncated, writing, unlisted, empty }: Shown)
   const n = files.length
   return (
     <div ref={root} class="ch-phone">
-      <div class="fswitch glass">
+      <div class="fswitch">
         <Button kind="plain" size="sm" icon="chev-l" class="fs-back" onClick={() => go(null)}>
           {n} file{n === 1 ? '' : 's'}
         </Button>
@@ -348,11 +427,17 @@ function Head({
 }) {
   const { c } = src
   const id = sessionOf(src)
+  const place = placeOf(src)
   const desk = wide.value
   // The commits show unfolded for the base they were unfolded for.
-  const [unfolded, setUnfolded] = useState<string | null>(null)
+  const [unfolded, setUnfolded] = useState<string | null>(() => commitsOf.get(place) ?? null)
   const made = base ? base.commits.length + (base.earlier_commits ?? 0) : 0
   const shown = !!base && unfolded === base.ref
+  const toggleCommits = () => {
+    const next = shown ? null : (base?.ref ?? null)
+    commitsOf.set(place, next)
+    setUnfolded(next)
+  }
   const all = totals(files)
   const n = files.length
   const ask = c.askedOf(src.where).value
@@ -363,7 +448,7 @@ function Head({
       icon="commit"
       class={cls('ch-made', !desk && 'pch-commits')}
       aria-expanded={shown}
-      onClick={() => setUnfolded(shown ? null : (base?.ref ?? null))}
+      onClick={toggleCommits}
     >
       {made} commit{made === 1 ? '' : 's'}
       <Icon name="chev-d" size="sm" class="i-dim" />

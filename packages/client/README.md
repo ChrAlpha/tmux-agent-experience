@@ -15,12 +15,12 @@ contract, on its own origin under `/v2/`, and loads nothing from anywhere else.
 On a window 840 pixels wide and 560 tall or more, a laptop's or a tablet's,
 the list of sessions stays at the left, what you open shows beside it, and
 a status line at the foot, in tmux's register, says which computers answer,
-counts what needs you, what failed, what works and what ended unseen, and
+counts sessions **asking**, **failed**, **working** and **unseen**, and
 names the keys there are. Elsewhere, as on a phone, the page shows one page
 at a time, each sliding in over the one you left. Where the pointer is a
 finger, or on a phone, every target is 44 pixels and every field 16. It
-follows the system's light or dark appearance, reduced motion and forced
-colours.
+uses solid matte surfaces in both light and dark and follows the system's
+appearance, reduced motion and forced colours.
 
 - **Now**: every session tmag knows on each computer the page works with,
   kept current by each computer's `/v2/watch`, each a row: a mark of what it
@@ -40,8 +40,10 @@ colours.
     yours to read, as tmag cannot tell whose it was. The title counts what
     needs you, and the page's icon carries a mark while something asks,
     another while turns only ended, as a tab or a window kept open beside
-    others shows it. **Review** at the foot of a phone's list, or `n`,
-    opens the first of them; deciding what it asks, or Next once you read
+    others shows it. Before you open a session beside the list, **Up next**
+    previews the first one waiting. Its reply stays unseen until you open
+    the session. **Review** there or at the foot of a phone's list, or `n`,
+    opens that session. Deciding what it asks, or Next once you read
     what it answered, goes on to the next, which rises in its place, until
     the review ends where it began.
   - Then the other sessions, as you group them, each right after the one
@@ -117,10 +119,14 @@ colours.
     comment` with the line quoted.
 
   What it asks shows in its turns, each request whole: a permission (its
-  command, edit or fields), a question (its options, and Other… for your
-  own answer), a plan (as Markdown). A bar at the foot decides one at a
-  time, the others a step away: Allow or Deny… (with a reason), Submit or
-  Decline…, Approve or Keep planning…. The bar takes no tap for a moment
+  command or edit and any extra fields), a question (its options, and
+  Other… for your own answer), a plan (as Markdown). A bar at the foot
+  decides one at a time, the others a step away. Allow, Submit and Approve
+  wait until the page has read the request's input. Deny and Decline take
+  one tap. For Claude Code, **Note** lets you give a reason instead, and
+  **Keep planning…** asks what to change. On **Screen** and **Changes**,
+  **Review request** (**Review** over a phone's keys) opens the whole
+  request and its controls in place. The bar takes no tap for a moment
   each time it comes to another request, so a tap meant for what was there
   decides nothing. One the page can no longer answer says so, and opens
   the screen where the agent still asks. Otherwise the foot is the box to
@@ -130,9 +136,10 @@ colours.
   or on a phone to each row, which Enter opens; `c` starts an agent, `[`
   shows or hides the list, and `?` on the status line lists them all. On a
   session, `1`, `2` and `3` show its Turns, Screen and Changes, `g` shows it
-  in tmux, and `/` goes to the box to prompt it, which Escape leaves; ⌘ or
-  Ctrl with Enter allows, submits or approves what it asks, with Backspace
-  denies it, and with Shift and Backspace denies it with a reason. On a
+  in tmux, and `/` goes to the box to prompt it, which Escape leaves.
+  In Turns or with the request expanded, ⌘ or Ctrl with Enter allows,
+  submits or approves it, with Backspace denies it, and with Shift and
+  Backspace opens the field for a note to Claude Code. On a
   Screen, `/` goes to the line over its keys, and `i` or a click gives the
   screen itself the keyboard, as its outline lights: what you press goes to
   the agent as tmag types it, Escape and Ctrl+C, D, A, E and U too (Ctrl+C

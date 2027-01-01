@@ -15,10 +15,18 @@
     gap: 6px;
     height: 30px;
     padding: 0 10px;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--t-meta);
+    font-weight: var(--w-semibold);
     color: var(--text-2);
-    letter-spacing: 0.005em;
+  }
+  .sec-h:not(.is-fold)::before,
+  .sec-t::before,
+  .se-eyebrow::before {
+    content: "";
+    flex: none;
+    width: 10px;
+    height: 1px;
+    background: var(--line-strong);
   }
   .sec-l {
     display: inline-flex;
@@ -29,15 +37,20 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .sec-rule {
+    flex: 1;
+    min-width: 12px;
+    height: 1px;
+    background: var(--line);
+  }
   .sec-n {
-    margin-left: auto;
-    font-weight: 500;
+    font-weight: var(--w-medium);
     color: var(--text-3);
   }
   .sec-on,
   .sec-health {
-    font-size: 11.5px;
-    font-weight: 450;
+    font-size: var(--t-micro);
+    font-weight: var(--w-normal);
     color: var(--text-3);
     white-space: nowrap;
   }
@@ -55,7 +68,7 @@
     flex: none;
     width: 22px;
     height: 22px;
-    border-radius: var(--r-cap);
+    border-radius: var(--r-2);
     color: var(--text-3);
     transition:
       background-color var(--d-1),
@@ -73,16 +86,15 @@
     transition-duration: 0s;
   }
   [data-density="coarse"] .sec-h {
-    height: 36px;
+    height: 44px;
     padding: 0 12px;
-    font-size: 13.5px;
   }
   [data-density="coarse"] .sec-plus {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
   }
-  [data-density="coarse"] :is(.sec-on, .sec-health) {
-    font-size: 12.5px;
+  [data-density="coarse"] .sec + .sec {
+    margin-top: 6px;
   }
   /* A head that folds its section is one button, as wide and tall as the
      head, which keeps its place whether the rows show or not. */
@@ -101,7 +113,7 @@
     width: 100%;
     height: 100%;
     padding: 0 10px;
-    border-radius: var(--r-3);
+    border-radius: var(--r-2);
     transition:
       background-color var(--d-1),
       color var(--d-1);
@@ -123,14 +135,33 @@
   .row {
     position: relative;
   }
-  .row-meta .dot {
-    margin: 0 1px;
+  .row + .row {
+    margin-top: 2px;
   }
-  .row-meta .br {
-    color: var(--text-2);
+  /* Reserve a short word for the state or tool, then share what remains.
+     A computer gets half the room of a branch. A tool may be longer than
+     the entire row, so keep its preceding request count independently. */
+  .row-meta {
+    display: flex;
+  }
+  .row-meta > :not(.dot, .tag) {
+    flex: 2 1 0;
+    max-width: max-content;
+  }
+  .row-meta > .meta-keep {
+    flex-basis: 7ch;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-meta > .meta-keep:has(+ .dot + .meta-keep) {
+    flex: none;
+  }
+  .row-meta > .meta-comp {
+    flex-grow: 1;
   }
   .row-time:empty {
-    min-width: 0;
+    display: none;
   }
   /* Another session it is tied to, on a line of its own that no other words
      cut: how, whole, and its name as its own row names it, cut as its
@@ -140,7 +171,7 @@
     align-items: center;
     gap: 4px;
     min-width: 0;
-    font-size: 12px;
+    font-size: var(--t-meta);
     line-height: 16px;
     color: var(--text-3);
     white-space: nowrap;
@@ -155,43 +186,52 @@
     color: var(--text-2);
   }
   [data-density="coarse"] .row-tie {
-    font-size: 13.5px;
     line-height: 18px;
   }
-  /* What a working agent wrote last, in its words, under what says it works. */
+  /* What a row's session asks, failed on or ended with, in a line, or what
+     it wrote last on its way, quieter than what waits on the person. */
   .row-word {
-    font-size: 12.5px;
-    line-height: 17px;
-    color: var(--text-2);
+    justify-self: start;
+    max-width: 100%;
+    font-size: var(--t-meta);
+    line-height: 18px;
+    color: var(--text-3);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  [data-density="coarse"] .row-word {
-    font-size: 14px;
-    line-height: 19px;
+  .row-word.is-code {
+    color: var(--text-1);
+  }
+  .row-word.is-code.mono {
+    margin-top: 2px;
+    padding: 2px 6px;
+    border-radius: var(--r-1);
+    background: var(--code-bg);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .row-word.is-failed {
+    color: var(--failed);
+  }
+  .row-word.is-unseen {
+    color: var(--text-2);
   }
 
   .row-more {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
     min-height: 40px;
     align-items: center;
   }
   .row-more .row-title {
-    font-size: 13px;
-    font-weight: 500;
+    font-size: var(--t-sub);
+    font-weight: var(--w-medium);
     color: var(--text-2);
   }
   .row-more .row-g {
     height: auto;
   }
-  .row-more .row-time {
-    line-height: inherit;
-  }
   [data-density="coarse"] .row-more {
     min-height: 48px;
-  }
-  [data-density="coarse"] .row-more .row-title {
-    font-size: 15px;
   }
 
   /* A place: its + sits over the row's end, beside the link, not in it. */
@@ -203,7 +243,7 @@
     align-self: start;
   }
   .row-br {
-    font-weight: 450;
+    font-weight: var(--w-normal);
     color: var(--text-3);
   }
   .row-path {
@@ -250,7 +290,7 @@
   .thread {
     position: absolute;
     left: 19.25px;
-    top: -14px;
+    top: -16px;
     bottom: 0;
     width: 14px;
     border-left: 1.5px solid var(--line-strong);
@@ -260,7 +300,7 @@
     content: "";
     position: absolute;
     left: 0;
-    top: calc(14px + 18px);
+    top: calc(16px + 18px);
     width: 8px;
     border-top: 1.5px solid var(--line-strong);
   }
@@ -270,9 +310,9 @@
   .inset:not(:has(+ .inset)) .thread {
     bottom: auto;
     width: 8px;
-    height: calc(14px + 18px);
+    height: calc(16px + 18px);
     border-bottom: 1.5px solid var(--line-strong);
-    border-bottom-left-radius: 7px;
+    border-bottom-left-radius: var(--r-2);
   }
   .inset:not(:has(+ .inset)) .thread::after {
     display: none;
@@ -309,6 +349,102 @@
   }
   .stage-empty .kbd {
     vertical-align: 1px;
+  }
+
+  /* What waits first, as its row shows it and more of it, before the person
+     opens it. */
+  .stage-triage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-3);
+    width: min(620px, 100%);
+    padding: var(--s-5) var(--s-6);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-3);
+    background: var(--raised);
+    text-align: left;
+  }
+  .stage-triage[data-need="blocked"] {
+    --need: var(--demand-text);
+  }
+  .se-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    font-family: var(--font-mono);
+    font-size: var(--t-meta);
+    font-weight: var(--w-semibold);
+    line-height: 16px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .se-eyebrow::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--line-strong);
+  }
+  .se-kind {
+    color: var(--need);
+  }
+  .se-eyebrow > .num {
+    font-weight: var(--w-normal);
+  }
+  .se-count {
+    order: 1;
+  }
+  .stage-triage .se-t {
+    margin: 0;
+    font-size: var(--t-heading);
+    line-height: 1.3;
+    color: var(--text-1);
+    overflow-wrap: anywhere;
+  }
+  .se-meta {
+    font-size: var(--t-sub);
+    color: var(--text-2);
+  }
+  /* Its room above and below is border, where nothing it holds is drawn: in
+     padding the top of the line after the last would show. */
+  .se-preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    padding: 0 var(--s-3);
+    border-block: var(--s-2) solid transparent;
+    border-radius: var(--r-2);
+    outline: 1px solid var(--line);
+    outline-offset: -1px;
+    background: var(--code-bg);
+    font-size: var(--t-sub);
+    line-height: 1.5;
+    color: var(--text-1);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .se-preview.is-code {
+    white-space: pre-wrap;
+  }
+  .stage-triage > .btn {
+    justify-self: start;
+  }
+  .se-next {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-width: 0;
+    padding-top: var(--s-3);
+    border-top: 1px solid var(--line);
+    font-size: var(--t-meta);
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .se-next > span:last-child {
+    min-width: 0;
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* ---------------------------------------------------------------- phone */

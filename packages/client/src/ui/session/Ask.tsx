@@ -10,15 +10,18 @@ import {
   described,
   type Excerpt,
   excerpt,
+  extras,
   fields,
   pick,
   plan,
   type Question,
+  risky,
   shown,
   unanswerable,
   unanswered,
 } from '../../requests'
 import { workingFor } from '../../view'
+import { Button } from '../kit/Button'
 import { cls } from '../kit/cls'
 import { Fold } from '../kit/Fold'
 import { Glyph } from '../kit/Glyph'
@@ -34,23 +37,59 @@ function kindOf(r: Request, questions: number) {
   return r.tool || 'permission'
 }
 
+// parted is a text in its parts, between which alone a line may break
+// besides where its words let it, and which says what the text says.
+const parted = (parts: readonly string[]) =>
+  parts.map((part, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: a text's parts keep their places
+    <Fragment key={i}>
+      {i > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ))
+
+// softBreakKey is a field's name, whose line breaks between its words.
+const softBreakKey = (key: string) => parted(key.split(/(?<=[a-z0-9])(?=[A-Z])|(?<=[._-])/))
+
+// softBreakPath is a path, or an address, whose line breaks after a slash.
+const softBreakPath = (path: string) => parted(path.split(/(?<=.\/)(?!\/)/))
+
+// cmdTokens is a command, each of its words whole on a line that has the
+// room: a browser breaks a line after any hyphen, a flag's too, which then
+// reads as two.
+const cmdTokens = (what: string) =>
+  what.split(/(\s+)/).map((word, i) =>
+    word.trim() ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: a command's words keep their places
+      <span key={i} class="cmd-tok">
+        {softBreakPath(word)}
+      </span>
+    ) : (
+      word
+    ),
+  )
+
 // Ask is a request the session waits on, as what it asks in its turn: the
 // plan as the agent wrote it, its questions with their options to pick, or
 // what a tool would run or change, where, and who waits on it, once it is
-// read. The one the bar decides is marked; another becomes it once the
-// person reaches for it.
+// read. One that could not be read says why, and is read again from there:
+// the bar allows nothing that is not read. The one the bar decides is
+// marked; another becomes it once the person reaches for it. Compact, it
+// goes under a head that names it already, without its eyebrow.
 export function Ask({
   c,
   s,
   r,
   d,
   selected,
+  compact = false,
 }: {
   c: Computer
   s: Session
   r: Request
   d: Decisions
   selected: boolean
+  compact?: boolean
 }) {
   const doc = c.requestOf(r.id).value
   const input = doc.value?.input
@@ -85,21 +124,32 @@ export function Ask({
       aria-label={`What it asks${d.open.length > 1 ? `, ${at + 1} of ${d.open.length}` : ''}`}
       onClick={selected ? undefined : choose}
     >
-      <p class="ask-tag">
-        {selected ? <Glyph kind="blocked" label={false} /> : <span class="ask-dot" aria-hidden="true" />}
-        {selected ? (
-          <span>Asks{d.open.length > 1 && ` · ${at + 1} of ${d.open.length}`}</span>
-        ) : (
-          <button type="button" class="ask-pick" onClick={choose}>
-            Asks · {at + 1} of {d.open.length}
-          </button>
-        )}
-        <span class="ask-kind">
-          · {kindOf(r, qs?.length ?? 0)}
-          {r.agent && ' · a subagent'}
-        </span>
-      </p>
-      {unread && <p class="ask-cap is-error">{explain(unread)}</p>}
+      {compact ? (
+        r.agent && <p class="ask-cap">A subagent asks</p>
+      ) : (
+        <p class="ask-tag">
+          {selected ? <Glyph kind="blocked" label={false} /> : <span class="ask-dot" aria-hidden="true" />}
+          {selected ? (
+            <span>Asks{d.open.length > 1 && ` · ${at + 1} of ${d.open.length}`}</span>
+          ) : (
+            <button type="button" class="ask-pick" onClick={choose}>
+              Asks · {at + 1} of {d.open.length}
+            </button>
+          )}
+          <span class="ask-kind">
+            · {kindOf(r, qs?.length ?? 0)}
+            {r.agent && ' · a subagent'}
+          </span>
+        </p>
+      )}
+      {unread && (
+        <p class="ask-cap is-error">
+          {explain(unread)}{' '}
+          <Button kind="plain" size="sm" onClick={() => c.loadRequest(s.id, r.id)}>
+            Read again
+          </Button>
+        </p>
+      )}
       {body}
     </section>
   )
@@ -113,14 +163,16 @@ function Reading({ doc, what }: { doc: { value?: unknown; error?: Error }; what:
 
 // Permission is what a tool would do: what it says it is for, then the
 // command or address it runs, the lines an edit takes out and puts in, or
-// the words its input holds; where it runs, and who waits on it; and all of
-// its input a press away.
+// the words its input holds; what else its input says, what to weigh first
+// marked, as that it runs outside its sandbox; and in a line, where it runs
+// and who waits on it, with all of its input as it is a press away.
 function Permission({ c, s, input }: { c: Computer; s: Session; input: Record<string, unknown> }) {
   const [full, setFull] = useState(false)
   const why = described(input)
   const ex = excerpt(input)
   const what = shown(input)
   const words = ex || what ? [] : fields(input)
+  const extra = extras(input)
   const waiting = workingFor(c.view.value, s)
   const home = c.places.value.value?.home
   return (
@@ -129,42 +181,57 @@ function Permission({ c, s, input }: { c: Computer; s: Session; input: Record<st
       {ex ? (
         <Edit ex={ex} home={home} />
       ) : what ? (
-        <pre class="ask-cmd">{what}</pre>
+        <pre class="ask-cmd">{cmdTokens(what)}</pre>
       ) : (
         words.length > 0 && (
           <dl class="kv">
             {words.map(([k, v]) => (
               <Fragment key={k}>
-                <dt>{k}</dt>
+                <dt>{softBreakKey(k)}</dt>
                 <dd class="mono">{v}</dd>
               </Fragment>
             ))}
           </dl>
         )
       )}
-      {(s.cwd || waiting.length > 0) && (
-        <p class="ask-cap">
-          {s.cwd && <span class="mono">{tilde(s.cwd, home)}</span>}
-          {s.cwd && waiting.length > 0 && ' · '}
-          {waiting.length > 0 && (
-            <>
-              <b>
-                {waiting.map((t, i) => (
-                  <Fragment key={`${t.s.agent}/${t.s.id}`}>
-                    {i > 0 && ', '}
-                    <Called c={c} s={t.s} here={s} />
-                  </Fragment>
-                ))}
-              </b>{' '}
-              {waiting.length === 1 ? 'waits' : 'wait'} on this
-            </>
-          )}
-        </p>
+      {extra.length > 0 && (
+        <dl
+          class={cls('kv ask-extras', extra.some(([k]) => risky(k, input[k])) && 'has-risk')}
+          aria-label="Additional parameters"
+        >
+          {extra.map(([k, v]) => (
+            <Fragment key={k}>
+              <dt>{softBreakKey(k)}</dt>
+              <dd class={cls('mono', risky(k, input[k]) && 'ask-flag')}>{v}</dd>
+            </Fragment>
+          ))}
+        </dl>
       )}
-      <button type="button" class="ask-full" aria-expanded={full} onClick={() => setFull(!full)}>
-        Full input
-        <Icon name="chev-d" size="sm" />
-      </button>
+      <div class="ask-foot">
+        {(s.cwd || waiting.length > 0) && (
+          <p class="ask-cap">
+            {s.cwd && <span class="mono">{softBreakPath(tilde(s.cwd, home))}</span>}
+            {s.cwd && waiting.length > 0 && ' · '}
+            {waiting.length > 0 && (
+              <>
+                <b>
+                  {waiting.map((t, i) => (
+                    <Fragment key={`${t.s.agent}/${t.s.id}`}>
+                      {i > 0 && ', '}
+                      <Called c={c} s={t.s} here={s} />
+                    </Fragment>
+                  ))}
+                </b>{' '}
+                {waiting.length === 1 ? 'waits' : 'wait'} on this
+              </>
+            )}
+          </p>
+        )}
+        <button type="button" class="ask-full" aria-expanded={full} onClick={() => setFull(!full)}>
+          Full input
+          <Icon name="chev-d" size="sm" />
+        </button>
+      </div>
       <Fold open={full}>
         <pre class="ask-json">{JSON.stringify(input, null, 2)}</pre>
       </Fold>
@@ -179,7 +246,7 @@ function Edit({ ex, home }: { ex: Excerpt; home: string | undefined }) {
     <>
       <p class="ask-path">
         <Icon name="file" size="sm" />
-        <span class="mono">{tilde(ex.path, home)}</span>
+        <span class="mono">{softBreakPath(tilde(ex.path, home))}</span>
         <span class="ask-ex">{ex.whole ? 'new content' : 'excerpt'}</span>
       </p>
       <div class="diff diff-mini">

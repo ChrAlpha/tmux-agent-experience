@@ -4,7 +4,7 @@ import { Icon, type IconName } from './Icon'
 
 type Native = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'class' | 'icon' | 'size' | 'ref'>
 
-// Button is a capsule that does one thing: primary for the one thing to do
+// Button is a control that does one thing: primary for the one thing to do
 // here, secondary beside it, plain for the rest, danger for what cannot be
 // taken back. It may lead with an icon and end with the key that does the
 // same, and says it is busy while what it runs is on its way.
@@ -52,7 +52,7 @@ export function Button({
   )
 }
 
-// IconButton is a round control that shows only its icon, and names what
+// IconButton is a square control that shows only its icon, and names what
 // it does to assistive technology and in its title.
 export function IconButton({
   icon,

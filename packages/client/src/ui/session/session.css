@@ -2,7 +2,7 @@
   /* ---- Head */
   .sh-q {
     flex: none;
-    font-size: 12.5px;
+    font-size: var(--t-meta);
     color: var(--text-3);
   }
   /* Its menu, as wide as where it runs and no wider than the screen: a
@@ -21,17 +21,16 @@
   .doc {
     max-width: var(--col);
     margin: 0 auto;
-    font-size: 15px;
+    font-size: var(--t-title);
     line-height: 1.6;
   }
   [data-density="coarse"] .doc {
-    font-size: 16px;
     line-height: 1.55;
   }
   .older {
     margin-bottom: 18px;
     padding: 0 var(--spine);
-    font-size: 12.5px;
+    font-size: var(--t-meta);
     color: var(--text-3);
   }
   .earlier {
@@ -40,7 +39,7 @@
   }
   .doc-note {
     padding: 0 var(--spine);
-    font-size: 14px;
+    font-size: var(--t-ui);
     color: var(--text-3);
   }
   .doc-note.is-error {
@@ -55,7 +54,7 @@
     gap: 1px;
     width: 100%;
     padding: 8px 12px 9px 10px;
-    border-radius: var(--r-4);
+    border-radius: var(--r-3);
     text-align: left;
     transition: background-color var(--d-1);
   }
@@ -82,7 +81,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    font-size: 14px;
+    font-size: var(--t-ui);
     line-height: 20px;
   }
   /* Who asked, an agent's name in half the line at most, what it asked in
@@ -93,8 +92,8 @@
     gap: 4px;
     flex: none;
     max-width: 50%;
-    font-size: 10.5px;
-    font-weight: 650;
+    font-size: var(--t-micro);
+    font-weight: var(--w-semibold);
     letter-spacing: 0.07em;
     text-transform: uppercase;
     color: var(--text-3);
@@ -113,52 +112,46 @@
     flex: none;
     margin-left: auto;
     padding-left: 4px;
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--text-3);
   }
   .tc-2 {
     padding-left: 22px;
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 18px;
     color: var(--text-3);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  [data-density="coarse"] .tc-1 {
-    font-size: 15px;
-  }
-  [data-density="coarse"] .tc-2 {
-    font-size: 14px;
-  }
-  [data-density="coarse"] .tc-t {
-    font-size: 13px;
-  }
-
-  /* Prompts: tinted blocks under an eyebrow */
+  /* The rule belongs to each prompt, as the sender may change mid-turn. */
   .band {
     display: grid;
-    gap: 14px;
-    padding: 12px var(--spine) 14px;
-    border-radius: var(--r-5);
-    background: var(--prompt-tint);
+    gap: var(--s-2);
   }
   .band:empty {
     display: none;
   }
   .p {
     min-width: 0;
+    padding: var(--s-3) var(--spine) var(--s-3) calc(var(--spine) - 2px);
+    border-left: 2px solid var(--line-strong);
+    border-radius: var(--r-2);
+    background: var(--prompt-tint);
+  }
+  .p.is-from {
+    border-left-color: var(--text-3);
   }
   .p-tag {
     display: flex;
     align-items: center;
     margin-bottom: 3px;
-    font-size: 10.5px;
+    font-size: var(--t-micro);
     line-height: 16px;
-    font-weight: 650;
+    font-weight: var(--w-semibold);
     letter-spacing: 0.07em;
     text-transform: uppercase;
-    color: var(--text-3);
+    color: var(--text-2);
   }
   .p-tag .i {
     margin-right: 5px;
@@ -167,7 +160,7 @@
     margin: 0 5px;
   }
   .p-tag .tag {
-    font-size: 10.5px;
+    font-size: var(--t-micro);
     letter-spacing: 0.02em;
   }
   /* One line whatever it says, so that a prompt keeps its height as what
@@ -176,12 +169,12 @@
     min-width: 0;
     margin-left: 5px;
     overflow: hidden;
-    font-weight: 500;
+    font-weight: var(--w-medium);
     letter-spacing: 0.02em;
     text-overflow: ellipsis;
     text-transform: none;
     white-space: nowrap;
-    font-size: 11.5px;
+    font-size: var(--t-micro);
   }
   /* The agent that sent it, named as its row names it, cut on one line
      before its agent's tag and what the prompt was, which stay whole. */
@@ -210,26 +203,19 @@
     overflow: hidden;
   }
   .p-more {
-    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 4px;
     margin-top: 4px;
-    min-height: 28px;
-    font-size: 13px;
-    font-weight: 560;
-    color: var(--accent);
+    min-height: var(--h-ctl-sm);
+    font-size: var(--t-sub);
+    font-weight: var(--w-medium);
+    color: var(--text-2);
     transition: opacity var(--d-1);
   }
   .p-more:active {
     opacity: 0.55;
     transition-duration: 0s;
-  }
-  /* A finger's target, 44 px tall, past what it draws. */
-  .p-more::after {
-    content: "";
-    position: absolute;
-    inset: -8px -4px;
   }
 
   /* Replies, markers and what the person decided */
@@ -237,11 +223,26 @@
     margin-top: 16px;
     padding: 0 var(--spine);
   }
-  .reply-foot {
+  /* What follows a turn that ended, in a row of words from the reply's own
+     edge, whose buttons light as words do. */
+  .turn-foot {
     display: flex;
-    gap: 4px;
-    margin-top: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    margin-top: 10px;
     padding: 0 var(--spine);
+  }
+  .turn-foot:empty {
+    display: none;
+  }
+  .turn-foot > .btn {
+    padding-inline: 0;
+    background: transparent;
+    font-size: var(--t-meta);
+  }
+  .turn-foot + .fold > .fold-in > .updates {
+    margin-top: 6px;
   }
   @media (hover: hover) {
     .md a:hover {
@@ -256,7 +257,7 @@
     display: none;
   }
   /* On a phone nothing in the turns scrolls sideways: code wraps. */
-  [data-density="coarse"] .doc .code pre {
+  [data-density="coarse"] :is(.doc, .db-body) .code pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -266,7 +267,7 @@
     gap: 8px;
     margin-top: 14px;
     padding: 0 var(--spine);
-    font-size: 14px;
+    font-size: var(--t-ui);
     color: var(--text-3);
   }
   .marker.is-failed {
@@ -280,7 +281,7 @@
     row-gap: 2px;
     margin-top: 12px;
     padding: 0 var(--spine);
-    font-size: 13.5px;
+    font-size: var(--t-sub);
     line-height: 20px;
     color: var(--text-2);
   }
@@ -299,7 +300,7 @@
   }
   .dec-main b {
     min-width: 0;
-    font-weight: 600;
+    font-weight: var(--w-semibold);
     color: var(--text-1);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -307,16 +308,17 @@
   }
   .dec-main .mono {
     min-width: 0;
-    font-size: 12.5px;
+    font-size: var(--t-meta);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .dec-note {
     flex-basis: 100%;
+    overflow-wrap: anywhere;
     padding-left: 22px;
     color: var(--text-3);
-    font-size: 13px;
+    font-size: var(--t-sub);
   }
 
   /* Progress: the turn while it runs */
@@ -328,9 +330,9 @@
     min-height: 48px;
     margin-top: 14px;
     padding: 7px 7px 7px var(--spine);
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     box-shadow: inset 0 0 0 1px var(--line);
-    font-size: 13.5px;
+    font-size: var(--t-sub);
     color: var(--text-2);
   }
   .progress > .gw {
@@ -343,7 +345,7 @@
     gap: 6px;
     flex: 1;
     min-width: 0;
-    min-height: 34px;
+    min-height: var(--h-ctl);
     color: inherit;
   }
   @media (hover: hover) {
@@ -372,7 +374,7 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-weight: 620;
+    font-weight: var(--w-semibold);
     color: var(--text-1);
   }
   .pr-sep {
@@ -383,7 +385,7 @@
     flex: 0 1 auto;
     min-width: 0;
     max-width: 32ch;
-    font-size: 12.5px;
+    font-size: var(--t-meta);
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -396,7 +398,7 @@
   .pr-note {
     flex-basis: 100%;
     padding: 0 6px 4px 25px;
-    font-size: 12.5px;
+    font-size: var(--t-meta);
     line-height: 1.5;
     color: var(--text-3);
   }
@@ -410,16 +412,16 @@
   .updates {
     position: relative;
     margin-top: 10px;
-    padding: 0 var(--spine) 0 calc(var(--spine) + 25px);
-    font-size: 14px;
+    padding: 2px var(--spine) 2px calc(var(--spine) + 25px);
+    font-size: var(--t-ui);
     line-height: 1.55;
     color: var(--text-2);
   }
   .updates::before {
     content: "";
     position: absolute;
-    top: 2px;
-    bottom: 2px;
+    top: 4px;
+    bottom: 4px;
     left: calc(var(--spine) + 7px);
     width: 2px;
     border-radius: 1px;
@@ -464,20 +466,19 @@
   }
   .up-at {
     display: block;
-    font-size: 11.5px;
+    font-size: var(--t-micro);
     line-height: 16px;
     color: var(--text-3);
   }
   /* How a turn goes or went, and the way to all its updates: under a
      running turn's latest update, and after an ended turn's reply. */
   .course-line {
-    position: relative;
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    max-width: 100%;
     min-height: 28px;
-    padding: 0 var(--spine);
-    font-size: 12.5px;
+    font-size: var(--t-meta);
     color: var(--text-3);
     transition:
       background-color var(--d-1),
@@ -485,13 +486,9 @@
   }
   .updates > .course-line {
     margin-top: 2px;
-    padding: 0;
   }
-  /* A finger's target, 44 px tall, past what it draws. */
-  button.course-line::after {
-    content: "";
-    position: absolute;
-    inset: -8px -4px;
+  button.course-line {
+    min-height: var(--h-ctl-sm);
   }
   @media (hover: hover) {
     button.course-line:hover {
@@ -501,18 +498,6 @@
   button.course-line:active {
     color: var(--text-2);
     transition-duration: 0s;
-  }
-  .course {
-    margin-top: 10px;
-  }
-  .course .updates {
-    margin-top: 6px;
-  }
-  [data-density="coarse"] .updates {
-    font-size: 15px;
-  }
-  [data-density="coarse"] .course-line {
-    font-size: 13.5px;
   }
 
   /* Ask: a request as content, until it is answered. */
@@ -527,51 +512,48 @@
   }
   .ask {
     padding: 14px var(--spine) 16px;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     background: var(--raised);
-    box-shadow:
-      inset 0 0 0 1px var(--line-strong),
-      var(--shadow-1);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+    overflow-wrap: anywhere;
     transition: box-shadow var(--d-2);
   }
   .ask.is-sel {
     box-shadow:
       inset 0 0 0 1.5px var(--demand),
-      var(--shadow-1);
+      inset 3px 0 0 var(--demand);
   }
   .ask:not(.is-sel) {
     cursor: pointer;
   }
   @media (hover: hover) {
     .ask:not(.is-sel):hover {
-      box-shadow:
-        inset 0 0 0 1px var(--faint),
-        var(--shadow-1);
+      box-shadow: inset 0 0 0 1px var(--faint);
     }
   }
   .ask:not(.is-sel):active {
-    box-shadow:
-      inset 0 0 0 1px var(--faint),
-      var(--shadow-1);
+    box-shadow: inset 0 0 0 1px var(--text-2);
     transition-duration: 0s;
   }
   .ask-tag {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 7px;
     margin-bottom: 10px;
-    font-size: 10.5px;
+    font-size: var(--t-micro);
     line-height: 16px;
-    font-weight: 650;
+    font-weight: var(--w-semibold);
     letter-spacing: 0.07em;
     text-transform: uppercase;
     color: var(--text-2);
+    white-space: nowrap;
   }
   .ask-tag .g {
     width: 12px;
     height: 12px;
   }
   .ask-pick {
+    flex: none;
     font: inherit;
     letter-spacing: inherit;
     text-transform: inherit;
@@ -583,26 +565,26 @@
     transition-duration: 0s;
   }
   .ask-dot {
+    flex: none;
     width: 8px;
     height: 8px;
-    margin: 0 2px;
+    margin: 4px 2px;
     border-radius: 50%;
     box-shadow: inset 0 0 0 1.5px var(--faint);
   }
   .ask-kind {
     min-width: 0;
-    font-weight: 500;
+    font-weight: var(--w-medium);
     letter-spacing: 0;
     text-transform: none;
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--text-3);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-all;
   }
   .ask-why {
     margin-bottom: 10px;
-    font-size: 0.93em;
+    font-size: var(--t-ui);
     line-height: 1.5;
     color: var(--text-2);
   }
@@ -612,63 +594,91 @@
     border-radius: var(--r-3);
     background: var(--code-bg);
     box-shadow: inset 0 0 0 1px var(--line);
-    font: 13px / 1.55 var(--font-mono);
+    font: var(--t-sub) / 1.55 var(--font-mono);
     color: var(--text-1);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font-variant-ligatures: none;
   }
+  /* A word of a command goes on to the next line whole, and breaks only
+     where it is longer than one. */
+  .cmd-tok {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
   .ask-json {
     margin-top: 6px;
     max-height: 320px;
     overflow: auto;
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--text-2);
   }
   .ask-cap {
     margin-top: 8px;
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--text-3);
     line-height: 1.5;
   }
-  .ask-cap.is-error {
+  .ask > .ask-cap {
     margin: 0 0 8px;
+  }
+  .ask-cap.is-error {
     color: var(--failed);
   }
   .ask-cap .mono {
-    font-size: 11.5px;
+    font-size: var(--t-micro);
   }
   .ask-cap b {
     color: var(--text-2);
-    font-weight: 600;
+    font-weight: var(--w-semibold);
   }
+  /* Its file's path, and after its last line, or under it, what of the
+     file shows. */
   .ask-path {
-    display: flex;
-    align-items: center;
-    gap: 6px;
+    position: relative;
     margin-bottom: 8px;
-    font-size: 13px;
+    padding-left: 20px;
+    font-size: var(--t-meta);
+    line-height: 20px;
+    color: var(--text-1);
+  }
+  .ask-path > .i {
+    position: absolute;
+    top: 3px;
+    left: 0;
     color: var(--text-2);
   }
-  .ask-path .mono {
-    min-width: 0;
-    font-size: 12.5px;
-    color: var(--text-1);
-    overflow-wrap: anywhere;
+  .ask-path > .mono {
+    margin-right: var(--s-2);
   }
   .ask-ex {
-    flex: none;
-    margin-left: auto;
-    font-size: 11.5px;
+    display: inline-block;
+    font-size: var(--t-micro);
     color: var(--text-3);
+  }
+  .ask-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--s-3);
+    margin-top: var(--s-2);
+  }
+  .ask-foot > .ask-cap {
+    min-width: 0;
+    margin: 0;
+  }
+  /* A finger's target reaches into the room around its words. */
+  [data-density="coarse"] .ask-foot {
+    margin-block: 0 -10px;
   }
   .ask-full {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    min-height: 28px;
-    margin-top: 6px;
-    font-size: 12.5px;
+    min-height: var(--h-ctl-sm);
+    font-size: var(--t-meta);
     color: var(--text-2);
     transition:
       background-color var(--d-1),
@@ -699,80 +709,114 @@
   }
   .kv {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: minmax(0, max-content) minmax(6ch, 1fr);
     gap: 4px 12px;
-    font-size: 13px;
+    font-size: var(--t-sub);
   }
   .kv dt {
     color: var(--text-3);
   }
-  .kv dd {
-    min-width: 0;
-    overflow-wrap: anywhere;
+  @container app (width < 460px) {
+    .kv {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+    .kv dd + dt {
+      margin-top: 6px;
+    }
   }
-  .plan {
-    font-size: 0.95em;
+  /* Only what loosens what holds the tool takes the colour of what asks. */
+  .ask-extras {
+    margin-top: var(--s-2);
+    padding: var(--s-2) var(--s-3);
+    border-radius: var(--r-3);
+    background: var(--code-bg);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .ask-extras.has-risk {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+    box-shadow:
+      inset 2px 0 0 var(--demand),
+      inset 0 0 0 1px var(--line);
+  }
+  .ask-extras dt {
+    color: var(--text-2);
+    font-weight: var(--w-medium);
+  }
+  .ask-flag {
+    color: var(--demand-text);
+    font-weight: var(--w-semibold);
+  }
+  [data-density="coarse"] .ask-pick {
+    min-height: var(--h-ctl);
+    margin-block: -14px -10px;
   }
   .other-field {
     margin-top: 10px;
   }
 
   /* ---- Decision bar and composer */
+  .decision {
+    container: decision / inline-size;
+  }
   .db {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: var(--h-ctl);
+    gap: 6px;
+    min-height: var(--h-ctl);
   }
   .db-label {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    flex: 1 1 auto;
+    gap: var(--s-2);
+    flex: 1;
     min-width: 0;
-    height: var(--h-ctl);
-    padding: 0 8px;
-    border-radius: calc(var(--h-ctl) / 2);
+    min-height: var(--h-ctl);
+    padding: 0 var(--s-2);
+    border-radius: var(--r-2);
     color: var(--text-1);
     text-align: left;
     transition: background-color var(--d-1);
   }
   @media (hover: hover) {
     button.db-label:hover {
-      background: var(--glass-hover);
+      background: var(--row-hover);
     }
   }
   button.db-label:active {
-    background: var(--glass-hover);
+    background: var(--row-sel);
     transition-duration: 0s;
   }
   .db-kind {
-    min-width: 0;
-    font-size: 13.5px;
-    font-weight: 620;
+    flex: 0 0 auto;
+    max-width: min(20ch, 55%);
+    font-size: var(--t-ui);
+    font-weight: var(--w-semibold);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .db-detail {
+    flex: 1 1 0;
     min-width: 0;
-    font-size: 13px;
+    font-size: var(--t-sub);
     color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .db-detail.mono {
-    font-size: 12.5px;
+    font-size: var(--t-meta);
   }
   .db-off,
   .db-why {
     color: var(--text-2);
-    font-size: 13px;
+    font-size: var(--t-sub);
   }
   .db-why {
     display: block;
-    height: auto;
+    min-height: 0;
     line-height: 1.35;
   }
   .db-off > span:last-child {
@@ -795,20 +839,141 @@
     flex: 1;
     min-width: 0;
   }
-  .pager {
+  /* A note goes with a refusal alone: close to it, apart from what allows. */
+  .db-deny-group {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+    margin-right: 6px;
+  }
+  .pager,
+  .db > .num {
     display: inline-flex;
     align-items: center;
     flex: none;
     padding-left: 2px;
     color: var(--text-2);
-    font-size: 12.5px;
+    font-size: var(--t-meta);
   }
   .pager .num {
     margin-right: 2px;
   }
 
+  /* On Changes and Screen the dock opens in place. Only the evidence
+     scrolls, keeping the target and the controls in sight, all three on
+     one edge. */
+  .decision.is-collapsed {
+    height: auto;
+    min-height: var(--h-island);
+  }
+  .decision.is-collapsed .db {
+    flex-wrap: nowrap;
+    gap: var(--s-2);
+  }
+  .island-p.decision.is-collapsed {
+    min-height: 56px;
+  }
+  .decision.is-expanded {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    max-height: calc(var(--app-height, 100dvh) - var(--head-h, var(--h-head)) - var(--island-bottom) - var(--s-2));
+    padding: 0;
+    box-shadow:
+      inset 0 0 0 1px var(--line-strong),
+      0 -8px 24px -8px oklch(15% 0.012 150 / 0.25);
+  }
+  /* A phone's dock runs from edge to edge: only its top is edged. */
+  .island-p.decision.is-expanded {
+    box-shadow:
+      inset 0 1px 0 var(--line-strong),
+      0 -8px 24px -8px oklch(15% 0.012 150 / 0.25);
+  }
+  .decision.is-expanded > :is(.db, .db-r1, .db-r2) {
+    padding: var(--s-2) var(--s-3);
+  }
+  .decision.is-expanded > .db-r1 + .db-r2 {
+    padding-top: 0;
+  }
+  .db-head {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: var(--s-3);
+  }
+  .db-head > .db-kind {
+    flex: 0 1 auto;
+    max-width: none;
+  }
+  .db-head > .db-off {
+    flex: 0 1 auto;
+    padding: 0;
+  }
+  /* Its last button's icon, not its edge, ends on the panel's inset. */
+  .db-head > .btn-icon {
+    margin-inline: calc(-1 * var(--s-2));
+  }
+  [data-density="coarse"] .db-head > .btn-icon {
+    margin-inline: calc(-1 * var(--s-3));
+  }
+  .db-body {
+    max-height: min(46dvh, 400px);
+    overflow: auto;
+    padding: var(--s-3);
+    border-block: 1px solid var(--line);
+    overscroll-behavior: contain;
+  }
+  .db-body .ask {
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: var(--t-title);
+  }
+  @container decision (width < 35rem) {
+    .db .btn {
+      padding-inline: var(--s-2);
+      font-size: var(--t-sub);
+    }
+    .db .kbd {
+      display: none;
+    }
+  }
+  @container decision (width < 27rem) {
+    .db-head {
+      gap: 6px;
+    }
+    .db-head .btn {
+      padding-inline: var(--s-1);
+    }
+    .db .db-label {
+      padding-inline: var(--s-1) 0;
+    }
+    .db .db-kind {
+      font-size: var(--t-sub);
+      max-width: calc(100% - 24px);
+    }
+  }
+  /* A narrow phone's head names the way to the turns by where it goes. */
+  @container decision (width < 22.5rem) {
+    .db-open {
+      display: none;
+    }
+  }
+
+  /* The dock is the field: what the person writes stands on it, and it
+     lights, at once, as the field takes the keyboard. */
   .composer {
     padding: 8px;
+  }
+  .composer:has(.cmp-field:focus-visible) {
+    box-shadow:
+      inset 0 0 0 1px var(--accent),
+      0 0 0 3px var(--accent-ring);
+  }
+  .island-p.composer:has(.cmp-field:focus-visible) {
+    box-shadow: inset 0 2px 0 var(--accent);
   }
   .cmp-row {
     display: flex;
@@ -818,6 +983,12 @@
   .cmp-field {
     flex: 1;
     min-width: 0;
+    padding-inline: var(--s-1);
+    background: transparent;
+  }
+  .cmp-field,
+  .cmp-field:focus-visible {
+    box-shadow: none;
   }
   .cmp-trail {
     display: flex;
@@ -825,48 +996,47 @@
   }
   .cmp-cannot {
     padding: 8px 10px;
-    font-size: 13.5px;
+    font-size: var(--t-sub);
     color: var(--text-3);
   }
 
-  /* Phone bars: 100 = 44 label + 56 buttons; the composer 56 */
-  .island-p.decision {
+  /* A phone stacks the target and the actions in Turns. */
+  .island-p.decision:not(.is-collapsed, .is-expanded) {
     display: grid;
-    grid-template-rows: 44px 44px;
-    height: 100px;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: var(--s-1);
+    row-gap: var(--s-1);
+    height: auto;
+    min-height: 100px;
   }
   .db-r1 {
     display: flex;
     align-items: center;
     gap: 4px;
     min-width: 0;
-    padding-right: 2px;
-  }
-  .db-r1 .db-label {
-    height: 40px;
-    padding: 0 10px;
-  }
-  .db-r1 .db-kind {
-    font-size: 15px;
-  }
-  .db-r1 .db-detail {
-    font-size: 14px;
-  }
-  .db-r1 .db-detail.mono {
-    font-size: 13px;
   }
   .db-r2 {
     display: flex;
-    gap: 6px;
+    gap: 10px;
+  }
+  .db-r2 > .db-deny-group {
+    flex: 1 1 0;
+    margin: 0;
+  }
+  /* Deny keeps about the width of Allow beside its note. */
+  .db-r2 > .db-deny-group:has(.db-note-btn) {
+    flex-grow: 1.5;
   }
   .db-r2 .btn {
     flex: 1 1 0;
+    padding-inline: var(--s-2);
+  }
+  .db-r2 .db-note-btn {
+    flex: 0 0 auto;
+    padding-inline: var(--s-3);
   }
   .is-note .db-r1 .field {
-    height: 40px;
-    min-height: 40px;
-    border-radius: 20px;
-    align-self: start;
+    border-radius: var(--r-2);
   }
   .island-p .chips {
     padding: 2px 4px 6px;
@@ -884,8 +1054,8 @@
      as the person reads away from the end and goes as they come back. */
   .to-end {
     position: absolute;
-    right: max(var(--gutter), calc(50% - var(--col) / 2 - 52px));
-    bottom: calc(16px + var(--island-h, var(--h-island)) + 12px);
+    right: max(12px, calc(50% - var(--col) / 2 - 52px));
+    bottom: calc(var(--island-h, var(--h-island)) + 24px);
     z-index: 4;
     opacity: 0;
     scale: 0.9;
@@ -905,7 +1075,23 @@
       visibility 0s;
   }
   .p-page > .to-end {
-    right: 16px;
-    bottom: calc(var(--bottom-h, 0px) + var(--island-bottom) + 12px);
+    right: 10px;
+    bottom: calc(var(--bottom-h, 0px) + 10px);
+  }
+  .to-end-btn {
+    background: var(--raised);
+    box-shadow:
+      inset 0 0 0 1px var(--line-strong),
+      var(--shadow-1);
+    color: var(--text-1);
+  }
+  @media (hover: hover) {
+    .to-end-btn:hover {
+      background: var(--raised-hover);
+    }
+  }
+  .to-end-btn:active {
+    background: var(--sunken);
+    transition-duration: 0s;
   }
 }

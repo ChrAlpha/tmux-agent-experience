@@ -1,6 +1,5 @@
-/* The primitives every view is drawn with. Shape says what a thing is:
-   a capsule is a control, a rectangle content, and radii nest. Glass lies
-   only over what scrolls beneath it, and what sits in glass is solid. */
+/* The primitives every view is drawn with: matte rectangles edged by a
+   hairline, whose radii nest, a control's within its panel's. */
 @layer primitives {
   /* ---- Glyph: shape = state, color = demand, motion = activity, luminance tiers for neutrals */
   .gw {
@@ -68,7 +67,7 @@
   }
 
   .tag {
-    font: 500 11px / 1 var(--font-mono);
+    font: var(--w-medium) var(--t-micro) / 1 var(--font-mono);
     color: var(--text-3);
     letter-spacing: 0.02em;
     text-transform: none;
@@ -97,13 +96,22 @@
   .meta-line::before {
     content: "\200b" / "";
   }
+  /* A dot's own spaces part the words; its margins add a hair. */
   .meta-line > .dot {
+    margin: 0 1px;
     white-space: pre;
   }
   .meta-line > :not(.dot, .tag) {
     min-width: 1.2em;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* What the line is read for, a live state and since when, and the agent
+     stay whole as the rest gives way. */
+  .meta-line > :is(.meta-keep, .tag) {
+    min-width: max-content;
+    overflow: visible;
+    text-overflow: clip;
   }
   /* A path on one line (Path) gives way at its start: its end stays in
      sight. */
@@ -129,17 +137,17 @@
     display: inline-flex;
     align-items: center;
     height: 20px;
-    padding: 0 8px;
-    border-radius: var(--r-cap);
+    padding: 0 6px;
+    border-radius: var(--r-2);
     background: var(--sunken);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-2);
-    font-size: 11.5px;
-    font-weight: 550;
+    font-size: var(--t-micro);
+    font-weight: var(--w-medium);
     white-space: nowrap;
   }
 
-  /* ---- Button: capsule = control */
+  /* ---- Button */
   .btn {
     display: inline-flex;
     align-items: center;
@@ -148,9 +156,9 @@
     flex: none;
     height: var(--h-ctl);
     padding: 0 14px;
-    border-radius: var(--r-cap);
-    font-size: 13.5px;
-    font-weight: 560;
+    border-radius: var(--r-2);
+    font-size: var(--t-ui);
+    font-weight: var(--w-medium);
     letter-spacing: -0.003em;
     white-space: nowrap;
     transition:
@@ -160,7 +168,6 @@
       box-shadow var(--d-1);
   }
   [data-density="coarse"] .btn {
-    font-size: 16px;
     padding: 0 18px;
   }
   /* What is pressed gives way in the first frame and eases back as it is
@@ -191,19 +198,17 @@
     margin: 1px;
   }
   .btn-primary {
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    box-shadow:
-      inset 0 1px 0 oklch(100% 0 0 / 0.16),
-      0 1px 2px oklch(35% 0.12 255 / 0.28);
+    background: var(--action-fill);
+    color: var(--on-action);
+    box-shadow: var(--shadow-1);
   }
   @media (hover: hover) {
     .btn-primary:hover:not(:disabled) {
-      background: var(--accent-fill-hover);
+      background: var(--action-fill-hover);
     }
   }
   .btn-primary:active:not(:disabled) {
-    background: var(--accent-fill-hover);
+    background: var(--action-fill-hover);
     transition-duration: 0s;
   }
   .btn-secondary {
@@ -211,7 +216,7 @@
     color: var(--text-1);
     box-shadow:
       inset 0 0 0 1px var(--line-strong),
-      0 1px 1.5px oklch(22% 0.02 255 / 0.05);
+      var(--shadow-1);
   }
   @media (hover: hover) {
     .btn-secondary:hover:not(:disabled) {
@@ -238,16 +243,16 @@
   }
   .btn-danger {
     background: var(--failed-fill);
-    color: var(--on-accent);
+    color: var(--on-failed);
+    box-shadow: var(--shadow-1);
   }
   .btn-sm {
     height: var(--h-ctl-sm);
     padding: 0 11px;
-    font-size: 12.5px;
+    font-size: var(--t-sub);
     gap: 5px;
   }
   [data-density="coarse"] .btn-sm {
-    font-size: 15px;
     padding: 0 14px;
   }
   .btn-round {
@@ -268,15 +273,12 @@
     min-width: 0;
     height: 17px;
     padding: 0 4px;
-    background: oklch(22% 0.02 255 / 0.06);
+    background: color-mix(in oklch, currentColor 8%, transparent);
     box-shadow: none;
     color: inherit;
-    opacity: 0.72;
-    font-size: 10.5px;
   }
   .btn-primary kbd {
-    background: oklch(100% 0 0 / 0.2);
-    opacity: 0.9;
+    background: color-mix(in oklch, var(--on-action) 16%, transparent);
   }
 
   .btn-icon {
@@ -285,7 +287,7 @@
     flex: none;
     width: 32px;
     height: 32px;
-    border-radius: var(--r-cap);
+    border-radius: var(--r-2);
     color: var(--text-2);
     transition:
       background-color var(--d-1),
@@ -308,8 +310,8 @@
     opacity: 0.35;
   }
   [data-density="coarse"] .btn-icon {
-    width: 44px;
-    height: 44px;
+    width: var(--h-ctl);
+    height: var(--h-ctl);
   }
   [data-density="coarse"] .btn-icon .i {
     width: 20px;
@@ -318,10 +320,6 @@
   .btn-xs {
     width: var(--h-ctl-xs);
     height: var(--h-ctl-xs);
-  }
-  [data-density="coarse"] .btn-xs {
-    width: 36px;
-    height: 36px;
   }
 
   .spin {
@@ -334,88 +332,88 @@
     flex: none;
   }
 
-  /* ---- Segmented control: one capsule, a sliding thumb */
+  /* ---- Tabs: a strip over a hairline, and the rule that marks the open
+     one, as tmux marks the active pane. */
   .seg {
     position: relative;
     display: grid;
     grid-template-columns: repeat(var(--n), minmax(0, 1fr));
     flex: none;
-    height: 30px;
-    padding: 2px;
-    border-radius: var(--r-cap);
-    background: var(--sunken);
-    box-shadow: inset 0 0 0 1px var(--line);
+    min-width: calc(var(--n) * 6.2em);
+    height: 32px;
+    border-bottom: 1px solid var(--line);
+    font-size: var(--t-sub);
   }
   .seg-thumb {
     position: absolute;
-    top: 2px;
-    bottom: 2px;
-    left: 2px;
-    width: calc((100% - 4px) / var(--n));
-    border-radius: var(--r-cap);
-    background: var(--seg-thumb);
-    box-shadow: var(--shadow-1);
+    bottom: -1px;
+    left: 0;
+    width: calc(100% / var(--n));
+    height: 2px;
+    border-radius: 1px;
+    background: var(--focus);
     transform: translateX(calc(var(--i) * 100%));
     transition: transform var(--d-2) var(--ease);
   }
   .seg-opt {
     position: relative;
-    z-index: 1;
-    padding: 0 14px;
-    border-radius: var(--r-cap);
-    font-size: 12.5px;
-    font-weight: 560;
-    color: var(--text-2);
+    padding: 0 12px;
+    border-radius: var(--r-1);
+    font-weight: var(--w-semibold);
+    color: var(--text-3);
     white-space: nowrap;
     text-align: center;
     transition:
       color var(--d-2),
       background-color var(--d-1);
   }
-  .seg-opt[aria-selected="true"] {
-    color: var(--text-1);
+  @media (hover: hover) {
+    .seg-opt:hover:not(:disabled) {
+      color: var(--text-1);
+    }
   }
-  .seg-opt:active:not(:disabled, [aria-selected="true"]) {
+  .seg-opt:active:not(:disabled) {
     background: var(--row-sel);
     color: var(--text-1);
     transition-duration: 0s;
+  }
+  .seg-opt[aria-selected="true"] {
+    color: var(--text-1);
   }
   .seg-opt:disabled {
     color: var(--faint);
   }
   .seg-block {
     width: 100%;
-    height: 32px;
+    min-width: 0;
   }
-  [data-density="coarse"] .seg-opt {
-    font-size: 14px;
+  [data-density="coarse"] .seg {
+    height: var(--h-lens);
   }
-  /* A finger's target is 44 px tall, past the bar's 28 more below than
-     above, where a bar over it keeps its own. */
+  /* A finger a little above or below a tab presses it still. */
   [data-density="coarse"] .seg-opt::after {
     content: "";
     position: absolute;
-    inset: -5px 0 -11px;
+    inset: -5px 0 -6px;
   }
 
-  /* ---- Field: rect = content, pill when it lives in a bar */
+  /* ---- Field */
   .field {
     display: block;
     width: 100%;
     min-height: var(--h-ctl);
     padding: 8px 12px;
     border: 0;
-    border-radius: var(--r-3);
+    border-radius: var(--r-2);
     background: var(--raised);
     color: var(--text-1);
-    font-size: 14px;
+    font-size: var(--t-ui);
     line-height: 20px;
     resize: none;
     box-shadow: inset 0 0 0 1px var(--line-strong);
     transition: box-shadow var(--d-1);
   }
   [data-density="coarse"] .field {
-    font-size: 16px;
     line-height: 22px;
     padding: 11px 14px;
   }
@@ -439,57 +437,39 @@
       inset 0 0 0 1px var(--failed),
       0 0 0 3px var(--failed-tint);
   }
-  .field-pill {
-    border-radius: calc(var(--h-ctl) / 2);
-    padding: 8px 16px;
-  }
-  [data-density="coarse"] .field-pill {
-    padding: 11px 18px;
+  .island .field {
+    border-radius: var(--r-3);
   }
   textarea.field {
     field-sizing: content;
     max-height: 140px;
   }
-  input.field-pill {
-    height: var(--h-ctl);
-    padding-block: 0;
-  }
 
-  /* ---- Glass: only where content scrolls beneath; controls inside it are solid */
-  .glass {
-    background: var(--glass-bg);
-    -webkit-backdrop-filter: blur(22px) saturate(1.8);
-    backdrop-filter: blur(22px) saturate(1.8);
-    box-shadow:
-      inset 0 1px 0 var(--glass-spec),
-      inset 0 0 0 1px var(--glass-edge),
-      var(--shadow-island);
-  }
-
-  /* ---- Bar: the island. Fixed height, concentric radii (island r = button r + inset). */
+  /* ---- Island: the dock at a stage's foot, solid over what scrolls */
   .island {
-    z-index: 5;
-  }
-  /* Beside the list, a stage's slot places it over what scrolls. */
-  .island-d {
     position: relative;
+    z-index: 5;
+    border-radius: var(--r-4);
+    background: var(--surface-bar);
+    box-shadow:
+      inset 0 0 0 1px var(--line-strong),
+      var(--shadow-dock);
+  }
+  .island-d {
     min-height: var(--h-island);
     padding: 8px;
-    border-radius: calc(var(--h-island) / 2);
   }
   .island-p {
-    position: relative;
     padding: 6px;
-    border-radius: 28px;
   }
+  /* It fills while the dock holds still, in the colour of what asks. */
   .guard {
     position: absolute;
-    left: 26px;
-    right: 26px;
-    bottom: 2px;
+    left: var(--r-4);
+    right: var(--r-4);
+    bottom: 0;
     height: 2px;
-    border-radius: 1px;
-    background: var(--accent);
+    background: var(--demand);
     transform-origin: left center;
     transform: scaleX(0);
     opacity: 0;
@@ -517,20 +497,41 @@
     }
   }
 
+  /* What waits on the person, by what it waits for. */
+  [data-need="blocked"] {
+    --need: var(--demand);
+  }
+  [data-need="failed"] {
+    --need: var(--failed);
+  }
+  [data-need="unseen"] {
+    --need: var(--accent);
+  }
+
   /* ---- Row */
   .row-link {
     position: relative;
     display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
+    grid-template-columns: 20px minmax(0, 1fr);
     column-gap: 10px;
     align-items: start;
     width: 100%;
     min-height: 52px;
     padding: 8px 10px;
-    border-radius: var(--r-3);
+    border-radius: var(--r-2);
     color: var(--text-1);
     text-align: left;
     transition: background-color var(--d-1);
+  }
+  /* A rule down a row's edge says what it waits for, and on the row that is
+     open that it is: square there, the rule stays straight. */
+  .row-link:is([data-need], .is-sel) {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+    box-shadow: inset 2px 0 0 var(--need);
+  }
+  .row-link[data-need="blocked"] {
+    background: color-mix(in oklch, var(--demand-tint) 45%, transparent);
   }
   @media (hover: hover) {
     .row-link:hover {
@@ -543,6 +544,7 @@
   }
   .row-link.is-sel {
     background: var(--row-sel);
+    box-shadow: inset 2px 0 0 var(--focus);
   }
   .row-g {
     display: grid;
@@ -551,12 +553,20 @@
   }
   .row-main {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1px;
     min-width: 0;
   }
+  .row-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--s-2);
+  }
   .row-title {
-    font-size: 13.5px;
-    font-weight: 560;
+    min-width: 0;
+    font-size: var(--t-ui);
+    font-weight: var(--w-medium);
     line-height: 20px;
     letter-spacing: -0.005em;
     overflow: hidden;
@@ -564,7 +574,7 @@
     white-space: nowrap;
   }
   .row-meta {
-    font-size: 12px;
+    font-size: var(--t-meta);
     line-height: 16px;
     color: var(--text-3);
   }
@@ -572,7 +582,8 @@
     color: var(--text-2);
   }
   .row-time {
-    font-size: 12px;
+    flex: none;
+    font-size: var(--t-meta);
     line-height: 20px;
     color: var(--text-3);
     white-space: nowrap;
@@ -583,9 +594,6 @@
   .row-link.is-off .gw {
     opacity: 0.45;
   }
-  .row-link.is-off .row-time {
-    color: var(--faint);
-  }
   [data-density="coarse"] .row-link {
     min-height: 62px;
     padding: 10px 12px;
@@ -595,21 +603,17 @@
     height: 22px;
   }
   [data-density="coarse"] .row-title {
-    font-size: 16px;
     line-height: 22px;
   }
   [data-density="coarse"] .row-meta {
-    font-size: 13.5px;
     line-height: 18px;
   }
   [data-density="coarse"] .row-time {
-    font-size: 13.5px;
     line-height: 22px;
   }
 
-  /* ---- Popover: solid, so it never stacks glass on glass. The browser's
-     popover in the top layer, placed by its control (the anchor), on the
-     other side where the window has no room. */
+  /* ---- Popover: the browser's, in the top layer, placed by its control
+     (the anchor), on the other side where the window has no room. */
   .pop-anchor {
     display: inline-flex;
   }
@@ -630,7 +634,7 @@
     min-width: 200px;
     padding: 5px;
     border: 0;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     background: var(--raised);
     color: inherit;
     box-shadow: var(--shadow-pop);
@@ -674,8 +678,8 @@
     width: 100%;
     min-height: 32px;
     padding: 0 10px 0 8px;
-    border-radius: 7px;
-    font-size: 13.5px;
+    border-radius: var(--r-1);
+    font-size: var(--t-ui);
     color: var(--text-1);
     white-space: nowrap;
     transition:
@@ -709,7 +713,6 @@
   }
   [data-density="coarse"] .pop-item {
     min-height: 44px;
-    font-size: 16px;
   }
   .pop-sep {
     height: 1px;
@@ -721,7 +724,7 @@
     margin-left: auto;
     padding-left: 12px;
     color: var(--text-3);
-    font-size: 12px;
+    font-size: var(--t-meta);
   }
   .pop-info {
     display: grid;
@@ -734,15 +737,15 @@
     gap: 1px;
   }
   .pi-k {
-    font-size: 11px;
+    font-size: var(--t-micro);
     color: var(--text-3);
   }
   .pi-v {
-    font-size: 12.5px;
+    font-size: var(--t-sub);
     overflow-wrap: anywhere;
   }
   .pi-v.mono {
-    font-size: 12px;
+    font-size: var(--t-meta);
   }
 
   /* ---- Doc: prose and code */
@@ -754,20 +757,18 @@
   }
   .md :is(h1, h2, h3) {
     color: var(--text-1);
+    font-weight: var(--w-semibold);
     letter-spacing: -0.01em;
     line-height: 1.35;
   }
   .md h1 {
-    font-size: 1.2em;
-    font-weight: 650;
+    font-size: var(--t-heading);
   }
   .md h2 {
-    font-size: 1.07em;
-    font-weight: 650;
+    font-size: var(--t-title);
   }
   .md h3 {
-    font-size: 1em;
-    font-weight: 620;
+    font-size: var(--t-ui);
   }
   .md > :is(h1, h2, h3):not(:first-child) {
     margin-top: 1.45em;
@@ -786,9 +787,9 @@
   }
   .md :not(pre) > code {
     font-family: var(--font-mono);
-    font-size: 0.86em;
+    font-size: var(--t-meta);
     padding: 0.1em 0.38em;
-    border-radius: 5px;
+    border-radius: var(--r-1);
     background: var(--code-bg);
     box-shadow: inset 0 0 0 1px var(--line);
     font-variant-ligatures: none;
@@ -796,14 +797,14 @@
   .md table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.9em;
+    font-size: var(--t-sub);
     font-variant-numeric: tabular-nums;
     line-height: 1.45;
   }
   .md th {
     text-align: left;
-    font-weight: 600;
-    font-size: 0.93em;
+    font-weight: var(--w-semibold);
+    font-size: var(--t-meta);
     color: var(--text-2);
     padding: 6px 14px 7px 0;
     border-bottom: 1px solid var(--line-strong);
@@ -818,7 +819,7 @@
   }
 
   .code {
-    border-radius: var(--r-4);
+    border-radius: var(--r-3);
     background: var(--code-bg);
     box-shadow: inset 0 0 0 1px var(--line);
     overflow: hidden;
@@ -830,7 +831,7 @@
     padding: 0 6px 0 12px;
     border-bottom: 1px solid var(--line);
     color: var(--text-3);
-    font-size: 11.5px;
+    font-size: var(--t-micro);
   }
   .code-lang {
     font-family: var(--font-mono);
@@ -842,9 +843,9 @@
     gap: 5px;
     height: 24px;
     padding: 0 9px;
-    border-radius: var(--r-cap);
+    border-radius: var(--r-1);
     color: var(--text-2);
-    font-size: 12px;
+    font-size: var(--t-meta);
     transition:
       background-color var(--d-1),
       color var(--d-1);
@@ -874,22 +875,21 @@
     }
   }
   .is-copied > .i.cp-done {
-    color: var(--accent);
+    color: var(--text-1);
+  }
+  [data-density="coarse"] .code-head {
+    height: 44px;
   }
   [data-density="coarse"] .code-copy {
-    height: 32px;
-    font-size: 13px;
+    height: 44px;
   }
   .code pre {
     padding: 12px 14px 13px;
     overflow-x: auto;
-    font: 12.5px / 1.6 var(--font-mono);
+    font: var(--t-meta) / 1.6 var(--font-mono);
     tab-size: 4;
     color: var(--text-1);
     font-variant-ligatures: none;
-  }
-  [data-density="coarse"] .code pre {
-    font-size: 12px;
   }
   .tk-k {
     color: var(--syn-k);
@@ -913,7 +913,7 @@
     display: grid;
     grid-template-columns: minmax(max-content, 1fr);
     overflow-x: auto;
-    font: 12.5px / 20px var(--font-mono);
+    font: var(--t-meta) / 20px var(--font-mono);
     font-variant-ligatures: none;
   }
   .dl {
@@ -923,7 +923,7 @@
   .ln-g {
     display: flex;
     flex: none;
-    color: var(--faint);
+    color: var(--text-3);
     user-select: none;
     font: inherit;
   }
@@ -990,7 +990,7 @@
   .dh {
     white-space: pre;
     padding: 2px 12px;
-    font-size: 0.95em;
+    font-size: var(--t-meta);
   }
 
   /* ---- Ink: the live pane, true width, fitted type */
@@ -1018,10 +1018,10 @@
     height: 30px;
     padding: 0 9px;
     flex: none;
-    border-radius: 7px;
+    border-radius: var(--r-2);
     background: var(--ink-key);
     color: var(--ink-text);
-    font: 500 12px / 1 var(--font-sans);
+    font: var(--w-medium) var(--t-meta) / 1 var(--font-sans);
     white-space: nowrap;
     box-shadow:
       inset 0 1px 0 oklch(100% 0 0 / 0.07),
@@ -1031,11 +1031,11 @@
       translate var(--d-1) var(--ease);
   }
   @media (hover: hover) {
-    .key:hover:not(:disabled) {
+    .key:hover:not(:disabled, .is-on) {
       background: var(--ink-key-hi);
     }
   }
-  .key:active:not(:disabled) {
+  .key:active:not(:disabled, .is-on) {
     background: var(--ink-key-hi);
     transition-duration: 0s;
   }
@@ -1043,9 +1043,10 @@
     translate: 0 1px;
     box-shadow: inset 0 1px 0 oklch(100% 0 0 / 0.04);
   }
+  /* Keys lie on ink in both themes, so one that is on takes its colours. */
   .key.is-on {
-    background: var(--accent-fill);
-    color: var(--on-accent);
+    background: var(--ink-text);
+    color: var(--ink);
   }
 
   /* ---- What screens play: what is still to come breathes, keys on their
@@ -1166,11 +1167,15 @@
     align-items: center;
     gap: 8px;
     max-width: calc(100% - 32px);
-    height: 40px;
+    min-height: 40px;
     padding: 0 16px 0 12px;
-    border-radius: 20px;
-    font-size: 14px;
-    font-weight: 550;
+    border-radius: var(--r-3);
+    background: var(--raised);
+    box-shadow:
+      inset 0 0 0 1px var(--line-strong),
+      var(--shadow-pop);
+    font-size: var(--t-sub);
+    font-weight: var(--w-medium);
     white-space: nowrap;
     transition:
       opacity var(--d-2) var(--ease),
@@ -1187,22 +1192,23 @@
     text-overflow: ellipsis;
   }
   .toast .i {
-    color: var(--accent);
+    color: var(--text-2);
   }
   .toast.is-error .i {
     color: var(--failed);
   }
   /* What may be done from what the page said: a control of its own. */
   .said-act {
+    position: relative;
     display: inline-flex;
     align-items: center;
     flex: none;
     height: 28px;
     margin-right: -8px;
     padding: 0 10px;
-    border-radius: var(--r-cap);
+    border-radius: var(--r-1);
     color: var(--accent);
-    font-weight: 600;
+    font-weight: var(--w-semibold);
     transition: background-color var(--d-1);
   }
   @media (hover: hover) {
@@ -1213,6 +1219,11 @@
   .said-act:active {
     background: var(--row-sel);
     transition-duration: 0s;
+  }
+  [data-density="coarse"] .said-act::after {
+    content: "";
+    position: absolute;
+    inset: -8px 0;
   }
   .toast.out {
     opacity: 0;
@@ -1249,22 +1260,20 @@
     padding: 28px 18px 20px;
   }
   .empty-t {
-    font-size: 15px;
-    font-weight: 620;
+    font-size: var(--t-title);
+    font-weight: var(--w-semibold);
   }
   .empty-s {
     margin-top: 4px;
-    font-size: 13px;
+    font-size: var(--t-sub);
     color: var(--text-3);
   }
   [data-density="coarse"] .empty-t {
-    font-size: 20px;
-  }
-  [data-density="coarse"] .empty-s {
-    font-size: 15px;
+    font-size: var(--t-heading);
   }
   .stage-empty {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-content: center;
     justify-items: center;
     gap: 6px;
@@ -1277,22 +1286,22 @@
   }
   .se-t {
     margin-top: 6px;
-    font-size: 15px;
-    font-weight: 620;
+    font-size: var(--t-title);
+    font-weight: var(--w-semibold);
   }
   .se-s {
     max-width: 44ch;
     margin-bottom: 14px;
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 1.5;
     color: var(--text-3);
   }
   .se-s b {
-    font-weight: 600;
+    font-weight: var(--w-semibold);
     color: var(--text-1);
   }
   .se-s .mono {
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--text-2);
   }
   .se-acts {
@@ -1309,20 +1318,20 @@
     gap: 2px 10px;
     margin-bottom: 10px;
     font-size: 1em;
-    font-weight: 620;
+    font-weight: var(--w-semibold);
     line-height: 1.4;
   }
   .chip-h {
     flex-basis: 100%;
-    font-size: 10.5px;
-    font-weight: 650;
-    letter-spacing: 0.07em;
+    font-size: var(--t-micro);
+    font-weight: var(--w-semibold);
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--text-3);
   }
   .q-multi {
-    font-size: 12.5px;
-    font-weight: 450;
+    font-size: var(--t-meta);
+    font-weight: var(--w-normal);
     color: var(--text-3);
   }
   .opts {
@@ -1335,7 +1344,7 @@
     gap: 12px;
     width: 100%;
     padding: 11px 12px;
-    border-radius: var(--r-4);
+    border-radius: var(--r-3);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line-strong);
     text-align: left;
@@ -1353,8 +1362,8 @@
     transition-duration: 0s;
   }
   .opt.is-on {
-    background: var(--accent-tint);
-    box-shadow: inset 0 0 0 1.5px var(--accent);
+    background: var(--raised-hover);
+    box-shadow: inset 0 0 0 1.5px var(--action-fill);
   }
   .opt-mark {
     flex: none;
@@ -1366,24 +1375,24 @@
     border-radius: 50%;
     background: var(--raised);
     box-shadow: inset 0 0 0 1.5px var(--line-strong);
-    color: var(--on-accent);
+    color: var(--on-action);
     transition:
       box-shadow var(--d-1),
       background-color var(--d-1);
   }
   .opt.is-on .opt-mark {
-    box-shadow: inset 0 0 0 5px var(--accent-fill);
-    background: oklch(100% 0 0);
+    box-shadow: inset 0 0 0 5px var(--action-fill);
+    background: var(--on-action);
   }
   .opt-multi .opt-mark {
-    border-radius: 5px;
+    border-radius: var(--r-1);
   }
   .opt-multi .opt-mark .i {
     opacity: 0;
     stroke-width: 2;
   }
   .opt-multi.is-on .opt-mark {
-    background: var(--accent-fill);
+    background: var(--action-fill);
     box-shadow: none;
   }
   .opt-multi.is-on .opt-mark .i {
@@ -1396,13 +1405,13 @@
     min-width: 0;
   }
   .opt-label {
-    font-size: 14px;
-    font-weight: 600;
+    font-size: var(--t-ui);
+    font-weight: var(--w-semibold);
     line-height: 20px;
     color: var(--text-1);
   }
   .opt-desc {
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 1.45;
     color: var(--text-2);
   }
@@ -1415,18 +1424,14 @@
     padding: 15px 14px;
   }
   [data-density="coarse"] .opt-label {
-    font-size: 16px;
     line-height: 22px;
-  }
-  [data-density="coarse"] .opt-desc {
-    font-size: 14px;
   }
   [data-density="coarse"] .opt-mark {
     width: 20px;
     height: 20px;
   }
   [data-density="coarse"] .opt.is-on .opt-mark {
-    box-shadow: inset 0 0 0 6px var(--accent-fill);
+    box-shadow: inset 0 0 0 6px var(--action-fill);
   }
   [data-density="coarse"] .opt-multi.is-on .opt-mark {
     box-shadow: none;
@@ -1444,16 +1449,16 @@
     max-width: 100%;
     height: 28px;
     padding: 0 4px 0 10px;
-    border-radius: 14px;
+    border-radius: var(--r-2);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line-strong);
-    font-size: 12.5px;
+    font-size: var(--t-meta);
   }
   .chip .i {
-    color: var(--accent);
+    color: var(--text-3);
   }
   .chip .mono {
-    font-size: 11.5px;
+    font-size: var(--t-micro);
     color: var(--text-2);
   }
   .chip-t {
@@ -1463,11 +1468,12 @@
     white-space: nowrap;
   }
   .chip-x {
+    position: relative;
     display: grid;
     place-items: center;
     width: 20px;
     height: 20px;
-    border-radius: 10px;
+    border-radius: var(--r-1);
     color: var(--text-3);
     transition:
       background-color var(--d-1),
@@ -1484,17 +1490,29 @@
     color: var(--text-1);
     transition-duration: 0s;
   }
+  [data-density="coarse"] .chip {
+    height: 36px;
+  }
+  [data-density="coarse"] .chip-x {
+    width: 32px;
+    height: 32px;
+  }
+  [data-density="coarse"] .chip-x::after {
+    content: "";
+    position: absolute;
+    inset: -6px -4px -6px -8px;
+  }
   .tok {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     height: 28px;
-    padding: 0 8px 0 11px;
-    border-radius: var(--r-cap);
+    padding: 0 8px 0 10px;
+    border-radius: var(--r-2);
     background: var(--sunken);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-1);
-    font-size: 13px;
+    font-size: var(--t-sub);
     white-space: nowrap;
     transition:
       background-color var(--d-1),
@@ -1511,15 +1529,14 @@
     transition-duration: 0s;
   }
   .tok b {
-    font-weight: 620;
+    font-weight: var(--w-semibold);
   }
   .tok .i {
     color: var(--text-3);
   }
   [data-density="coarse"] .tok {
-    height: 36px;
-    font-size: 15px;
-    padding: 0 10px 0 14px;
+    height: 44px;
+    padding: 0 10px 0 12px;
   }
   /* A dialog that holds the focus itself, for Escape and assistive
      technology, draws no ring: what is in it does. */
@@ -1537,7 +1554,7 @@
   .ov-d .sheet {
     width: min(560px, calc(100% - 48px));
     max-height: calc(100% - 120px);
-    border-radius: var(--r-6);
+    border-radius: var(--r-5);
     box-shadow: var(--shadow-sheet);
   }
   .ov-d .sheet {
@@ -1562,7 +1579,7 @@
   .ov-p .sheet {
     align-self: end;
     max-height: calc(100% - 56px);
-    border-radius: 28px 28px 0 0;
+    border-radius: var(--r-5) var(--r-5) 0 0;
     padding-bottom: var(--safe-b);
     box-shadow: var(--shadow-sheet);
     transition: transform var(--d-3) var(--ease);
@@ -1587,9 +1604,9 @@
   .grabber {
     flex: none;
     width: 36px;
-    height: 5px;
+    height: 4px;
     margin: 6px auto 0;
-    border-radius: 3px;
+    border-radius: 2px;
     background: var(--line-strong);
   }
   .ov-p :is(.grabber, .sh-head) {
@@ -1604,12 +1621,9 @@
     padding: 0 10px 0 20px;
   }
   .sh-t {
-    font-size: 16px;
-    font-weight: 650;
+    font-size: var(--t-title);
+    font-weight: var(--w-semibold);
     letter-spacing: -0.01em;
-  }
-  [data-density="coarse"] .sh-t {
-    font-size: 18px;
   }
   .sh-body {
     display: grid;
@@ -1631,30 +1645,29 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--text-3);
   }
   .sh-hint kbd {
     height: 17px;
     min-width: 17px;
-    font-size: 10.5px;
   }
   .callout {
     display: flex;
     align-items: flex-start;
     gap: 10px;
     padding: 10px 12px;
-    border-radius: var(--r-4);
-    background: var(--accent-tint);
-    font-size: 13px;
+    border-radius: var(--r-3);
+    background: var(--sunken);
+    font-size: var(--t-sub);
     line-height: 1.5;
   }
   .callout .i {
     margin-top: 3px;
-    color: var(--accent);
+    color: var(--text-2);
   }
   .callout .mono {
-    font-size: 12px;
+    font-size: var(--t-meta);
   }
   .callout.is-warn {
     background: var(--demand-tint);
@@ -1673,7 +1686,7 @@
     gap: 8px;
   }
   .choice .opt-desc .mono {
-    font-size: 12px;
+    font-size: var(--t-meta);
   }
   .fld {
     display: grid;
@@ -1683,8 +1696,8 @@
     padding-left: 30px;
   }
   .fld-l {
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--t-meta);
+    font-weight: var(--w-semibold);
     color: var(--text-2);
   }
   .fld-row {
@@ -1693,21 +1706,18 @@
     gap: 12px;
   }
   .fld-note {
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 1.5;
     color: var(--text-3);
   }
   .fld-note .mono {
-    font-size: 12px;
+    font-size: var(--t-meta);
     color: var(--text-2);
-  }
-  [data-density="coarse"] :is(.fld-l, .fld-note, .callout) {
-    font-size: 14px;
   }
   .sh-sec {
     margin-bottom: -8px;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--t-meta);
+    font-weight: var(--w-semibold);
     color: var(--text-2);
   }
   .sh-sec:not(:first-child) {

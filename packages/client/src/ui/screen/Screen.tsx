@@ -187,7 +187,7 @@ function Device({ s, title: head }: { s: Shown; title: string }) {
 // under the line, and what the session asks, if anything, over them while
 // it asks, the screen keeping clear of the tray's edge. The tray takes no
 // room while it holds nothing.
-function PhoneInk({ s, strip }: { s: Shown; strip?: ComponentChildren }) {
+function PhoneInk({ s, strip, covered = false }: { s: Shown; strip?: ComponentChildren; covered?: boolean }) {
   const { c, target, lines, cols, hears, field } = s
   const box = useRef<HTMLDivElement>(null)
   const bar = useRef<HTMLDivElement>(null)
@@ -197,6 +197,10 @@ function PhoneInk({ s, strip }: { s: Shown; strip?: ComponentChildren }) {
     page.current = bar.current?.closest<HTMLElement>('.p-page') ?? null
   })
   useHeight(bar, page, '--inkbar-h')
+  // The rows start clear of the line that says how they show, by its
+  // height, which comes before what keeps their end in view.
+  const note = useRef<HTMLSpanElement>(null)
+  useHeight(note, box, '--told-h')
   const [room, setRoom] = useState(0)
   useLayoutEffect(() => {
     const el = box.current
@@ -254,11 +258,11 @@ function PhoneInk({ s, strip }: { s: Shown; strip?: ComponentChildren }) {
         </div>
       </div>
       {told && (
-        <span class={cls('p-ink-mode', s.stale && 'stale')} role={s.stale ? 'status' : undefined}>
+        <span ref={note} class={cls('p-ink-mode', s.stale && 'stale')} role={s.stale ? 'status' : undefined}>
           {told}
         </span>
       )}
-      <div class={cls('p-inkbar', s.wait === 'busy' && 'busy')} ref={bar}>
+      <div class={cls('p-inkbar', s.wait === 'busy' && 'busy')} ref={bar} inert={covered || undefined}>
         {strip && <div class="strip">{strip}</div>}
         {hears && (
           <>
@@ -300,12 +304,14 @@ function Screen({
   name,
   pane,
   strip,
+  covered = false,
 }: {
   c: Computer
   target: string
   name: string
   pane?: string
   strip?: ComponentChildren
+  covered?: boolean
 }) {
   const read = c.screenOf(target).value
   const doc = read.value
@@ -313,7 +319,7 @@ function Screen({
   const live = c.live.value
   const hears = !!doc
   const field = useRef<HTMLInputElement>(null)
-  useKeys({ '/': hears && live && (() => field.current?.focus()) })
+  useKeys({ '/': hears && live && !covered && (() => field.current?.focus()) })
   const e = read.error
   const shown: Shown | null = doc
     ? {
@@ -339,7 +345,7 @@ function Screen({
       <div class="lens-pane">{shown ? <Device s={shown} title={doc?.title || name} /> : <Unread read={read} />}</div>
     )
   return shown ? (
-    <PhoneInk s={shown} strip={strip} />
+    <PhoneInk s={shown} strip={strip} covered={covered} />
   ) : (
     <div class="p-ink">
       <Unread read={read} />
@@ -348,7 +354,17 @@ function Screen({
 }
 
 /** A session's Screen lens; strip is what the session asks, for the phone's bar over the keys. */
-export function ScreenLens({ c, s, strip }: { c: Computer; s: Session; strip?: ComponentChildren }) {
+export function ScreenLens({
+  c,
+  s,
+  strip,
+  covered = false,
+}: {
+  c: Computer
+  s: Session
+  strip?: ComponentChildren
+  covered?: boolean
+}) {
   // Read as it shows, again whenever the watch reports the session, which
   // makes a new object of it, and while it shows, as often as the window's
   // focus says: an agent writes to its screen with nothing to report.
@@ -364,6 +380,7 @@ export function ScreenLens({ c, s, strip }: { c: Computer; s: Session; strip?: C
       name={labelOf(e) || whereIs(e)?.name || agentName(s.agent)}
       pane={paneOf(c.view.value, s)?.id}
       strip={strip}
+      covered={covered}
     />
   )
 }

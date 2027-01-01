@@ -7,9 +7,8 @@ export interface SegOption<T extends string> {
   disabled?: boolean
 }
 
-// Seg is a segmented control: one capsule, a thumb that slides to what is
-// chosen. It is a list of tabs to assistive technology, each tab what it
-// shows.
+// The underline follows the selected tab by index, including disabled tabs
+// in the width of the bar.
 export function Seg<T extends string>({
   options,
   value,

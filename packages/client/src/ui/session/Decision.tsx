@@ -1,5 +1,7 @@
 import { signal } from '@preact/signals'
+import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { supportsRefusalNote } from '../../agents'
 import type { Computer } from '../../computer'
 import type { Request, Session } from '../../contract'
 import { answered, outcome } from '../../explain'
@@ -10,21 +12,24 @@ import {
   asked,
   label,
   permission,
+  ready,
   unanswerable,
   unanswered,
   words,
 } from '../../requests'
-import { hash } from '../../route'
+import { hash, type View } from '../../route'
 import { go, nextAfter, reviewing, route, title } from '../../store'
 import { agentName, asOf, can } from '../../view'
 import { wide } from '../frame'
-import { mod, useChords } from '../keys'
+import { mod, useChords, useKeys } from '../keys'
 import { Button, IconButton } from '../kit/Button'
 import { cls } from '../kit/cls'
+import { focusOn, nowhere } from '../kit/focus'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Island, useGuard } from '../kit/Island'
 import { say } from '../kit/say'
+import { Ask } from './Ask'
 import { onward } from './review'
 
 /** A decision the person made from this page, which the turn it was made in keeps as a line. */
@@ -75,8 +80,8 @@ export interface Decisions {
   /** The note that goes with a refusal of the target while the person writes one; null while they do not. */
   note: string | null
   setNote(text: string | null): void
-  /** Whether an answer is on its way. */
-  busy: boolean
+  /** The decision on its way, if one is. */
+  busy: 'allow' | 'deny' | null
   decide(r: Request, decision: 'allow' | 'deny', extra?: { message?: string; answers?: Record<string, string> }): void
   traces: readonly Trace[]
   /** Whether tmag carries the person's answers to the session, and the computer serves them. */
@@ -104,12 +109,13 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
   }, [key, request])
   const target = open.find((r) => r.id === chosen) ?? open[0]
   const gone = !!s && !!request && !open.some((r) => r.id === request) && !decided.has(request)
-  // A request is read again whenever the watch reports its session.
+  // A request is read again whenever the watch reports its session or reconnects.
+  const live = c.live.value
   useEffect(() => {
-    if (!s) return
+    if (!s || !live) return
     for (const r of s.state === 'blocked' ? s.requests : []) if (!c.decided.value.has(r.id)) c.loadRequest(s.id, r.id)
-  }, [c, s])
-  const [busy, setBusy] = useState(false)
+  }, [c, s, live])
+  const [busy, setBusy] = useState<Decisions['busy']>(null)
 
   async function decide(
     r: Request,
@@ -117,15 +123,15 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
     extra: { message?: string; answers?: Record<string, string> } = {},
   ) {
     if (busy || !s) return
-    setBusy(true)
+    setBusy(decision)
     try {
       await c.act({ verb: 'answer', target: s.id, request: r.id, decision, ...extra })
     } catch (e) {
-      setBusy(false)
+      setBusy(null)
       say(outcome(e, 'answer', s), true)
       return
     }
-    setBusy(false)
+    setBusy(null)
     keep(key, ({ given: { [r.id]: _, ...rest } }) => ({ given: rest, noted: null }))
     const input = c.requestOf(r.id).value.value?.input
     const l = label(r, input)
@@ -189,6 +195,24 @@ const placeholders = (r: Request, agent: string) =>
       ? 'What should change in the plan? (optional)'
       : `Tell ${agent} why (optional)`
 
+/** Whether what a session asks shows whole over its screen or its changes, which the strip or the collapsed bar opens. */
+export interface Panel {
+  expanded: boolean
+  set(expanded: boolean): void
+}
+
+// usePanel holds whether the panel that decides in place is open: over a
+// lens that does not show what the session asks, while it asks something.
+// The turns show it themselves, so going there closes it.
+export function usePanel(lens: 'turns' | View, r: Request | undefined): Panel {
+  const [expanded, set] = useState(false)
+  const holds = lens !== 'turns' && !!r
+  useLayoutEffect(() => {
+    if (!holds) set(false)
+  }, [holds])
+  return { expanded: expanded && holds, set }
+}
+
 /** What the bar says of a request and whether it can be decided now, for the bar and the strip over a phone's keys. */
 function useBar(c: Computer, d: Decisions, r: Request) {
   const doc = c.requestOf(r.id).value
@@ -200,11 +224,12 @@ function useBar(c: Computer, d: Decisions, r: Request) {
   // Nothing on the computer can carry an answer to it any more: the
   // agent's own dialog still waits, on its screen.
   const stranded = unanswerable(doc.error)
-  return { label: label(r, input, done), all, qs, stranded, live: c.live.value }
+  return { label: label(r, input, done), all, qs, ready: ready(r, doc), stranded, live: c.live.value }
 }
 
-// What a request is, in a line: its kind and what of it the bar shows.
-function Said({ kind, detail, code }: { kind: string; detail: string; code: boolean }) {
+// What a request is, in a line: its kind, and what of it the bar shows,
+// which the panel shows whole.
+function Said({ kind, detail, code }: { kind: string; detail?: string; code?: boolean }) {
   return (
     <>
       <Glyph kind="blocked" label={false} />
@@ -220,26 +245,31 @@ const Off = ({ c }: { c: Computer }) => (
   <span class="db-label db-off">
     <span class="hdot is-off" aria-hidden="true" />
     <span>
-      {title(c)} is not answering · {asOf(c.heard.value)}
+      {title(c)} is not answering{c.heard.value ? ` · ${asOf(c.heard.value)}` : ''}
     </span>
   </span>
 )
 
 // DecisionBar decides what a session asks, at the foot of its stage, one
 // request at a time: what it is, in a line that shows it in the turns;
-// which of how many; the other thing to do, which may go with a note
-// written in the same bar; and the one thing to do. The chords decide it
-// from anywhere: Cmd or Ctrl with Enter does the one thing, with Backspace
-// refuses, and with Shift too opens the note. It holds still for a moment
-// as it shows and whenever what it decides changes, so that a tap meant
-// for what was there lands on nothing. Where the page can no longer
-// answer, it says so in place, and opens the screen where the agent's own
-// dialog still asks.
+// which of how many; the other thing to do; a note to go with it, written
+// in the same bar, for an agent that takes one; and the one thing to do,
+// once what it asks is read. The chords decide it from anywhere: Cmd or
+// Ctrl with Enter does the one thing, with Backspace refuses, and with
+// Shift too opens the note. Over the session's screen or its changes, which
+// do not show what it asks, the bar only says that it asks, and decides
+// nothing, until the person opens it into a panel that shows it whole over
+// what they look at. It holds still for a moment as it shows and whenever
+// what it decides changes, so that a tap meant for what was there lands on
+// nothing. Where the page can no longer answer, it says so in place, and
+// opens the screen where the agent's own dialog still asks.
 export function DecisionBar({
   c,
   s,
   d,
   r,
+  lens = 'turns',
+  panel,
   show,
   screen,
 }: {
@@ -247,6 +277,9 @@ export function DecisionBar({
   s: Session
   d: Decisions
   r: Request
+  /** What shows over the bar. */
+  lens?: 'turns' | View
+  panel: Panel
   /** Shows the request in the turns. */
   show: () => void
   /** Opens the session's screen, where a pane shows it. */
@@ -256,22 +289,28 @@ export function DecisionBar({
   const w = words(r)
   const note = d.note
   const phone = !wide.value
+  const { expanded } = panel
+  const collapsed = lens !== 'turns' && !expanded
+  const notes = supportsRefusalNote(s.agent)
   // What the bar holds: the request it decides, or the note that goes with
-  // its refusal. While the bar holds still after that changed, nothing
-  // decides: no tap, no key on a focused button, no Enter in the note and
-  // no chord.
-  const kind = note === null ? r.id : `${r.id}\u0000note`
-  const arming = useGuard(kind)
+  // its refusal, in the bar or in the panel. While the bar holds still after
+  // that changed, nothing decides: no tap, no key on a focused button, no
+  // Enter in the note and no chord.
+  const holds = note === null ? r.id : `${r.id}\u0000note`
+  const arming = useGuard(`${holds}\u0000${collapsed ? 'collapsed' : expanded ? 'expanded' : 'bar'}`)
   const decides = bar.live && !d.busy && d.answerable && !bar.stranded
-  const yes = decides && (r.kind !== 'question' || !!bar.all)
+  const yes = decides && bar.ready && (r.kind !== 'question' || !!bar.all)
   const allow = () => arming || d.decide(r, 'allow', bar.all ? { answers: bar.all } : {})
   const deny = () => arming || d.decide(r, 'deny', note?.trim() ? { message: note.trim() } : {})
   const write = () => arming || d.setNote('')
+  const collapse = () => panel.set(false)
+  const hears = decides && !arming && !collapsed
   useChords({
-    'mod+Enter': decides && !arming && (note !== null ? deny : yes && allow),
-    'mod+Backspace': decides && !arming && note === null && deny,
-    'mod+shift+Backspace': decides && !arming && note === null && write,
+    'mod+Enter': hears && (note !== null ? deny : yes && allow),
+    'mod+Backspace': hears && note === null && deny,
+    'mod+shift+Backspace': hears && note === null && notes && write,
   })
+  useKeys({ Escape: expanded && note === null && collapse })
   // The note takes the keyboard as it opens, and gives it back to what
   // opened it as it closes.
   const field = useRef<HTMLInputElement>(null)
@@ -282,19 +321,50 @@ export function DecisionBar({
     if (note === null && was.current && document.activeElement === document.body) other.current?.focus()
     was.current = note !== null
   }, [note])
+  // The panel takes the keyboard as it opens, so that its arrows scroll
+  // what it asks, and gives it back to what opened it as it closes.
+  const body = useRef<HTMLDivElement>(null)
+  const review = useRef<HTMLButtonElement>(null)
+  const open = useRef(false)
+  useLayoutEffect(() => {
+    if (expanded && !open.current) focusOn(body.current)
+    if (!expanded && open.current && nowhere()) focusOn(review.current)
+    open.current = expanded
+  }, [expanded])
 
-  const head = !bar.live ? (
-    <Off c={c} />
-  ) : (
-    <button type="button" class="db-label" title="Show what it asks" onClick={show}>
-      <Said {...bar.label} />
-    </button>
+  const count = d.open.length > 1 && (
+    <span class="num">
+      {d.open.indexOf(r) + 1}/{d.open.length}
+    </span>
   )
-  const pager = d.open.length > 1 && (
+  const why = bar.stranded
+    ? 'tmag can no longer answer this from here. It still asks on its screen: answer it there.'
+    : !d.answerable && 'Answer it in its terminal.'
+
+  if (collapsed && (!bar.live || !why))
+    return (
+      <Island class="decision is-collapsed" label="Decide what it asks">
+        <div class="db">
+          {bar.live ? (
+            <>
+              <span class="db-label">
+                <Said {...bar.label} />
+              </span>
+              {count}
+              <Button ref={review} kind="primary" aria-expanded={false} onClick={() => panel.set(true)}>
+                Review request
+              </Button>
+            </>
+          ) : (
+            <Off c={c} />
+          )}
+        </div>
+      </Island>
+    )
+
+  const pager = count && (
     <span class="pager">
-      <span class="num">
-        {d.open.indexOf(r) + 1}/{d.open.length}
-      </span>
+      {count}
       <IconButton
         icon="chev-l"
         size="xs"
@@ -311,45 +381,51 @@ export function DecisionBar({
       />
     </span>
   )
+  // What the request is and which of how many, before what decides it; the
+  // panel says both over what it asks.
+  const lead = expanded ? null : (
+    <>
+      {bar.live ? (
+        <button type="button" class="db-label" title="Show what it asks" onClick={show}>
+          <Said {...bar.label} />
+        </button>
+      ) : (
+        <Off c={c} />
+      )}
+      {pager}
+    </>
+  )
 
-  // Where the page cannot answer, the bar says why, and opens the screen.
-  if (bar.stranded || !d.answerable) {
-    const why = bar.stranded
-      ? 'tmag can no longer answer this from here. It still asks on its screen: answer it there.'
-      : 'Answer it in its terminal.'
-    const opens = screen && (
+  let foot: ComponentChildren
+  if (why) {
+    // Where the page cannot answer, the bar says why, and opens the screen,
+    // unless it shows already.
+    const said = <span class="db-label db-why">{why}</span>
+    const opens = screen && lens !== 'screen' && (
       <Button kind="primary" onClick={screen}>
         Open its screen
       </Button>
     )
-    return (
-      <Island class="decision is-out" label="Decide what it asks">
-        {phone ? (
-          <>
-            <div class="db-r1">
-              <span class="db-label db-why">{why}</span>
-            </div>
-            <div class="db-r2">{opens}</div>
-          </>
-        ) : (
-          <div class="db">
-            <span class="db-label db-why">{why}</span>
-            {opens}
-          </div>
-        )}
-      </Island>
+    foot = phone ? (
+      <>
+        <div class="db-r1">{said}</div>
+        {opens && <div class="db-r2">{opens}</div>}
+      </>
+    ) : (
+      <div class="db">
+        {said}
+        {opens}
+      </div>
     )
-  }
-
-  if (note !== null) {
+  } else if (note !== null) {
     const input = (
       <input
         ref={field}
-        class="field field-pill db-field"
+        class="field db-field"
         aria-label="Reason"
         placeholder={placeholders(r, agentName(s.agent))}
         value={note}
-        disabled={d.busy}
+        disabled={!!d.busy}
         onInput={(e) => d.setNote(e.currentTarget.value)}
         onKeyDown={(e) => {
           if (e.isComposing) return
@@ -364,87 +440,169 @@ export function DecisionBar({
       />
     )
     const cancel = (
-      <Button kind={phone ? 'secondary' : 'plain'} disabled={d.busy} onClick={() => d.setNote(null)}>
+      <Button kind={phone ? 'secondary' : 'plain'} disabled={!!d.busy} onClick={() => d.setNote(null)}>
         Cancel
       </Button>
     )
     const confirm = (
-      <Button kind="primary" busy={d.busy} disabled={!decides} kbd={phone ? undefined : `${mod}⏎`} onClick={deny}>
+      <Button kind="primary" busy={!!d.busy} disabled={!decides} kbd={phone ? undefined : `${mod}⏎`} onClick={deny}>
         {w.no}
       </Button>
     )
-    return (
-      <Island class="decision is-note" arming={arming} label="Decide what it asks">
-        {phone ? (
-          <>
-            <div class="db-r1">{input}</div>
-            <div class="db-r2">
-              {cancel}
-              {confirm}
-            </div>
-          </>
-        ) : (
-          <div class="db">
-            <Glyph kind="blocked" label={false} />
-            <span class="db-kind db-notekind">{w.no}</span>
-            {input}
-            {cancel}
-            {confirm}
-          </div>
-        )}
-      </Island>
+    foot = phone ? (
+      <>
+        <div class="db-r1">{input}</div>
+        <div class="db-r2">
+          {cancel}
+          {confirm}
+        </div>
+      </>
+    ) : (
+      <div class="db">
+        {!expanded && <Glyph kind="blocked" label={false} />}
+        <span class="db-kind db-notekind">{w.no}</span>
+        {input}
+        {cancel}
+        {confirm}
+      </div>
+    )
+  } else {
+    // A plan is kept with what should change in it, where the agent takes
+    // that; anything else is refused at once, or with a note, beside it and
+    // apart from what allows, which takes none.
+    const no =
+      r.kind === 'plan' && notes ? (
+        <Button
+          ref={other}
+          busy={d.busy === 'deny'}
+          disabled={!decides}
+          title={phone ? `${w.no} with a note` : `${w.no} with a note (⇧${mod}⌫) · without one: ${mod}⌫`}
+          onClick={write}
+        >
+          {w.no}…
+        </Button>
+      ) : (
+        <span class="db-deny-group">
+          <Button
+            busy={d.busy === 'deny'}
+            disabled={!decides}
+            title={phone ? undefined : `${w.no} (${mod}⌫)`}
+            onClick={deny}
+          >
+            {w.no}
+          </Button>
+          {notes && (
+            <Button
+              ref={other}
+              class="db-note-btn"
+              disabled={!decides}
+              aria-label={`${w.no} with note`}
+              title={`${w.no} with a note (⇧${mod}⌫)`}
+              onClick={write}
+            >
+              Note
+            </Button>
+          )}
+        </span>
+      )
+    const allows = (
+      <Button
+        kind="primary"
+        busy={d.busy === 'allow'}
+        disabled={!yes}
+        kbd={phone ? undefined : `${mod}⏎`}
+        onClick={allow}
+      >
+        {w.yes}
+      </Button>
+    )
+    foot = phone ? (
+      <>
+        {lead && <div class="db-r1">{lead}</div>}
+        <div class="db-r2">
+          {no}
+          {allows}
+        </div>
+      </>
+    ) : (
+      <div class="db">
+        {lead ?? <span class="sp" />}
+        {no}
+        {allows}
+      </div>
     )
   }
 
-  const no = (
-    <Button
-      ref={other}
-      disabled={!decides}
-      title={phone ? `${w.no} with a note` : `${w.no} with a note (⇧${mod}⌫) · without one: ${mod}⌫`}
-      onClick={write}
-    >
-      {w.no}…
-    </Button>
-  )
-  const yesButton = (
-    <Button kind="primary" busy={d.busy} disabled={!yes} kbd={phone ? undefined : `${mod}⏎`} onClick={allow}>
-      {w.yes}
-    </Button>
-  )
   return (
-    <Island class="decision" arming={arming} label="Decide what it asks">
-      {phone ? (
+    <Island
+      class={cls('decision', expanded && 'is-expanded', why ? 'is-out' : note !== null && 'is-note')}
+      arming={arming && !why}
+      label="Decide what it asks"
+    >
+      {expanded && (
         <>
-          <div class="db-r1">
-            {head}
+          <div class="db-head">
+            {bar.live ? <Said kind={bar.label.kind} /> : <Off c={c} />}
             {pager}
+            <span class="sp" />
+            <Button kind="plain" size="sm" aria-label="Open in Turns" onClick={show}>
+              <span>
+                <span class="db-open">Open in </span>Turns
+              </span>
+            </Button>
+            <IconButton icon="x" label="Collapse request" onClick={collapse} />
           </div>
-          <div class="db-r2">
-            {no}
-            {yesButton}
+          {/* Keyed, each request shows from its top. Escape closes the panel
+              from a field of what it asks too, which keeps what it holds. */}
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: it hears a key of the fields it holds */}
+          <div
+            key={r.id}
+            class="db-body"
+            ref={body}
+            tabIndex={-1}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape' || e.isComposing || note !== null) return
+              e.preventDefault()
+              collapse()
+            }}
+          >
+            <Ask c={c} s={s} r={r} d={d} selected compact />
           </div>
         </>
-      ) : (
-        <div class="db">
-          {head}
-          {pager}
-          {no}
-          {yesButton}
-        </div>
       )}
+      {foot}
     </Island>
   )
 }
 
 // Strip is what a session asks, in a line over a phone's keys while its
-// screen shows, which the screen lens holds: it opens the turns, where the
-// bar decides it.
-export function Strip({ c, d, r, decide }: { c: Computer; d: Decisions; r: Request; decide: () => void }) {
+// screen shows, which the screen lens holds: it opens the panel that decides
+// it over the screen, and takes the keyboard back as that closes.
+export function Strip({
+  c,
+  d,
+  r,
+  expanded,
+  onReview,
+}: {
+  c: Computer
+  d: Decisions
+  r: Request
+  /** Whether the panel it opens shows. */
+  expanded: boolean
+  onReview: () => void
+}) {
   const bar = useBar(c, d, r)
+  const way = useRef<HTMLButtonElement>(null)
+  const open = useRef(expanded)
+  useLayoutEffect(() => {
+    if (!expanded && open.current && nowhere()) focusOn(way.current)
+    open.current = expanded
+  }, [expanded])
   if (!bar.live) return <Off c={c} />
   return (
     <>
-      <button type="button" class="db-label" onClick={decide}>
+      <button type="button" class="db-label" onClick={onReview}>
         <Said {...bar.label} />
       </button>
       {d.open.length > 1 && (
@@ -452,9 +610,17 @@ export function Strip({ c, d, r, decide }: { c: Computer; d: Decisions; r: Reque
           {d.open.indexOf(r) + 1}/{d.open.length}
         </span>
       )}
-      <Button kind="plain" size="sm" class="strip-go" onClick={decide}>
-        Decide
-        <Icon name="chev-r" size="sm" />
+      <Button
+        ref={way}
+        kind="plain"
+        size="sm"
+        class="strip-go"
+        aria-label="Review request"
+        aria-expanded={expanded}
+        onClick={onReview}
+      >
+        Review
+        <Icon name="chev-u" size="sm" />
       </Button>
     </>
   )

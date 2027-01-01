@@ -19,7 +19,7 @@
     margin: 0 0 10px;
     overflow: hidden;
     color: var(--text-3);
-    font-size: 12px;
+    font-size: var(--t-meta);
     text-overflow: ellipsis;
     white-space: nowrap;
     direction: rtl;
@@ -35,11 +35,11 @@
     gap: 8px 10px;
     min-height: 32px;
     color: var(--text-2);
-    font-size: 13px;
+    font-size: var(--t-sub);
   }
   .ch-against {
     color: var(--text-1);
-    font-weight: 560;
+    font-weight: var(--w-medium);
   }
   .ch-stats {
     display: inline-flex;
@@ -51,6 +51,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .tok.ch-base {
+    max-width: 100%;
+    min-height: var(--h-ctl-sm);
+    border-radius: var(--r-2);
+  }
   .ch-base-pop {
     width: min(320px, calc(100vw - 32px));
     padding: 10px;
@@ -61,12 +66,13 @@
   }
   .ch-base-acts {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 6px;
   }
   .ch-err {
     color: var(--failed);
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 1.45;
     overflow-wrap: anywhere;
   }
@@ -85,15 +91,17 @@
   .ch-why {
     margin: 6px 0;
     color: var(--text-3);
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 1.45;
+    overflow-wrap: anywhere;
   }
 
   .commits {
     margin: 10px 0 0;
     padding: 4px 0;
     list-style: none;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
+    background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line);
   }
   .commits li {
@@ -101,12 +109,12 @@
     align-items: baseline;
     gap: 12px;
     padding: 6px 14px;
-    font-size: 13px;
+    font-size: var(--t-sub);
   }
   .sha {
     flex: none;
     color: var(--text-3);
-    font-size: 12px;
+    font-size: var(--t-meta);
   }
   .c-msg {
     min-width: 0;
@@ -119,12 +127,12 @@
     min-width: 3ch;
     margin-left: auto;
     color: var(--text-3);
-    font-size: 12px;
+    font-size: var(--t-meta);
     text-align: right;
   }
   .commits .c-earlier {
     color: var(--text-3);
-    font-size: 12px;
+    font-size: var(--t-meta);
   }
 
   /* A file as a row names it: how it changed in a letter, its directory
@@ -133,7 +141,7 @@
     flex: none;
     width: 2ch;
     color: var(--text-2);
-    font: 600 11.5px / 1 var(--font-mono);
+    font: var(--w-semibold) var(--t-micro) / 1 var(--font-mono);
   }
   .ch-l.is-added {
     color: var(--add-fg);
@@ -179,7 +187,8 @@
   .toc {
     margin-top: 14px;
     padding: 4px;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
+    background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line);
   }
   .toc-h {
@@ -187,12 +196,12 @@
     align-items: center;
     gap: 6px;
     width: 100%;
-    height: 30px;
+    height: max(30px, var(--h-ctl-sm));
     padding: 0 8px;
-    border-radius: var(--r-3);
+    border-radius: var(--r-2);
     color: var(--text-2);
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--t-meta);
+    font-weight: var(--w-semibold);
     transition:
       background-color var(--d-1),
       color var(--d-1);
@@ -212,10 +221,10 @@
     display: flex;
     align-items: center;
     width: 100%;
-    height: 28px;
+    height: var(--h-ctl-sm);
     padding: 0 10px 0 8px;
     border-radius: var(--r-2);
-    font: 12.5px var(--font-mono);
+    font: var(--t-meta) var(--font-mono);
     text-align: left;
     transition:
       background-color var(--d-1),
@@ -232,7 +241,7 @@
      head comes up over the strip, which so stays within the file. */
   .dfile {
     margin-top: 16px;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line);
   }
@@ -245,7 +254,7 @@
     content: "";
     z-index: 1;
     display: block;
-    height: var(--r-5);
+    height: var(--r-3);
     background: var(--surface);
   }
   .dfile-h {
@@ -254,15 +263,15 @@
     align-items: center;
     gap: 4px;
     width: 100%;
-    height: 38px;
-    margin-top: calc(-1 * var(--r-5));
+    height: max(38px, var(--h-ctl));
+    margin-top: calc(-1 * var(--r-3));
     padding: 0 12px;
-    border-radius: var(--r-5) var(--r-5) 0 0;
+    border-radius: var(--r-3) var(--r-3) 0 0;
     background: var(--raised);
     box-shadow:
       inset 0 -1px 0 var(--line),
       inset 0 0 0 1px var(--line);
-    font: 12.5px var(--font-mono);
+    font: var(--t-meta) var(--font-mono);
     text-align: left;
     transition:
       background-color var(--d-1),
@@ -280,14 +289,14 @@
     transition-duration: 0s;
   }
   .dfile-h[aria-expanded="false"] {
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
   }
   .dfile-h > .i:first-child {
     margin-right: 4px;
     color: var(--text-3);
   }
   .dfile-h .ch-name {
-    font-weight: 600;
+    font-weight: var(--w-semibold);
   }
   .dfile .ch-patch {
     padding: 4px 0 6px;
@@ -305,7 +314,7 @@
     align-items: center;
     gap: 8px;
     color: var(--text-3);
-    font-size: 13px;
+    font-size: var(--t-sub);
   }
   .ch-reading.is-list {
     justify-content: center;
@@ -317,11 +326,11 @@
     gap: 8px;
     margin: 0 0 12px;
     padding: 6px 6px 6px 12px;
-    border-radius: var(--r-4);
+    border-radius: var(--r-3);
     background: var(--sunken);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-2);
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 1.45;
   }
   .ch-note > .i {
@@ -347,17 +356,17 @@
     gap: 8px;
     padding: 56px 16px;
     color: var(--text-3);
-    font-size: 14px;
+    font-size: var(--t-ui);
     text-align: center;
   }
   .ch-empty-t {
     color: var(--text-1);
-    font-size: 15px;
-    font-weight: 620;
+    font-size: var(--t-title);
+    font-weight: var(--w-semibold);
   }
   .ch-empty-s {
     max-width: 48ch;
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 1.5;
   }
   .ch-empty > .btn {
@@ -372,12 +381,27 @@
   .diff {
     --code-x: calc(var(--numbers, 3ch) + 2ch + 2.5ch);
     container-type: inline-size;
+    border-radius: var(--r-3);
+    line-height: 20px;
+  }
+  .dfile .diff {
+    margin-inline: 1px;
   }
   .diff .ln {
     width: calc(var(--numbers, 3ch) + 2ch);
   }
   .diff .dl {
     position: relative;
+  }
+  /* A tablet keeps the code on its 20 px line. Leave room either side
+     for the taller target in the gutter. */
+  [data-density="coarse"] .dfile .dl:has(> button.ln-g) {
+    --gutter-pad: calc((var(--h-ctl) - 1lh) / 2);
+    margin-block: var(--gutter-pad);
+  }
+  [data-density="coarse"] .dfile button.ln-g {
+    margin-block: calc(-1 * var(--gutter-pad));
+    padding-block: var(--gutter-pad);
   }
   .dl-m {
     color: var(--text-3);
@@ -403,7 +427,7 @@
     gap: 8px;
     margin-block: 6px 10px;
     padding: 10px;
-    border-radius: var(--r-4);
+    border-radius: var(--r-3);
     background: var(--raised);
     box-shadow:
       inset 0 0 0 1px var(--line-strong),
@@ -417,7 +441,7 @@
     align-items: center;
     gap: 6px;
     color: var(--text-2);
-    font-size: 12px;
+    font-size: var(--t-meta);
   }
   .cbox-h .mono {
     color: var(--text-1);
@@ -434,10 +458,10 @@
     align-items: baseline;
     gap: 8px;
     padding: 8px 12px;
-    border-radius: var(--r-4);
+    border-radius: var(--r-3);
     background: var(--accent-tint);
     color: var(--text-1);
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 1.45;
   }
   .cnote > .i {
@@ -453,7 +477,7 @@
     margin-left: auto;
     padding-left: 8px;
     color: var(--text-3);
-    font-size: 11.5px;
+    font-size: var(--t-micro);
     white-space: nowrap;
   }
 
@@ -463,7 +487,7 @@
     gap: 8px;
     margin: 12px 0;
     padding: 12px;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     box-shadow: inset 0 0 0 1px var(--line);
   }
   .ch-patch > .ch-moved {
@@ -471,8 +495,8 @@
   }
   .ch-moved-h {
     color: var(--text-2);
-    font-size: 12px;
-    font-weight: 600;
+    font-size: var(--t-meta);
+    font-weight: var(--w-semibold);
   }
   .ch-said {
     display: grid;
@@ -480,13 +504,14 @@
   }
   .ch-quote {
     color: var(--text-3);
-    font: 12px / 18px var(--font-mono);
+    font: var(--t-meta) var(--font-mono);
+    line-height: 18px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     tab-size: 4;
   }
   .ch-said-t {
-    font-size: 13.5px;
+    font-size: var(--t-sub);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
@@ -508,34 +533,29 @@
     margin: 0;
   }
   .pch .ch-head {
-    font-size: 15px;
+    font-size: var(--t-title);
   }
   .pch .commits {
     margin: 12px 0 0;
-    background: var(--raised);
-  }
-  .pch .commits li {
-    padding: 8px 14px;
-    font-size: 14px;
   }
   .btn.pch-commits {
     justify-content: flex-start;
     width: 100%;
     height: 48px;
     padding: 0 14px;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text-1);
-    font-size: 15px;
-    font-weight: 400;
+    font-size: var(--t-title);
+    font-weight: var(--w-normal);
   }
   .btn.pch-commits > .i:last-child {
     margin-left: auto;
   }
   .pch-files {
     overflow: hidden;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line);
   }
@@ -557,16 +577,18 @@
     transition-duration: 0s;
   }
   .frow .ch-dir {
-    font: 12px / 16px var(--font-mono);
+    font: var(--t-meta) var(--font-mono);
+    line-height: 16px;
   }
   .frow .ch-name {
-    font: 550 15px / 22px var(--font-mono);
+    font: var(--w-medium) var(--t-title) var(--font-mono);
+    line-height: 22px;
   }
   .frow .ch-tag {
     margin-left: 0;
   }
   .frow .ch-stat {
-    font-size: 13.5px;
+    font-size: var(--t-sub);
   }
   .fswitch {
     position: sticky;
@@ -576,7 +598,11 @@
     align-items: center;
     height: 52px;
     padding: 4px;
-    border-radius: 26px;
+    border-radius: var(--r-3);
+    background: var(--surface-bar);
+    box-shadow:
+      inset 0 0 0 1px var(--line-strong),
+      var(--shadow-1);
   }
   .fs-back {
     padding: 0 12px 0 8px;
@@ -589,26 +615,27 @@
     gap: 6px;
     min-width: 0;
     color: var(--text-1);
-    font-size: 15px;
-    font-weight: 620;
+    font-size: var(--t-title);
+    font-weight: var(--w-semibold);
   }
   .fs-name .mono {
     overflow: hidden;
-    font-size: 14px;
+    font-size: var(--t-sub);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .fs-pos {
     color: var(--text-3);
-    font-size: 13px;
-    font-weight: 500;
+    font-size: var(--t-sub);
+    font-weight: var(--w-medium);
   }
   .pdiff-path {
     display: flex;
     align-items: baseline;
     margin: 2px 2px -4px;
     color: var(--text-3);
-    font: 12px / 18px var(--font-mono);
+    font: var(--t-meta) var(--font-mono);
+    line-height: 18px;
   }
   .pdiff-path .ch-path {
     white-space: normal;
@@ -626,10 +653,9 @@
     display: block;
     padding: 4px 0;
     overflow: hidden;
-    border-radius: var(--r-5);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line);
-    font-size: 12px;
+    font-size: var(--t-meta);
     line-height: 18px;
   }
   .diff-p .ln {
@@ -650,6 +676,9 @@
     overflow-wrap: anywhere;
   }
   /* On a phone the whole line begins a comment on it. */
+  .diff-p .dl:has(> button.ln-g) > :is(.ln-g, .mk, .dc) {
+    padding-block: calc((var(--h-ctl) - 1lh) / 2);
+  }
   .diff-p button.ln-g::after {
     content: "";
     position: absolute;
@@ -666,6 +695,6 @@
   .diff-p .cbox {
     /* What stays over it: the page's head and the file's switcher, which
        sticks under it; and the bar at the foot. */
-    scroll-margin: calc(var(--head-h, 0px) + 64px) 0 calc(var(--bottom-h, 0px) + var(--island-bottom, 0px) + 12px);
+    scroll-margin: calc(var(--head-h, 0px) + 64px) 0 calc(var(--bottom-h, 0px) + 12px);
   }
 }

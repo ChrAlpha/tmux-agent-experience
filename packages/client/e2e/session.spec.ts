@@ -483,7 +483,7 @@ test('allows a permission from the bar at its foot, and the title counts what wa
   await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
   await expect(bar(page).locator('.db-detail')).toHaveText('date')
   await rest(page)
-  expect((await bar(page).boundingBox())?.height).toBe(100)
+  expect((await bar(page).boundingBox())?.height).toBeGreaterThanOrEqual(88)
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0)
   await expect(page).toHaveTitle('(1) tmag')
   await bar(page).getByRole('button', { name: 'Allow' }).click()
@@ -498,12 +498,72 @@ test('allows a permission from the bar at its foot, and the title counts what wa
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 })
 
+test('waits for the request input before allowing, but can deny even when the read fails', async ({ page }) => {
+  await paired(page)
+  const request = (url: URL) => url.pathname === '/v2/request'
+  await page.route(request, (route) =>
+    route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'Request unavailable' } } }),
+  )
+  await open(page, api)
+  await prompt(page, 'block')
+  const retry = asks(page).getByRole('button', { name: 'Read again' })
+  await expect(retry).toBeVisible()
+  const allow = bar(page).getByRole('button', { name: 'Allow' })
+  await expect(bar(page)).not.toHaveClass(/arming/)
+  await expect(allow).toBeDisabled()
+  await expect(bar(page).getByRole('button', { name: 'Deny', exact: true })).toBeEnabled()
+  await page.unroute(request)
+  await retry.click()
+  await expect(asks(page).locator('.ask-cmd')).toHaveText('date')
+  await expect(allow).toBeEnabled()
+  await allow.click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+})
+
+test('shows additional Bash parameters while Full input is closed', async ({ page }) => {
+  await paired(page)
+  await page.route(
+    (url) => url.pathname === '/v2/request',
+    async (route) => {
+      const response = await route.fetch()
+      const doc = await response.json()
+      await route.fulfill({
+        response,
+        json: { ...doc, input: { ...doc.input, dangerouslyDisableSandbox: true, timeout: 60000 } },
+      })
+    },
+  )
+  await open(page, api)
+  await prompt(page, 'block')
+  const ask = asks(page)
+  await expect(ask.locator('.ask-cmd')).toHaveText('date')
+  await expect(ask.getByRole('button', { name: 'Full input' })).toHaveAttribute('aria-expanded', 'false')
+  const extra = ask.locator('.ask-extras')
+  await expect(extra).toBeVisible()
+  await expect(extra.locator('dt')).toHaveText(['dangerouslyDisableSandbox', 'timeout'])
+  await expect(extra.locator('dd')).toHaveText(['true', '60000'])
+  await bar(page).getByRole('button', { name: 'Deny', exact: true }).click()
+  await expect.poll(() => said(api).at(-1)).toBe('hook:deny')
+})
+
+test('denies a permission in one tap without asking for a reason', async ({ page }) => {
+  await paired(page)
+  await open(page, api)
+  await prompt(page, 'block')
+  await expect(bar(page).getByRole('button', { name: 'Deny with note' })).toBeVisible()
+  await bar(page).getByRole('button', { name: 'Deny', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: 'Reason' })).toHaveCount(0)
+  await expect(asks(page)).toHaveCount(0)
+  await expect(spoken(page)).toHaveText('Denied')
+  await expect.poll(() => said(api).at(-1)).toBe('hook:deny')
+})
+
 test('keeps the note typed in the bar while the watch reports other sessions, and denies with it', async ({ page }) => {
   const [c] = await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  // Deny opens a field for a note in the bar, which takes the keyboard.
-  await bar(page).getByRole('button', { name: 'Deny…' }).click()
+  // The optional note takes the keyboard.
+  await bar(page).getByRole('button', { name: 'Deny with note' }).click()
   const reason = page.getByRole('textbox', { name: 'Reason' })
   await expect(reason).toBeFocused()
   await expect(reason).toHaveAttribute('placeholder', 'Tell Claude Code why (optional)')
@@ -572,7 +632,8 @@ test('keeps what the person picked and wrote of what a session asks as the windo
     const blue = asks(page).getByRole('radio', { name: /^blue/ })
     await blue.click()
     await expect(blue).toHaveAttribute('aria-checked', 'true')
-    await bar(page).getByRole('button', { name: /…$/ }).click()
+    await expect(bar(page).getByRole('button', { name: 'Decline', exact: true })).toBeEnabled()
+    await bar(page).getByRole('button', { name: 'Decline with note' }).click()
     const reason = page.getByRole('textbox', { name: 'Reason' })
     await reason.fill('not that one')
     // Too short for the list beside it, one page at a time, and back.
@@ -612,7 +673,7 @@ test('names in its address the request the person chose over the one its link na
     await expect(chosen).toHaveAttribute('data-request', other ?? '')
     await expect(page).toHaveURL(new RegExp(`#/s/${api.session}/r/${other}$`))
     await expect(bar(page)).not.toHaveClass(/arming/)
-    await bar(page).getByRole('button', { name: 'Deny…' }).click()
+    await bar(page).getByRole('button', { name: 'Deny with note' }).click()
     const reason = page.getByRole('textbox', { name: 'Reason' })
     await reason.fill('not this one')
     // Too short for the list beside it, one page at a time, and back.
@@ -787,29 +848,35 @@ test('stays at the end of the turns as a keyboard takes their room, and where th
   await page.setViewportSize(size)
 })
 
-test('shows what a session asks in the turns from a line over its screen and the bar over its changes', async ({
-  page,
-}) => {
+test('reviews a request in place over Screen and Changes on a phone', async ({ page }) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')
   await expect(asks(page)).toHaveCount(1)
-  // Over its screen, a line over the keys says what it asks.
   await lens(page, 'Screen').click()
   const strip = page.locator('.strip')
   await expect(strip.locator('.db-kind')).toHaveText('Bash')
   await expect(bar(page)).toHaveCount(0)
-  await strip.getByRole('button', { name: 'Decide' }).click()
-  await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator('.doc .ask.is-sel')).toBeInViewport()
-  // Over its changes, the bar decides it, and its line shows it.
+  await strip.getByRole('button', { name: 'Review request' }).click()
+  const command = bar(page).locator('.ask .ask-cmd')
+  await expect(command).toHaveText('date')
+  await expect(command).toBeInViewport()
+  await expect(lens(page, 'Screen')).toHaveAttribute('aria-selected', 'true')
+  // Covered by the panel, the screen's key bar stays inert and ignores /.
+  await page.keyboard.press('/')
+  await expect(page.locator('.p-inkbar')).toHaveAttribute('inert', '')
+  await expect(page.locator('.p-inkbar .kl-in')).not.toBeFocused()
+  await bar(page).getByRole('button', { name: 'Collapse request' }).click()
+  await expect(bar(page)).toHaveCount(0)
   await lens(page, 'Changes').click()
+  await expect(bar(page)).toHaveClass(/is-collapsed/)
   await expect(bar(page).locator('.db-kind')).toHaveText('Bash')
-  await bar(page).locator('.db-label').click()
-  await expect(lens(page, 'Turns')).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator('.doc .ask.is-sel')).toBeInViewport()
+  await bar(page).getByRole('button', { name: 'Review request' }).click()
+  await expect(command).toHaveText('date')
+  await expect(command).toBeInViewport()
   await bar(page).getByRole('button', { name: 'Allow' }).click()
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  await expect(lens(page, 'Changes')).toHaveAttribute('aria-selected', 'true')
   // Answered here, it is not a request the link names that is no longer open.
   await expect(page.getByText('The request this link names is no longer open.')).toHaveCount(0)
 })
@@ -1412,12 +1479,17 @@ test('decides what a session asks with chords from anywhere on a wide screen, on
     const held = () => page.evaluate(() => (window as unknown as { held: number }).held)
     await prompt(page, 'block')
     const decide = bar(page)
-    // As it shows it holds still for a moment, as tall as the composer was.
+    // As it shows it holds still for a moment, before any chord can decide.
     await expect.poll(held).toBe(1)
     await expect(decide).not.toHaveClass(/arming/)
-    expect((await decide.boundingBox())?.height).toBe(52)
-    const no = decide.getByRole('button', { name: 'Deny…' })
-    await expect(no).toHaveAttribute('title', /^Deny with a note \(⇧(⌘|Ctrl)⌫\) · without one: (⌘|Ctrl)⌫$/)
+    const height = (await decide.boundingBox())?.height
+    expect(height).toBeGreaterThanOrEqual(44)
+    await expect(decide.getByRole('button', { name: 'Deny', exact: true })).toHaveAttribute(
+      'title',
+      /^Deny \((⌘|Ctrl)⌫\)$/,
+    )
+    const no = decide.getByRole('button', { name: 'Deny with note' })
+    await expect(no).toHaveAttribute('title', /^Deny with a note \(⇧(⌘|Ctrl)⌫\)$/)
     // With Shift, the note opens, which Escape closes, back where it was;
     // the bar holds still again as each changes what it does. The clock's
     // date stands still at the time the test reads, so it stops there
@@ -1437,6 +1509,7 @@ test('decides what a session asks with chords from anywhere on a wide screen, on
     await expect.poll(held).toBe(2)
     await expect(decide).not.toHaveClass(/arming/)
     await expect(reason).toBeFocused()
+    expect((await decide.boundingBox())?.height).toBe(height)
     await page.keyboard.press('Escape')
     await expect(reason).toHaveCount(0)
     await expect(no).toBeFocused()
@@ -1959,33 +2032,65 @@ test('changes the island from the box to the bar as a session asks, and back as 
   await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
 })
 
-test('keeps the bar the one it was as the person turns to another lens, its guard holding its buttons no more', async ({
-  page,
-  browser,
-}) => {
+test('keeps the bar mounted on Changes and decides only after Review request opens it', async ({ page, browser }) => {
   await paired(page)
   await open(page, api)
   await prompt(page, 'block')
-  await expect(bar(page)).toBeVisible()
-  await rest(page)
-  const turning = await ran(page, '.island, .island > *', false)
-  await lens(page, 'Changes').click()
-  await expect(bar(page)).toBeVisible()
-  await rest(page)
-  expect(await turning()).toEqual([])
-  // Beside the list too, where it is the stage's island.
   const { context, page: wide } = await desktop(browser)
-  await open(wide, api)
-  await expect(bar(wide)).toBeVisible()
-  await rest(wide)
-  const beside = await ran(wide, '.island, .island > *', false)
-  await lens(wide, 'Changes').click()
-  await expect(bar(wide)).toBeVisible()
-  await rest(wide)
-  expect(await beside()).toEqual([])
-  await context.close()
-  await bar(page).getByRole('button', { name: 'Allow' }).click()
-  await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+  try {
+    await open(wide, api)
+    for (const p of [page, wide]) {
+      const decide = bar(p)
+      await expect(decide.getByRole('button', { name: 'Allow' })).toBeEnabled()
+      await expect(decide).not.toHaveClass(/arming/)
+      await rest(p)
+      const island = await decide.elementHandle()
+      const turning = await ran(p, '.island, .island > *', false)
+      await lens(p, 'Changes').click()
+      await expect(decide).toHaveClass(/is-collapsed/)
+      await rest(p)
+      expect(await turning()).toEqual([])
+      expect(await decide.evaluate((e, original) => e === original, island)).toBe(true)
+      expect((await decide.boundingBox())?.height).toBeGreaterThanOrEqual(44)
+      const review = decide.getByRole('button', { name: 'Review request' })
+      await expect(review).toBeVisible()
+      await expect(decide.getByRole('button', { name: 'Allow' })).toHaveCount(0)
+      // Past the 350 ms guard, the collapsed bar must still ignore the chord.
+      await p.waitForTimeout(400)
+      await p.keyboard.press('ControlOrMeta+Enter')
+      await p.evaluate(() => {
+        const w = window as unknown as { armed: number }
+        w.armed = 0
+        let was = false
+        new MutationObserver(() => {
+          const now = !!document.querySelector('.island.decision.arming')
+          if (now && !was) w.armed++
+          was = now
+        }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] })
+      })
+      const now = await p.evaluate(() => Date.now())
+      await p.clock.setFixedTime(now)
+      await p.clock.pauseAt(now)
+      await review.click()
+      await expect(decide.locator('.ask .ask-cmd')).toHaveText('date')
+      // Expanding rearms the guard and rejects an immediate approval chord.
+      await expect(decide).toHaveClass(/arming/)
+      await p.keyboard.press('ControlOrMeta+Enter')
+      await expect(decide).toHaveClass(/arming/)
+      expect(session(api)?.state).toBe('blocked')
+      await p.clock.setSystemTime(now)
+      await p.clock.resume()
+      await expect.poll(() => p.evaluate(() => (window as unknown as { armed: number }).armed)).toBe(1)
+      await expect(decide).not.toHaveClass(/arming/)
+      await expect(lens(p, 'Changes')).toHaveAttribute('aria-selected', 'true')
+      expect(session(api)?.state).toBe('blocked')
+    }
+    await bar(wide).getByRole('button', { name: 'Allow' }).click()
+    await expect.poll(() => said(api).at(-1)).toBe('hook:allow')
+    await expect(lens(wide, 'Changes')).toHaveAttribute('aria-selected', 'true')
+  } finally {
+    await context.close()
+  }
 })
 
 test('opens the full input of what a session asks as a fold, and closes it as one', async ({ page }) => {

@@ -26,7 +26,7 @@ import { ScreenLens } from '../screen/Screen'
 import { Page, Stage } from '../shell/Frame'
 import { jumpOf, ShowInTmux } from '../tmux'
 import { Composer } from './Composer'
-import { DecisionBar, Strip, useDecisions } from './Decision'
+import { DecisionBar, Strip, useDecisions, usePanel } from './Decision'
 import { Turns } from './Turns'
 
 type Lens = 'turns' | View
@@ -35,9 +35,10 @@ const lensNames: Record<Lens, string> = { turns: 'Turns', screen: 'Screen', chan
 // SessionView is one session of a computer: what it is and where it runs,
 // in its head; its turns, the screen of the pane that shows it and what its
 // directory changed, where its computer serves each, as lenses of it; and
-// at its foot the bar that decides what it asks, or else the box to prompt
-// it. From its head the person shows it in tmux, starts another agent
-// where it runs, ends this one, or goes to the sessions it is tied to.
+// at its foot the bar that decides what it asks, over a lens other than its
+// turns once the person opens it there, or else the box to prompt it. From
+// its head the person shows it in tmux, starts another agent where it runs,
+// ends this one, or goes to the sessions it is tied to.
 // Which lens shows is in the address, and 1, 2 and 3 show each where it
 // does; g shows it in tmux. While the person reviews what waits, the head
 // says how many more do. It is seen as it shows the turn it last ended.
@@ -61,10 +62,11 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
   const jump = s ? jumpOf(c, paneOf(v, s), s.id) : null
   useKeys({ 1: shows('turns'), 2: shows('screen'), 3: shows('changes'), g: jump && !jump.unless && jump.show })
   const d = useDecisions(c, s, request)
+  const panel = usePanel(lens, d.target)
   useHints([
     ...(tabs ? [{ keys: '1 2 3', label: 'lenses' }] : []),
     ...(jump && !jump.unless ? [{ keys: 'g', label: 'tmux' }] : []),
-    ...(d.target ? [{ keys: `${mod}⏎`, label: words(d.target).yes.toLowerCase() }] : []),
+    ...(d.target && lens === 'turns' ? [{ keys: `${mod}⏎`, label: words(d.target).yes.toLowerCase() }] : []),
   ])
 
   // The turns are read again whenever the watch reports the session: the
@@ -125,7 +127,12 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
       <ScreenLens
         c={c}
         s={s}
-        strip={!desk && d.target ? <Strip c={c} d={d} r={d.target} decide={show} /> : undefined}
+        covered={!desk && panel.expanded}
+        strip={
+          !desk && d.target ? (
+            <Strip c={c} d={d} r={d.target} expanded={panel.expanded} onReview={() => panel.set(true)} />
+          ) : undefined
+        }
       />
     )
   else if (lens === 'changes' && s)
@@ -134,11 +141,24 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
         <ChangesLens c={c} s={s} />
       </div>
     )
-  else body = <Turns c={c} id={id} s={s} d={d} request={request} shown={shown} flying={flying} screen={screen} />
+  else
+    body = (
+      <Turns
+        c={c}
+        id={id}
+        s={s}
+        d={d}
+        request={request}
+        shown={shown}
+        flying={flying}
+        screen={screen}
+        toChanges={lenses.includes('changes') ? () => pick('changes') : undefined}
+      />
+    )
 
   const island =
     gone || ambiguous ? undefined : s && d.target ? (
-      <DecisionBar c={c} s={s} d={d} r={d.target} show={show} screen={screen} />
+      <DecisionBar c={c} s={s} d={d} r={d.target} lens={lens} panel={panel} show={show} screen={screen} />
     ) : lens !== 'screen' ? (
       <Composer c={c} id={id} s={s} turns={lens === 'turns'} reviewing={reviewing.value} flying={setFlying} />
     ) : undefined
@@ -172,6 +192,7 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
   return (
     <Page
       class="session"
+      glyph={s && <Glyph kind={glyph({ c, s })} />}
       title={name}
       sub={s && <Meta c={c} s={s} w={whereIs({ c, s })} phone />}
       actions={
@@ -184,7 +205,9 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
       }
       lens={seg || undefined}
       ink={lens === 'screen'}
-      bottom={lens === 'screen' ? undefined : island}
+      // The screen keeps its keys at the foot, with a line that says what it
+      // asks: the panel that opens from it comes over both.
+      bottom={lens === 'screen' && !panel.expanded ? undefined : island}
     >
       {body}
     </Page>
@@ -193,24 +216,25 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
 
 // Meta is what the head says of a session under its name: its agent, where
 // in its project it runs, on which computer where the page works with
-// several, and what it does, since when; for a computer that stopped
-// answering, as of when the page last heard from it.
+// several, and what it does, since when, which keeps its room as the rest
+// gives way; for a computer that stopped answering, as of when the page last
+// heard from it.
 function Meta({ c, s, w, phone = false }: { c: Computer; s: Session; w: Where | undefined; phone?: boolean }) {
   const where = w && (
-    <span key="where">
+    <span key="where" class="meta-where">
       {!phone && w.name}
       {!phone && w.branch && <span class="slash">/</span>}
       {w.branch ? <span class="br">{w.branch}</span> : phone && w.name}
     </span>
   )
   const state = c.live.value ? (
-    <span key="state">
+    <span key="state" class="meta-keep">
       {status(s)} <span class="num">{ago(s.since, now.value)}</span>
     </span>
   ) : (
     <span key="state">
       <span class="hdot is-off" aria-hidden="true" />
-      {title(c)} is not answering · {asOf(c.heard.value)}
+      {title(c)} is not answering{c.heard.value ? ` · ${asOf(c.heard.value)}` : ''}
     </span>
   )
   return (
