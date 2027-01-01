@@ -69,31 +69,18 @@ func TestReceiptsNameSessionsAsTargetsResolveThem(t *testing.T) {
 	}
 }
 
-// A message Claude Code will hold is still delivered, and says so after the
-// delivery line; it is not a refusal.
-func TestDeliverySaysWhenClaudeHoldsAMessage(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	a := app{ctx: context.Background(), log: eventlog.Open(t.TempDir()), stdout: &stdout, stderr: &stderr}
-	a.reportDelivery("sent to", query.Delivery{
-		Session: query.Session{ID: "1787a44e-5b0c-4c39-9a6e-0d6c3c2f7b10"},
-		Via:     "inbox", Seq: 7, Held: true,
-	})
-	if got, want := stdout.String(), "sent to 1787a44e (inbox) seq 7\n"; got != want {
-		t.Errorf("stdout = %q, want %q", got, want)
-	}
-	if got, want := stderr.String(), heldLine+"\n"; got != want {
-		t.Errorf("stderr = %q, want %q", got, want)
-	}
-	for _, held := range []bool{true, false} {
-		var doc bytes.Buffer
-		a := app{ctx: context.Background(), stdout: &doc, stderr: &bytes.Buffer{}, json: true}
-		a.reportDelivery("sent to", query.Delivery{Session: query.Session{ID: "s1"}, Via: "inbox", Seq: 7, Held: held})
+func TestClaudeReceiptSeparatesInboxReadFromApproval(t *testing.T) {
+	for _, hold := range []bool{true, false} {
+		var stdout, stderr bytes.Buffer
+		a := app{ctx: t.Context(), log: eventlog.Open(t.TempDir()), stdout: &stdout, stderr: &stderr, json: true}
+		d := query.Delivery{Session: query.Session{ID: "s1", Agent: "claude"}, Via: "inbox", Seq: 7, DefaultHold: hold}
+		a.reportDelivery("sent to", d)
 		var got map[string]any
-		if err := json.Unmarshal(doc.Bytes(), &got); err != nil {
-			t.Fatal(err)
+		if err := json.Unmarshal(stdout.Bytes(), &got); err != nil || got["receipt"] != "inbox_read" || got["held"] != nil || (got["default_hold"] == true) != hold {
+			t.Fatalf("receipt: %s, %v", stdout.String(), err)
 		}
-		if v, ok := got["held"]; ok != held || (held && v != true) {
-			t.Errorf("--json with held %v: %s", held, doc.String())
+		if !strings.Contains(stderr.String(), "may hold or drop") || strings.Contains(stderr.String(), "default policy requires") != hold {
+			t.Fatalf("warning: %s", stderr.String())
 		}
 	}
 }

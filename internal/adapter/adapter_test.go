@@ -167,6 +167,7 @@ func TestDecodeKeepsPermissionClass(t *testing.T) {
 		"bypassPermissions": PermissionBypass,
 		"default":           PermissionPrompting,
 		"acceptEdits":       PermissionPrompting,
+		"auto":              PermissionPrompting,
 		"plan":              PermissionPrompting,
 		"dontAsk":           PermissionPrompting,
 		"":                  "",

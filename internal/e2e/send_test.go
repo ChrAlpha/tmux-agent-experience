@@ -362,7 +362,7 @@ func TestSendAttestsPermissionClass(t *testing.T) {
 		t.Fatalf("send: %d %s", r.code, r.out)
 	}
 	h.waitSession(sidA, "working")
-	if r := h.tmag("", "send", sidA[:8], "person to bypass"); r.code != 0 || strings.Contains(r.out, "waits for the person's approval") {
+	if r := h.tmag("", "send", sidA[:8], "person to bypass"); r.code != 0 || strings.Contains(r.out, "default policy requires") {
 		t.Fatalf("a person's message to a bypass session: %d %s", r.code, r.out)
 	}
 	readEventually(t, outA, "inbox tmag mode=bypass session="+sidA)
@@ -374,25 +374,24 @@ func TestSendAttestsPermissionClass(t *testing.T) {
 		t.Fatalf("send: %d %s", r.code, r.out)
 	}
 	h.waitSession(sidB, "working")
-	if r := h.tmag("", "send", sidB[:8], "person to default"); r.code != 0 || strings.Contains(r.out, "waits for the person's approval") {
+	if r := h.tmag("", "send", sidB[:8], "person to default"); r.code != 0 || strings.Contains(r.out, "default policy requires") {
 		t.Fatalf("a person's message to a default session: %d %s", r.code, r.out)
 	}
 	readEventually(t, outB, "inbox tmag mode=prompting session="+sidB)
 	h.tmux("send-keys", "-t", b, "/end", "Enter")
 	h.waitSession(sidB, "idle")
 
-	// A prompting agent's message to a bypass receiver is held there; tmag
-	// still delivered it, says so, and exits 0.
+	// Cross-class delivery needs approval under the default policy.
 	agentSend(t, h, b, "send", sidA[:8], "agent to bypass")
-	readEventually(t, outB, "the message waits for the person's approval in the receiver's pane")
+	readEventually(t, outB, "The default policy requires the person's approval")
 	readEventually(t, outA, "inbox claude "+sidB[:8]+" via tmag mode=prompting session="+sidA)
 	f.agrees(h)
 }
 
 // A --wait delivery through Claude's inbox says before waiting when the
-// receiver will hold it for its person. A person's --wait is typed into the
+// default policy calls for approval. A person's --wait is typed into the
 // idle pane, which Claude does not hold.
-func TestSendWaitSaysWhenClaudeWillHold(t *testing.T) {
+func TestSendWaitReportsClaudeDefaultHold(t *testing.T) {
 	h := start(t)
 	f := h.follow()
 	outA, outB := filepath.Join(h.dir, "a"), filepath.Join(h.dir, "b")
@@ -408,10 +407,10 @@ func TestSendWaitSaysWhenClaudeWillHold(t *testing.T) {
 	h.waitPane(b, "idle", "process")
 
 	agentSend(t, h, b, "send", sidA[:8], "--wait", "--timeout", "20s", "wait held")
-	readEventually(t, outB, "the message waits for the person's approval in the receiver's pane")
+	readEventually(t, outB, "The default policy requires the person's approval")
 	h.waitSession(sidA, "idle")
 
-	if r := h.tmag("", "send", sidA[:8], "--wait", "person wait"); r.code != 0 || strings.Contains(r.out, "waits for the person's approval") {
+	if r := h.tmag("", "send", sidA[:8], "--wait", "person wait"); r.code != 0 || strings.Contains(r.out, "default policy requires") {
 		t.Fatalf("a person's --wait to an idle bypass session: %d %s", r.code, r.out)
 	}
 	h.waitSession(sidA, "idle")

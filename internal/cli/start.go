@@ -110,7 +110,7 @@ func (a *app) reportStart(st query.Started) {
 	if a.json {
 		doc := map[string]any{"pane": st.Pane, "session": st.Session, "dir": st.Dir, "seq": st.Seq}
 		if d := st.Delivery; d != nil {
-			doc["delivery"] = map[string]any{"via": d.Via, "seq": d.Seq, "held": d.Held}
+			doc["delivery"] = receiptDoc(*d)
 		}
 		a.emit(doc)
 	} else {
@@ -121,6 +121,6 @@ func (a *app) reportStart(st query.Started) {
 		}
 	}
 	if d := st.Delivery; d != nil {
-		a.reportHeld(*d)
+		a.reportInbox(*d)
 	}
 }

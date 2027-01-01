@@ -14,7 +14,7 @@ import (
 
 // Claude Code 2.1.319: a message to a working session is a queued_command
 // attachment, to an idle one a meta entry of a peer; both carry the text in
-// the origin's body, and tmag names itself for the person. A background
+// the origin's body, including when the peer is named tmag. A background
 // task's notice is a prompt of its own origin. Interruption notes and
 // compaction summaries are user entries of no origin.
 const (
@@ -69,12 +69,17 @@ func same(t *testing.T, name string, got, want []Turn) {
 	}
 }
 
+func TestClaudePeerNamedTmag(t *testing.T) {
+	const peer = `{"type":"user","promptId":"p11","isMeta":true,"origin":{"kind":"peer","name":"tmag","from":"uds:other","verifiedLocal":true,"body":"a native peer"}}`
+	same(t, "peer origin survives a display name collision", turnsOf(t, ClaudeJSONL, 1, peer, claudePong), []Turn{{ID: "p11", Prompts: []Prompt{{Text: "a native peer", From: "peer"}}, Reply: "pong"}})
+}
+
 func TestClaudeTurns(t *testing.T) {
 	two := []string{claudePrompt1, claudeReply1, claudeOther, claudePrompt2, claudeThink, claudeLook, claudeTool,
 		claudeQueued, claudeTyped, claudeResult, claudeFinalA, claudeFinalB, claudeOther}
 	want := []Turn{
 		{ID: "p1", Prompts: []Prompt{{Text: "first"}}, Reply: "one"},
-		{ID: "p2", Prompts: []Prompt{{Text: "second"}, {Text: "also the year"}, {Text: "and the month"}}, Reply: "Found it.\n\nIt is fine.",
+		{ID: "p2", Prompts: []Prompt{{Text: "second"}, {Text: "also the year", From: "peer"}, {Text: "and the month"}}, Reply: "Found it.\n\nIt is fine.",
 			Updates: []Update{{Text: "Let me look."}}},
 	}
 	same(t, "both turns, with what came while the second ran", turnsOf(t, ClaudeJSONL, 5, two...), want)

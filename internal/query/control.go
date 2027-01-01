@@ -43,9 +43,9 @@ type Delivery struct {
 	Pane    *Pane  // the pane typed into; nil for other channels
 	Via     string // the channel (see package driver)
 	Seq     int64  // the event logged for it
-	// Held says the receiver's Claude Code holds the message for its person
-	// to approve: it is delivered to the inbox, not yet to the agent.
-	Held bool
+	// DefaultHold predicts approval under Claude's default inbound policy.
+	// A socket close says nothing about the actual policy or its decision.
+	DefaultHold bool
 	// Sent is the mark whose confirmation identifies a Pi or oh-my-pi
 	// prompt after another user entry has replaced it.
 	Sent time.Time

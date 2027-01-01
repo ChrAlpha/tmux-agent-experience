@@ -243,6 +243,27 @@ func TestClaudeModeAttestsOnlyAProvenClass(t *testing.T) {
 	}
 }
 
+func TestClaudeInboundDefaults(t *testing.T) {
+	store := session.Store{Dir: t.TempDir()}
+	p, b := adapter.PermissionPrompting, adapter.PermissionBypass
+	for _, tc := range []struct {
+		from, to string
+		hold     bool
+	}{
+		{p, p, false}, {p, b, true}, {b, p, true}, {b, b, false}, {"", b, true}, {"", p, false},
+	} {
+		sender := session.Record{Agent: proc.Claude, ID: "sender", Permission: tc.from}
+		if err := store.Put(t.Context(), sender); err != nil {
+			t.Fatal(err)
+		}
+		receiver := session.Record{Agent: proc.Claude, ID: "receiver", Permission: tc.to}
+		c := Caller{By: &eventlog.Actor{Agent: sender.Agent, Session: sender.ID}}
+		if got, hold := claudeDelivery(t.Context(), store, receiver, prompt{caller: c}); got != tc.from || hold != tc.hold {
+			t.Errorf("from %q to %q: mode %q, default hold %v", tc.from, tc.to, got, hold)
+		}
+	}
+}
+
 // A sender whose class changed since prepare is attested by what its record
 // says at the delivery decision, not by the view prepare read. The receiver
 // record is the one recordDelivery re-read under its lock.
@@ -310,8 +331,8 @@ func TestClaudeAttestationUsesTheDeliveryDecision(t *testing.T) {
 	if !strings.Contains(line, `from-mode=\"prompting\"`) || strings.Contains(line, `from-mode=\"bypass\"`) {
 		t.Fatalf("the frame attests the stale class: %s", line)
 	}
-	if !d.Held {
-		t.Fatal("a prompting agent's message to a bypass receiver was not reported held")
+	if !d.DefaultHold {
+		t.Fatal("a prompting agent's message to a bypass receiver lacked the default approval warning")
 	}
 }
 

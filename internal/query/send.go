@@ -351,7 +351,7 @@ func throughInbox(outer context.Context, log *eventlog.Log, v View, s Session, p
 	// its lock and reads the sender's record afresh. A later hook may change
 	// either class; the frame still attests what was true then.
 	var fromMode string
-	var held bool
+	var defaultHold bool
 	d, undo, project, err := recordDelivery(ctx, log, s, gate, driver.Inbox, rec.Inbox, func() error {
 		return sessionEnded(s.ID)
 	}, func(rec *session.Record) eventlog.Event {
@@ -367,7 +367,7 @@ func throughInbox(outer context.Context, log *eventlog.Log, v View, s Session, p
 		p.mark(rec)
 		return sentEvent(*rec, p)
 	}, func(receiver session.Record) {
-		fromMode, held = claudeDelivery(ctx, store, receiver, p)
+		fromMode, defaultHold = claudeDelivery(ctx, store, receiver, p)
 	})
 	defer project(outer)
 	if err != nil {
@@ -379,7 +379,7 @@ func throughInbox(outer context.Context, log *eventlog.Log, v View, s Session, p
 	ctx, cancelDelivery := context.WithTimeout(outer, serviceTimeout)
 	defer cancelDelivery()
 	if s.Agent == proc.Claude {
-		d.Held = held
+		d.DefaultHold = defaultHold
 		err = c.Claude(ctx, inbox.ClaudeMessage{Name: senderName(p.caller), Mode: fromMode, Session: rec.ID, Text: p.text})
 	} else {
 		err = c.Extension(ctx, p.text, s.ID, s.Agent == proc.OMP && p.from == driver.Agent)
@@ -390,16 +390,21 @@ func throughInbox(outer context.Context, log *eventlog.Log, v View, s Session, p
 	return d, nil
 }
 
-// claudeDelivery decides a Claude delivery's permission class and whether the
-// receiver will hold it, from the receiver's record read under its lock: a
-// person or owner client speaks with the receiver's class, an agent with its
-// own class as its record, read afresh, says, and tmag's notice with none.
-func claudeDelivery(ctx context.Context, store session.Store, receiver session.Record, p prompt) (mode string, held bool) {
+// Claude's default policy holds messages across permission classes. An
+// unclassified sender needs approval only at a bypass receiver. Explicit
+// crossSessionInbound policy can override either decision.
+// https://code.claude.com/docs/en/cross-session-messaging#control-inbound-messages
+func claudeDelivery(ctx context.Context, store session.Store, receiver session.Record, p prompt) (mode string, defaultHold bool) {
 	if p.ask != Notice {
 		mode = claudeMode(ctx, store, receiver, p.caller)
 	}
-	held = receiver.Permission == adapter.PermissionBypass && mode != adapter.PermissionBypass
-	return mode, held
+	switch receiver.Permission {
+	case adapter.PermissionBypass:
+		defaultHold = mode != adapter.PermissionBypass
+	case adapter.PermissionPrompting:
+		defaultHold = mode == adapter.PermissionBypass
+	}
+	return mode, defaultHold
 }
 
 // claudeMode is the permission class tmag can attest for a sender to Claude

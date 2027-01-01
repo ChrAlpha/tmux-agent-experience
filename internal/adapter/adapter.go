@@ -47,7 +47,7 @@ func permissionClass(mode string) string {
 	switch mode {
 	case "bypassPermissions":
 		return PermissionBypass
-	case "default", "acceptEdits", "plan", "dontAsk":
+	case "default", "acceptEdits", "plan", "dontAsk", "auto":
 		return PermissionPrompting
 	}
 	return ""
@@ -153,7 +153,7 @@ func (p *Payload) bound() {
 		*f = cut(*f)
 	}
 	switch p.PermissionMode {
-	case "bypassPermissions", "default", "acceptEdits", "plan", "dontAsk":
+	case "bypassPermissions", "default", "acceptEdits", "plan", "dontAsk", "auto":
 	default:
 		p.PermissionMode = ""
 	}
