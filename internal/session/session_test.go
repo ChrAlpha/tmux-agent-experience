@@ -859,6 +859,18 @@ func TestAReplyAskIsNotAnsweredByATurn(t *testing.T) {
 	}
 }
 
+func TestRecentEntryConfirmationsAreBounded(t *testing.T) {
+	r := Record{Agent: proc.OMP, ID: "r", Main: adapter.Idle}
+	for i := 0; i < 2*MaxOwes; i++ {
+		r.Sent = t0.Add(time.Duration(i))
+		r, _ = Apply(r, adapter.Transition{Action: adapter.Set, State: adapter.Working, Turn: strconv.Itoa(i)}, r.Sent)
+		r, _ = Apply(r, adapter.Transition{Action: adapter.Set, State: adapter.Idle}, r.Sent)
+	}
+	if len(r.Confirmed) != MaxOwes || r.Confirmed[0].Turn != strconv.Itoa(MaxOwes) {
+		t.Fatalf("recent confirmations %v", r.Confirmed)
+	}
+}
+
 func TestPiInterjectionSettlesOnlyThePriorFinalAsk(t *testing.T) {
 	for _, agent := range []string{proc.Pi, proc.OMP} {
 		asker := eventlog.Actor{Agent: proc.Claude, Session: "a"}
@@ -870,7 +882,7 @@ func TestPiInterjectionSettlesOnlyThePriorFinalAsk(t *testing.T) {
 			rec, _ = Apply(rec, tr, t0.Add(time.Second))
 		}
 		rec, _ = Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Idle}, t0.Add(time.Minute))
-		if rec.Confirmed == nil || rec.Confirmed.Turn != "first" || rec.Confirmed.Sent != t0 || rec.Turn != "third" || rec.Answered != nil || !slices.Equal(rec.Owes, []eventlog.Obligation{reply}) {
+		if len(rec.Confirmed) != 1 || !rec.Confirmed[0].Settled || rec.Confirmed[0].Turn != "first" || rec.Confirmed[0].Sent != t0 || rec.Turn != "third" || rec.Answered != nil || !slices.Equal(rec.Owes, []eventlog.Obligation{reply}) {
 			t.Fatalf("%s assigned an answer to the wrong turn: %+v", agent, rec)
 		}
 	}

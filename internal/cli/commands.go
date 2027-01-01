@@ -593,11 +593,17 @@ func (a *app) cmdSend(args []string) int {
 	}
 	// A waiter learns before waiting that the receiver may hold its prompt;
 	// a person's prompt typed into an idle pane is never held.
-	a.reportInbox(d)
+	if d.DefaultHold {
+		a.reportInbox(d)
+	}
 	prompted := d.Session.Turn
-	return a.awaitAndReport("send", pos[0], d.Session, d.Seq, query.WaitOptions{
+	code := a.awaitAndReport("send", pos[0], d.Session, d.Seq, query.WaitOptions{
 		States: []string{adapter.Idle, adapter.Blocked}, Prompted: &prompted, Turn: d.Turn, Sent: d.Sent,
 	}, *timeout)
+	if !d.DefaultHold {
+		a.reportInbox(d)
+	}
+	return code
 }
 
 // replyRetry is how often a reply tries a busy asker again.
@@ -1055,7 +1061,7 @@ func (a *app) awaitAndReportContext(ctx context.Context, cmd, target string, s q
 	switch {
 	case errors.Is(err, query.ErrNoTurn):
 		// Delivered, but the agent started no turn (a slash command, say).
-		a.reportWait(s, rec.State(), rec.Kind(), rec.Turn, false)
+		a.reportWait(s, rec.State, rec.Kind, rec.Turn, false)
 		return ExitOK
 	case errors.Is(err, context.DeadlineExceeded):
 		err = fmt.Errorf("%w after %s waiting for %s", errTimeout, timeout, strings.Join(o.States, "|"))
@@ -1066,17 +1072,10 @@ func (a *app) awaitAndReportContext(ctx context.Context, cmd, target string, s q
 		}
 		return a.failOn(cmd, target, err)
 	}
-	turn := rec.Turn
-	if !o.Sent.IsZero() && (s.Agent == proc.Pi || s.Agent == proc.OMP) {
-		if rec.Confirmed == nil || !rec.Confirmed.Sent.Equal(o.Sent) {
-			return a.failOn(cmd, target, delivered{fmt.Errorf("prompt delivered at seq %d; its turn could not be confirmed, do not repeat delivery", sent)})
-		}
-		turn = rec.Confirmed.Turn
-		if turn != rec.Turn {
-			fmt.Fprintf(a.stderr, "a later input changed the latest turn; read the original turn with tmag read %s --turn %s\n", s.ID, turn)
-		}
+	a.reportWait(s, rec.State, rec.Kind, rec.Turn, true)
+	if rec.Named && session.ValidID(rec.Turn) {
+		fmt.Fprintf(a.stderr, "Read the original turn with tmag read %s --turn %s\n", s.ID, rec.Turn)
 	}
-	a.reportWait(s, rec.State(), rec.Kind(), turn, true)
 	return ExitOK
 }
 

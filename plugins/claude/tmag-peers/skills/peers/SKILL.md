@@ -108,8 +108,8 @@ after reading it from its inbox. Choose the response you need:
   question. The peer must be idle, and its answer is the final message of
   that turn. The command ends with the state the peer reached: `ID idle`
   when the turn is over. Read the answer with `tmag read ID --last` unless
-  the wait names a different turn after an interjection. In that case use
-  `tmag read ID --turn TURN` with the ID the wait gives. The command prints
+  the wait gives a specific `tmag read ID --turn TURN` command. Keep that
+  command even across a blocked wait. The command prints
   `ID blocked (KIND)` when it stopped in the middle to wait on a request,
   such as a permission prompt or an in-turn Pi TUI dialog. A blocked peer
   needs the user: show them `tmag inspect ID`, which lists the open requests,

@@ -49,15 +49,23 @@ type WaitOptions struct {
 	Grace time.Duration
 }
 
-// Wait blocks until session s is in one of o.States, as its record says,
-// and returns its record then. It fails with ErrEnded when the session ends,
-// wherever it runs; a pane that stops showing it does not end the wait.
+// WaitResult identifies the state reached and the turn the caller asked
+// about. Named means that reading the latest reply could give another turn.
+type WaitResult struct {
+	State, Kind, Turn string
+	Named             bool
+}
+
+// Wait blocks until session s reaches one of o.States, as its record says.
+// A delivery wait names the turn that confirmed it. Wait fails with
+// ErrEnded when the session ends, wherever it runs. A pane that stops
+// showing the session does not end the wait.
 //
 // It reads the record, where every change lands first, rather than the
 // event log, so it misses no state the session stays in. A turn a prompt
 // started shows there once its hooks report it: they clear the prompt's
 // Sent mark, or report another turn.
-func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (session.Record, error) {
+func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (WaitResult, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	w := watchRecords(store, []Session{s})
@@ -71,15 +79,31 @@ func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (s
 	for {
 		rec, ok, err := store.Get(ctx, s.Agent, s.ID)
 		if err != nil && ctx.Err() != nil {
-			return session.Record{}, ctx.Err()
+			return WaitResult{}, ctx.Err()
 		}
 		if err == nil && !ok {
-			return session.Record{}, fmt.Errorf("%w: %s", ErrEnded, s.ID)
+			return WaitResult{}, fmt.Errorf("%w: %s", ErrEnded, s.ID)
 		}
 		// A record that cannot be read is read again once it changes.
 		until := time.Now().Add(livenessInterval)
 		if err == nil {
+			result := WaitResult{State: rec.State(), Kind: rec.Kind(), Turn: rec.Turn}
 			switch {
+			case !o.Sent.IsZero() && (s.Agent == proc.Pi || s.Agent == proc.OMP):
+				i := slices.IndexFunc(rec.Confirmed, func(c session.Confirmation) bool { return c.Sent.Equal(o.Sent) })
+				if i < 0 {
+					if !rec.Sent.Equal(o.Sent) {
+						return WaitResult{}, errors.New("the prompted turn cannot be identified")
+					}
+					break
+				}
+				started = true
+				c := rec.Confirmed[i]
+				result.Turn = c.Turn
+				if c.Settled {
+					result.State, result.Kind = adapter.Idle, c.Kind
+				}
+				result.Named = rec.Turn != c.Turn || result.State == adapter.Blocked
 			case started:
 			case o.Turned:
 				started = rec.Turn != ""
@@ -88,11 +112,11 @@ func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (s
 			default:
 				started = rec.Sent.IsZero() || rec.Turn != *o.Prompted
 			}
-			if started && slices.Contains(o.States, rec.State()) {
-				return rec, nil
+			if started && slices.Contains(o.States, result.State) {
+				return result, nil
 			}
 			if !started && !time.Now().Before(grace) {
-				return rec, ErrNoTurn
+				return result, ErrNoTurn
 			}
 			if w.host(ctx, rec.Host.PID) {
 				nextLive = time.Now()
@@ -100,7 +124,7 @@ func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (s
 			if now := time.Now(); !now.Before(nextLive) {
 				nextLive = now.Add(livenessInterval)
 				if rec.Host.PID > 0 && !proc.Running(ctx, rec.Host.PID, rec.Host.Start) {
-					return session.Record{}, fmt.Errorf("%w: the process of %s exited", ErrEnded, s.ID)
+					return WaitResult{}, fmt.Errorf("%w: the process of %s exited", ErrEnded, s.ID)
 				}
 			}
 			until = nextLive
@@ -110,7 +134,7 @@ func Wait(ctx context.Context, store session.Store, s Session, o WaitOptions) (s
 		}
 		exited, err := w.wait(ctx, until)
 		if err != nil {
-			return session.Record{}, err
+			return WaitResult{}, err
 		}
 		if exited {
 			nextLive = time.Now()

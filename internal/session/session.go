@@ -111,10 +111,9 @@ type Record struct {
 	Since time.Time `json:"since"`
 	// Sent is when tmag last submitted a prompt that no turn has confirmed.
 	Sent time.Time `json:"sent,omitzero"`
-	// Pi and oh-my-pi may report several user entries before a single
-	// idle hook. Remember the one that confirmed Sent, even if a steer
-	// arrives before the sender reads the record.
-	Confirmed *Confirmation `json:"confirmed,omitempty"`
+	// Pi and oh-my-pi can report multiple entries in one run. The next
+	// run can also finish before the waiter reads the first confirmation.
+	Confirmed []Confirmation `json:"confirmed,omitempty"`
 	// Queued is when tmag last sent the session a prompt through its own
 	// message channel, which no hook of its main agent has followed:
 	// nothing more goes through that channel until the agent reaches its
@@ -127,8 +126,10 @@ type Record struct {
 
 // Confirmation binds the delivery mark to the entry that started its turn.
 type Confirmation struct {
-	Sent time.Time `json:"sent"`
-	Turn string    `json:"turn"`
+	Sent    time.Time `json:"sent"`
+	Turn    string    `json:"turn"`
+	Settled bool      `json:"settled,omitempty"`
+	Kind    string    `json:"kind,omitempty"`
 }
 
 // Claim is a reply obligation a reply is being delivered for, and the tmag
@@ -728,7 +729,7 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 		prompted := !cur.Sent.IsZero() && now.Sub(cur.Sent) < PendingWindow
 		if (rec.Agent == proc.Pi || rec.Agent == proc.OMP) && tr.State == adapter.Working && tr.Turn != "" {
 			if prompted {
-				rec.Confirmed = &Confirmation{Sent: cur.Sent, Turn: tr.Turn}
+				rec.Confirmed = newest(append(slices.Clone(cur.Confirmed), Confirmation{Sent: cur.Sent, Turn: tr.Turn}), MaxOwes)
 			}
 			// The next user entry closes the previous one, with or without
 			// a final reply. Never credit the new entry with that answer.
@@ -737,6 +738,13 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 					return o.Kind == eventlog.OweFinal && o.Turn == cur.Turn
 				})
 			}
+		}
+		// Only an idle session can accept another wait. Thus at most the
+		// newest confirmation can still be waiting for its run to settle.
+		if i := len(cur.Confirmed) - 1; tr.State == adapter.Idle && i >= 0 && !cur.Confirmed[i].Settled {
+			rec.Confirmed = slices.Clone(cur.Confirmed)
+			rec.Confirmed[i].Settled = true
+			rec.Confirmed[i].Kind = tr.Kind
 		}
 		var settled []eventlog.Obligation
 		rec.Owes, settled = owing(rec.Owes, tr.State, prompted, rec.Turn, ended)

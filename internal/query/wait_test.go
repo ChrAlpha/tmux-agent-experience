@@ -24,6 +24,36 @@ func put(t *testing.T, store session.Store, rec session.Record) {
 
 var s1 = Session{ID: "s1", Agent: "claude"}
 
+// An idle turn and the one after it can both run before the waiter
+// gets CPU time, or before an inbox sends its acknowledgement.
+func TestWaitUsesTheConfirmationOfItsOwnSend(t *testing.T) {
+	for _, agent := range []string{"pi", "omp"} {
+		store := session.Store{Dir: t.TempDir()}
+		rec := session.Record{Agent: agent, ID: "receiver", Main: adapter.Idle}
+		stamp := time.Now().UTC()
+		for i, id := range []string{"a", "b"} {
+			rec.Sent = stamp.Add(time.Duration(i))
+			rec, _ = session.Apply(rec, adapter.Map(agent, adapter.Payload{HookEventName: "message_end", TurnID: id}), time.Now())
+			if i == 0 {
+				rec, _ = session.Apply(rec, adapter.Transition{Action: adapter.Set, State: adapter.Idle}, time.Now())
+			}
+		}
+		prev := ""
+		for _, state := range []string{adapter.Working, adapter.Idle} {
+			rec.Main = state
+			if err := store.Put(t.Context(), rec); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			got, err := Wait(ctx, store, Session{Agent: agent, ID: rec.ID}, WaitOptions{Prompted: &prev, Sent: stamp, States: []string{adapter.Idle}})
+			cancel()
+			if err != nil || got.Turn != "a" || !got.Named || got.State != adapter.Idle {
+				t.Errorf("%s second turn %s: wait got %s, %v", agent, state, got.Turn, err)
+			}
+		}
+	}
+}
+
 // A prompt's turn counts once its hooks report it, not before: the state the
 // session was in when the prompt was sent is no answer.
 func TestWaitForTurnIgnoresStatesBeforeItStarts(t *testing.T) {
@@ -32,7 +62,7 @@ func TestWaitForTurnIgnoresStatesBeforeItStarts(t *testing.T) {
 	store := session.Store{Dir: t.TempDir()}
 	put(t, store, session.Record{Main: "idle", Turn: "t0", Sent: time.Now()})
 	turn := "t0"
-	got := make(chan session.Record, 1)
+	got := make(chan WaitResult, 1)
 	go func() {
 		rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle", "blocked"}, Prompted: &turn, Grace: 5 * time.Second})
 		if err != nil {
@@ -49,7 +79,7 @@ func TestWaitForTurnIgnoresStatesBeforeItStarts(t *testing.T) {
 	put(t, store, session.Record{Main: "working", Turn: "t1"})
 	time.Sleep(3 * waitPoll)
 	put(t, store, session.Record{Main: "idle", Turn: "t1"})
-	if rec := <-got; rec.State() != "idle" || rec.Turn != "t1" {
+	if rec := <-got; rec.State != "idle" || rec.Turn != "t1" {
 		t.Fatalf("Wait = %+v", rec)
 	}
 }
@@ -75,7 +105,7 @@ func TestWaitForTurnReportsNoTurn(t *testing.T) {
 	put(t, store, session.Record{Main: "idle", Turn: "t0", Sent: time.Now()})
 	turn := "t0"
 	rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle"}, Prompted: &turn, Grace: 300 * time.Millisecond})
-	if !errors.Is(err, ErrNoTurn) || rec.State() != "idle" {
+	if !errors.Is(err, ErrNoTurn) || rec.State != "idle" {
 		t.Fatalf("Wait = %+v, %v; want ErrNoTurn", rec, err)
 	}
 }
@@ -89,7 +119,7 @@ func TestWaitTurnedCountsOnlyARecordThatNamesATurn(t *testing.T) {
 	defer cancel()
 	store := session.Store{Dir: t.TempDir()}
 	put(t, store, session.Record{Main: "idle"})
-	got := make(chan session.Record, 1)
+	got := make(chan WaitResult, 1)
 	go func() {
 		rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle"}, Turned: true, Grace: 5 * time.Second})
 		if err != nil {
@@ -106,7 +136,7 @@ func TestWaitTurnedCountsOnlyARecordThatNamesATurn(t *testing.T) {
 	put(t, store, session.Record{Main: "working", Turn: "t1"})
 	time.Sleep(3 * waitPoll)
 	put(t, store, session.Record{Main: "idle", Turn: "t1"})
-	if rec := <-got; rec.State() != "idle" || rec.Turn != "t1" {
+	if rec := <-got; rec.State != "idle" || rec.Turn != "t1" {
 		t.Fatalf("Wait = %+v", rec)
 	}
 
@@ -146,7 +176,7 @@ func TestWaitReturnsTheCurrentState(t *testing.T) {
 	defer cancel()
 	store := session.Store{Dir: t.TempDir()}
 	put(t, store, session.Record{Main: "idle", Turn: "t1"})
-	if rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle", "blocked"}}); err != nil || rec.State() != "idle" {
+	if rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle", "blocked"}}); err != nil || rec.State != "idle" {
 		t.Fatalf("Wait = %+v, %v", rec, err)
 	}
 }
@@ -171,7 +201,7 @@ func TestWaitForInboxPromptIgnoresThePreviousTurnsIdleNotification(t *testing.T)
 	if err := liveGate(late, now); !isRefused(err, RefuseBusy) {
 		t.Fatalf("the previous turn's idle notification released the send gate: %v", err)
 	}
-	got := make(chan session.Record, 1)
+	got := make(chan WaitResult, 1)
 	go func() {
 		rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{adapter.Idle, adapter.Blocked}, Prompted: &old, Grace: 5 * time.Second})
 		if err != nil {
@@ -191,7 +221,7 @@ func TestWaitForInboxPromptIgnoresThePreviousTurnsIdleNotification(t *testing.T)
 	time.Sleep(3 * waitPoll)
 	idleTurn, _ := session.Apply(working, adapter.Transition{Action: adapter.Set, State: adapter.Idle, Turn: "new-turn"}, time.Now())
 	put(t, store, idleTurn)
-	if rec := <-got; rec.State() != adapter.Idle || rec.Turn != "new-turn" {
+	if rec := <-got; rec.State != adapter.Idle || rec.Turn != "new-turn" {
 		t.Fatalf("Wait = %+v", rec)
 	}
 }
@@ -204,7 +234,7 @@ func TestWaitForTheNamedTurn(t *testing.T) {
 	store := session.Store{Dir: t.TempDir()}
 	put(t, store, session.Record{Main: "idle", Turn: "t0", Sent: time.Now()})
 	before := "t0"
-	got := make(chan session.Record, 1)
+	got := make(chan WaitResult, 1)
 	go func() {
 		rec, err := Wait(ctx, store, s1, WaitOptions{States: []string{"idle", "blocked"}, Prompted: &before, Turn: "t2", Grace: 5 * time.Second})
 		if err != nil {
@@ -224,7 +254,7 @@ func TestWaitForTheNamedTurn(t *testing.T) {
 	put(t, store, session.Record{Main: "working", Turn: "t2"})
 	time.Sleep(3 * waitPoll)
 	put(t, store, session.Record{Main: "idle", Turn: "t2"})
-	if rec := <-got; rec.State() != "idle" || rec.Turn != "t2" {
+	if rec := <-got; rec.State != "idle" || rec.Turn != "t2" {
 		t.Fatalf("Wait = %+v", rec)
 	}
 }
@@ -282,7 +312,7 @@ func waiting[T any](t *testing.T, wait func() T, change func()) (T, time.Duratio
 }
 
 type waited struct {
-	rec     session.Record
+	rec     WaitResult
 	reached []Reached
 	err     error
 }
@@ -303,7 +333,7 @@ func TestWaitReturnsAtOnceWhenTheRecordChanges(t *testing.T) {
 		return waited{rec: rec, err: err}
 	}, func() { put(t, store, session.Record{Main: "idle", Turn: "t1"}) })
 	t.Logf("Wait: returned %s after the record changed", d)
-	if got.err != nil || got.rec.State() != "idle" || d > soon {
+	if got.err != nil || got.rec.State != "idle" || d > soon {
 		t.Fatalf("Wait = %+v, %v, after %s", got.rec, got.err, d)
 	}
 
