@@ -147,8 +147,9 @@ several, tmag cannot tell which one runs the command, and refuses it
 `send` and `interrupt` on each of them as on itself. tmag carries no
 answer to a permission prompt of yours, gives your agent prompts and
 interrupts through its inbox alone, never its terminal, and keeps none of
-its permission settings: a Claude Code session that bypasses its prompts
-holds your agent's messages for the person. Only the person types into
+its permission settings. By default a Claude Code session that bypasses
+permission prompts holds messages from your agent for approval. The
+receiver's inbound policy can override that default. Only the person types into
 your agent's pane, with `tmag keys` on the screen they read, as into any
 pane.
 

@@ -182,11 +182,11 @@ Why each cell:
   per session and exports its path to hooks and Bash as
   `CLAUDE_CODE_MESSAGING_SOCKET`. It labels a message there as from another
   session, so it cannot approve anything or change configuration; the
-  receiver's inbound controls apply, and a session that bypasses permission
-  prompts holds a message that does not attest its own class. Background
+  receiver's inbound controls apply. Background
   sessions bind one too, so send reaches them where interrupt has no
-  terminal. An agent's prompt always takes this channel; a person's takes it
-  while the session works, and stays typed while it is idle. tmag names the
+  terminal. An agent uses the proven inbox when available. A person
+  uses it while an interactive session works and types through its pane
+  when idle. tmag names the
   sender in Claude Code's envelope and attests the permission class it
   proves: a person or owner client speaks with the receiver's own class, an
   agent with its own recorded class (`bypass` for `bypassPermissions`,
@@ -212,12 +212,14 @@ Why each cell:
   serves a Unix socket inside the agent and hands the text to
   `sendUserMessage`: Pi as `deliverAs: "steer"`, which starts a turn when idle
   and joins the running one when streaming; oh-my-pi as `"aside"`, which does
-  the same and re-checks at each step. Pi's call is fire-and-forget, so steer
-  is right in both states; oh-my-pi's steer would queue even when idle, while
-  aside starts a turn then. The request names the session it is for; at
-  delivery the extension reads the agent's current session from its live
-  session manager and refuses it `changed` if they differ, so nothing is
-  delivered. The queue stays in the agent.
+  the same and re-checks at each step. Pi's call confirms handoff to the
+  extension API. Its Markdown transformer styles the sender line only on
+  screen. For oh-my-pi, tmag marks agent messages and its own notices
+  with `attribution: "agent"`. The extension acknowledges queueing or
+  the matching user entry, since an idle aside's promise can remain
+  pending through the whole response. At delivery the extension compares
+  the requested session with the agent's current one. It refuses the
+  request as `changed` if they differ. The queue stays in the agent.
 - **Pi, interrupts: the extension's socket.** Pi 1.5's `ctx.abort()` stops a
   running turn, a dialog layer included, and ends it with
   `agent_settled aborted:true`; it needs no Escape and no dialog key. The same
@@ -570,13 +572,14 @@ alone, so the tunnel is the one way in.
   marked experimental by Codex, as the `thread-id` title item already is; the
   methods used are in its stable schema, and `tmag doctor` reports when the
   daemon does not answer as expected.
-- A Claude Code session that bypasses permission prompts holds a message whose
-  sender attests a prompting class or none. tmag reports the send as written
-  and, when it knows the receiver is bypass and no `bypass` was attested,
-  says after the delivery line that the message waits for the person's
-  approval in the receiver's pane. `send --wait` says the same before it
-  starts waiting; a person's own message attests the receiver's class and is
-  not held for that reason.
+- Claude Code's [default policy](https://code.claude.com/docs/en/cross-session-messaging#control-inbound-messages)
+  holds a message crossing permission classes in either direction. An
+  unclassified sender needs approval at a bypass receiver. The receiver
+  can instead accept, hold or refuse inbound messages. The socket closes
+  the same way in each case. Receipts report `receipt: "inbox_read"` and
+  flag a default approval requirement with `default_hold: true`. The old
+  `held` prediction could not attest the actual decision. A Claude
+  transcript's peer origin stays a peer even for a sender named `tmag`.
 - What remains out of reach, reported as `refused:unsupported` or as state:
   - `interrupt` for Claude background sessions: no terminal. `send` reaches
     them through their inbox;

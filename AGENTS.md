@@ -308,7 +308,9 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   Code does in tmux, its first prompt's first words standing for the
   summary Claude Code has a model write. `FAKE_INBOX=1` makes it serve the
   session's inbox: Claude Code's envelope, whose sender it records, or Pi's
-  and oh-my-pi's extension framing; an interrupt request stops a working Pi
+  and oh-my-pi's extension framing. With `FAKE_STEER=1` an incoming
+  message starts another user entry before the run settles. An interrupt
+  request stops a working Pi
   turn, and oh-my-pi's extension refuses it as unsupported. Like the agents
   it turns on bracketed paste, so a pasted prompt is one prompt, and ends
   each turn with the reply `answered: LINE` written to the transcript its
@@ -434,7 +436,12 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   `--no-server` avoids that.
 - Pi and oh-my-pi inboxes: the package's extension serves
   `/tmp/tmag-<uid>/inbox/<agent>-<pid>.sock`; `tmag send` reaches it with
-  `sendUserMessage`, as `steer` in Pi and `aside` in oh-my-pi.
+  `sendUserMessage`, as `steer` in Pi and `aside` in oh-my-pi. Pi formats
+  the sender line in user Markdown. In oh-my-pi verify agent attribution,
+  user attribution for a person's message, and acknowledgement when the
+  matching user entry arrives even if the response takes over five seconds.
+  Both can record a second user entry before settling the first run.
+  Check that `send --wait` still identifies the original entry.
   `tmag interrupt` reaches Pi's with an interrupt request that calls
   `ctx.abort()`; oh-my-pi keeps the pane. `tmag request` and `tmag answer`
   also reach Pi's verified inbox for in-turn TUI `confirm`, `select` and
@@ -472,7 +479,11 @@ an adapter, the Codex title rules or an inbox, observe the real thing:
   `status` and `created_at`; a turn is an execution, from a `USER_INPUT` or
   `SYSTEM_MESSAGE` step after the last one ended to a `PLANNER_RESPONSE`
   `DONE` without `tool_calls` or any `CANCELED` or `ERROR` step, named by
-  its first `PreInvocation`'s `initialNumSteps`). Before changing it, run
+  its first `PreInvocation`'s `initialNumSteps`). In 1.6.7, Alt+M can
+  insert input after a completed text response in the same execution.
+  A noninitial invocation identifies the continuation step. Cross-root
+  `send_message` can also issue hooks from a different process for a live
+  conversation, whose original host and pane must stay put. Before changing it, run
   turns, one with a message on its way, and check that `tmag read ID --last`
   and the last of `tmag read ID --turns N` name the turn `tmag list --json`
   reports, and that `--json` gives its updates and times.
