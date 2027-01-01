@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
 )
 
 // codexLine is a line of Codex's rollout as far as tmag reads it: an event
@@ -13,15 +15,47 @@ type codexLine struct {
 	Timestamp string `json:"timestamp"`
 	Type      string `json:"type"`
 	Payload   struct {
-		Type             string  `json:"type"`
-		TurnID           string  `json:"turn_id"`
-		LastAgentMessage *string `json:"last_agent_message"`
-		Item             struct {
-			Type    string          `json:"type"`
-			Phase   string          `json:"phase"`
-			Content json.RawMessage `json:"content"`
-		} `json:"item"`
+		Type             string    `json:"type"`
+		TurnID           string    `json:"turn_id"`
+		LastAgentMessage *string   `json:"last_agent_message"`
+		Item             codexItem `json:"item"`
 	} `json:"payload"`
+}
+
+type codexItem struct {
+	Type      string          `json:"type"`
+	Phase     string          `json:"phase"`
+	Content   json.RawMessage `json:"content"`
+	Namespace string          `json:"namespace"`
+	Name      string          `json:"name"`
+	Kind      string          `json:"kind"`
+	Output    json.RawMessage `json:"output"`
+}
+
+// Codex escapes only these three characters, once, inside its envelope.
+var codexUnescape = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&")
+
+// Before Codex 0.180 standalone tool outputs lack kind. Only tmag's send
+// and Codex's own enveloped prompts identify delegations there. The source
+// is a display label from history, never proof of a caller.
+func (item codexItem) delegation() (Prompt, bool) {
+	if item.Kind != "" && item.Kind != "delegation" {
+		return Prompt{}, false
+	}
+	var text string
+	if json.Unmarshal(item.Output, &text) != nil || strings.TrimSpace(text) == "" {
+		return Prompt{}, false
+	}
+	if (item.Namespace == "codex_tui" || item.Namespace == "codex_app") &&
+		(item.Name == "send_message_to_thread" || item.Name == "create_thread") {
+		body, opened := strings.CutPrefix(text, "<codex_delegation>\n  <source_thread_id>")
+		source, input, found := strings.Cut(body, "</source_thread_id>\n  <input>")
+		input, closed := strings.CutSuffix(input, "</input>\n</codex_delegation>")
+		if opened && found && closed && session.ValidID(source) {
+			return Prompt{From: "codex " + source, Text: codexUnescape.Replace(input)}, true
+		}
+	}
+	return Prompt{From: "peer", Text: text}, item.Kind == "delegation" || (item.Namespace == "tmag" && item.Name == "send")
 }
 
 // decode reads b into l, if b is an event that names a turn.
@@ -44,7 +78,7 @@ func (codexStarts) line(b []byte) (Turn, bool) {
 func (codexStarts) end() (Turn, bool) { return Turn{}, false }
 
 // codexTurns reads Codex's rollout: task_started starts a turn, each prompt
-// is a UserMessage item of it, each update an AgentMessage item of the
+// is a UserMessage or a delegation, each update an AgentMessage item of the
 // commentary phase, and task_complete ends it with the agent's last
 // message, or turn_aborted with none. Every event names its turn, and the
 // turns' events may interleave: an item of a turn that was interrupted can
@@ -92,6 +126,10 @@ func (c *codexTurns) line(b []byte) (Turn, bool) {
 	case l.Payload.Type != "item_completed":
 	case l.Payload.Item.Type == "UserMessage":
 		t.Prompts = append(t.Prompts, Prompt{Text: words(l.Payload.Item.Content)})
+	case l.Payload.Item.Type == "FunctionCallOutput":
+		if p, ok := l.Payload.Item.delegation(); ok {
+			t.Prompts = append(t.Prompts, p)
+		}
 	case l.Payload.Item.Type == "AgentMessage" && l.Payload.Item.Phase == "commentary":
 		if text := codexText(l.Payload.Item.Content); text != "" {
 			t.Updates = append(t.Updates, Update{Text: text, At: at})

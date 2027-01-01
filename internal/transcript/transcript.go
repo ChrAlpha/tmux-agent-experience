@@ -72,7 +72,8 @@ type Turn struct {
 
 // Prompt is a prompt a turn was given. From is who sent it when the
 // transcript names someone other than the person: peer for another
-// session's message, task for a background task's notice. A prompt an agent
+// session's message, codex followed by a thread ID for a Codex task that
+// names its source, task for a background task's notice. A prompt an agent
 // sent through tmag starts with the line tmag wrote for it.
 type Prompt struct {
 	Text string `json:"text"`
