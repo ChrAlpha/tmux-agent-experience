@@ -46,14 +46,23 @@ if (uid !== undefined) {
 
 const hookLog = process.env.TMAG_LOG ?? "";
 const calls = process.env.TMAG_CALLS ?? "";
+let formatUser;
+let releaseIdle;
 const makeApi = (name) => {
 	const handlers = new Map();
 	return {
 		name,
 		handlers,
 		on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+		registerMarkdownTransformer: (render, options) => {
+			if (options.messageTypes.includes("user")) formatUser = render;
+		},
 		sendUserMessage: (content, options) => {
+			if (content === "reject-before-start") return Promise.reject(new Error("prompt dropped"));
 			if (calls) appendFileSync(calls, JSON.stringify({ api: name, text: String(content), ...(options ? { options } : {}) }) + "\n");
+			if (host === "omp" && content === "send-idle") {
+				return new Promise((resolve) => {releaseIdle = resolve; });
+			}
 			return Promise.resolve();
 		},
 	};
@@ -231,6 +240,9 @@ if (host === "pi") {
 	const idleInterrupt = await interrupt();
 	if (idleInterrupt.ok !== false || idleInterrupt.refused !== "idle" || aborts !== 0)
 		throw new Error(`an idle interrupt was not refused: ${JSON.stringify(idleInterrupt)}`);
+	const header = "[tmag] From codex s2, another agent. No answer needed.";
+	if (!formatUser || formatUser(header + "\nhello", { messageType: "user" }) !== "**[tmag]** From codex s2, another agent. No answer needed.  \nhello") throw new Error("missing peer styling");
+	if (formatUser("hello", { messageType: "user" }) !== "hello" || formatUser(header, { messageType: "assistant" }) !== header) throw new Error("styled ordinary content");
 	await deliver("send-idle");
 	// A prompt: Pi records the user message once the handlers return.
 	idle = false;
@@ -338,7 +350,23 @@ if (host === "pi") {
 	await emit("session_start");
 	await waitInbox();
 	if (uid !== undefined && !existsSync(stale)) throw new Error("a fresh refusing socket was removed");
-	await deliver("send-idle");
+	const bad = await exchange({ send: "bad", session: id, attribution: "bogus" });
+	if (bad.ok) throw new Error("invalid attribution");
+	const rejected = await exchange({ send: "reject-before-start", session: id });
+	if (rejected.ok || !rejected.error.includes("prompt dropped")) throw new Error("unreported rejection");
+	let taken = false;
+	const accepted = exchange({ send: "send-idle", session: id, attribution: "agent" }).then((r) => { taken = r.ok; });
+	for (let i = 0; i < 100 && !releaseIdle; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+	if (!releaseIdle) throw new Error("no idle send");
+	const delivered = { ...user("send-idle"), attribution: "agent" };
+	await emit("message_end", { message: delivered }, sub, child);
+	await new Promise((resolve) => setTimeout(resolve, 25));
+	if (taken) throw new Error("unrelated message acknowledged delivery");
+	append({ type: "message", message: delivered });
+	await emit("message_end", { message: delivered });
+	await accepted;
+	if (!taken) throw new Error("admission was not acknowledged");
+	releaseIdle();
 	// Subagents run the extension too: a second API is bound to the child's
 	// context, and its instance must not take the main inbox.
 	await emit("tool_execution_start", { toolCallId: "x1", toolName: "bash" }, sub, child);

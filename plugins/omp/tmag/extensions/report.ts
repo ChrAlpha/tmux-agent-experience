@@ -134,7 +134,7 @@ export interface ShownDialog {
  */
 export function inbox(
 	agent: string,
-	deliver: (text: string, session: string) => Promise<void> | void,
+	deliver: (text: string, session: string, attribution: "user" | "agent", signal: AbortSignal) => Promise<void> | void,
 	abort?: (session: string) => Promise<void> | void,
 	dialog?: (session: string, request: string, decision?: Decision) => Promise<ShownDialog | void> | ShownDialog | void,
 ): { path: string | undefined; close(): void } {
@@ -278,7 +278,7 @@ function removeIfSame(path: string, st: Stats): void {
 /** Serves one inbox connection: one request line in, one answer line out. */
 function serveInbox(
 	client: InboxClient,
-	deliver: (text: string, session: string) => Promise<void> | void,
+	deliver: (text: string, session: string, attribution: "user" | "agent", signal: AbortSignal) => Promise<void> | void,
 	abort: ((session: string) => Promise<void> | void) | undefined,
 	dialog: ((session: string, request: string, decision?: Decision) => Promise<ShownDialog | void> | ShownDialog | void) | undefined,
 	done: () => void,
@@ -322,7 +322,7 @@ function serveInbox(
 			return;
 		}
 		conn.pause();
-		let request: { send?: unknown; interrupt?: unknown; request?: unknown; decision?: unknown; session?: unknown } | null;
+		let request: { send?: unknown; attribution?: unknown; interrupt?: unknown; request?: unknown; decision?: unknown; session?: unknown } | null;
 		try {
 			request = JSON.parse(buffer.slice(0, at));
 		} catch {
@@ -332,6 +332,11 @@ function serveInbox(
 		const hasRequest = !!request && typeof request.request === "string";
 		if (!request || (typeof request.send !== "string" && request.interrupt !== true && !hasRequest)) {
 			finish(JSON.stringify({ ok: false, error: "invalid request" }) + "\n");
+			return;
+		}
+		// A launcher predating attribution omits it, as user sends do.
+		if (request.attribution !== undefined && request.attribution !== "agent" && request.attribution !== "user") {
+			finish(JSON.stringify({ ok: false, error: "invalid attribution" }) + "\n");
 			return;
 		}
 		const session = typeof request.session === "string" ? request.session : "";
@@ -355,6 +360,8 @@ function serveInbox(
 			finish(JSON.stringify({ ok: false, refused: "invalid", error: "decision must be an object" }) + "\n");
 			return;
 		}
+		const closed = new AbortController();
+		conn.once("close", () => closed.abort());
 		let result: Promise<ShownDialog | void> | ShownDialog | void;
 		try {
 			result =
@@ -362,7 +369,7 @@ function serveInbox(
 					? abort!(session)
 					: hasRequest
 						? dialog!(session, request.request as string, hasDecision ? (request.decision as Decision) : undefined)
-						: deliver(request.send as string, session);
+						: deliver(request.send as string, session, request.attribution === "agent" ? "agent" : "user", closed.signal);
 		} catch (err) {
 			finishDelivery(err);
 			return;

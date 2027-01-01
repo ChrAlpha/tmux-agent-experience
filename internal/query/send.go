@@ -382,7 +382,7 @@ func throughInbox(outer context.Context, log *eventlog.Log, v View, s Session, p
 		d.Held = held
 		err = c.Claude(ctx, inbox.ClaudeMessage{Name: senderName(p.caller), Mode: fromMode, Session: rec.ID, Text: p.text})
 	} else {
-		err = c.Extension(ctx, p.text, s.ID)
+		err = c.Extension(ctx, p.text, s.ID, s.Agent == proc.OMP && p.from == driver.Agent)
 	}
 	if err != nil {
 		return undone(outer, d, inboxFailure(d, err), undo)

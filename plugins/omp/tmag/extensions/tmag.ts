@@ -12,16 +12,27 @@ type Context = Parameters<typeof session>[0] & { agent?: { kind: string } };
 
 export default function (omp: ExtensionAPI) {
 	const { report, drained } = reporter(hook);
-	// A send is an aside: oh-my-pi queues it without interrupting a running
-	// turn, and falls through to a turn when it is idle. Its promise rejects
-	// when nothing was taken. The session is read from the live manager in
-	// the same step as the call, so a switch before its event is caught.
+	// A busy aside resolves on queueing. An idle one resolves only after
+	// the whole run, so acknowledge the matching user entry when it lands.
+	// https://github.com/can1357/oh-my-pi/blob/a1f4b2567db4f911da9f62486a7c2030d35055d2/packages/coding-agent/src/session/agent-session.ts#L14570-L14600
 	let latest: Context | undefined;
-	const deliver = (text: string, session: string) => {
+	type Admission = { session: string; text: string; attribution: "user" | "agent"; accept: () => void };
+	const pending = new Set<Admission>();
+	const deliver = async (text: string, session: string, attribution: "user" | "agent", signal: AbortSignal) => {
 		const ctx = latest;
 		const now = ctx?.sessionManager.getSessionId();
 		if (!ctx || now !== session) throw new SessionChanged(now ? `this agent now serves ${now}` : "this agent serves no session");
-		return omp.sendUserMessage(text, { deliverAs: "aside" });
+		const { promise, resolve } = Promise.withResolvers<void>();
+		const entry = { session, text, attribution, accept: resolve };
+		pending.add(entry);
+		const closed = () => resolve();
+		signal.addEventListener("abort", closed, { once: true });
+		try {
+			await Promise.race([omp.sendUserMessage(text, { deliverAs: "aside", attribution }), promise]);
+		} finally {
+			pending.delete(entry);
+			signal.removeEventListener("abort", closed);
+		}
 	};
 	// oh-my-pi runs this extension for its subagents too, whose work belongs
 	// to the main session's turn. Only a main context binds the inbox; a
@@ -129,6 +140,16 @@ export default function (omp: ExtensionAPI) {
 			const reported = enter(ctx);
 			prompted = false;
 			const sent = event.message.timestamp;
+			if (pending.size) {
+				const { content, attribution } = event.message;
+				const text = typeof content === "string" ? content : content.filter((c) => c.type === "text").map((c) => c.text).join("\n");
+				for (const entry of pending) {
+					if (entry.session !== reported.session_id || entry.text !== text || entry.attribution !== attribution) continue;
+					pending.delete(entry);
+					entry.accept();
+					break;
+				}
+			}
 			report(async () => ({ hook_event_name: "message_end", ...reported, turn_id: await turnOf(ctx, sent) }));
 		}),
 	);
