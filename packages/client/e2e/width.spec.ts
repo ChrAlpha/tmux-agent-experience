@@ -215,8 +215,6 @@ test('keeps every line within its width, its names giving way to the facts besid
     await expect.poll(agent.state).toBe('working')
     await expect.poll(agent.state).toBe('idle')
     await paired(page)
-    await renamed(page)
-    await renamed(desk.page)
     const watch = await watchable(page)
     await page.setViewportSize({ width: 320, height: 720 })
     const phone = (p: Page) => p === page
@@ -312,6 +310,18 @@ test('keeps every line within its width, its names giving way to the facts besid
     await expect.poll(agent.state).toBe('blocked')
     for (const p of [page, desk.page]) {
       await p.goto(session)
+      const kind = p.locator('.decision .db-kind')
+      await expect(kind).toHaveText('Bash')
+      await expect(p.locator('.decision .db-detail')).toHaveText('date')
+      await still(p)
+      expect.soft(await kind.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+      if (phone(p)) {
+        const live = p.locator('.p-sub .meta-keep')
+        await expect(live).toContainText('asks permission')
+        expect.soft(await whole(live)).toBe(true)
+      }
+      await renamed(p)
+      await p.reload()
       await expect(p.locator('.ask')).toContainText(tool)
       await still(p)
       expect.soft(await overruns(p), `what it asks at ${phone(p) ? 320 : 1280} px`).toEqual([])

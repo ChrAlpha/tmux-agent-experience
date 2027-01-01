@@ -42,7 +42,7 @@
     background: color-mix(in oklch, var(--ink-accent) 38%, transparent);
   }
   .sgr-b {
-    font-weight: 700;
+    font-weight: var(--w-bold);
   }
   .sgr-d {
     opacity: 0.6;
@@ -66,12 +66,22 @@
   .d-stage-body[data-lens="screen"] > .lens-pane {
     container-type: size;
     display: grid;
+    grid-auto-rows: max-content;
     justify-content: center;
     align-content: start;
     padding: 24px var(--gutter);
   }
   .d-stage-body.has-island[data-lens="screen"] > .lens-pane {
     padding-bottom: calc(24px + var(--island-h, var(--h-island)) + 16px);
+  }
+  /* Opening the request leaves the terminal fitted to the collapsed dock.
+     The extra scroll space lets the keys come up above the open panel. */
+  .d-stage-body[data-lens="screen"]:has(.decision.is-expanded) > .lens-pane {
+    --dock-height: calc(var(--h-ctl) + 2 * var(--s-2));
+    padding-bottom: calc(24px + var(--dock-height) + 16px);
+  }
+  .d-stage-body:has(.decision.is-expanded) .ink-device {
+    margin-bottom: calc(var(--island-h) - var(--dock-height));
   }
   /* What is left for the rows once the device's own head, line and keys
      are out, and its insets: the type fits it, between 10 and 13 px. A pane
@@ -84,7 +94,7 @@
     display: grid;
     min-width: min(580px, 100cqi);
     max-width: 100cqi;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     background: var(--ink);
     color: var(--ink-text);
     overflow: hidden;
@@ -110,12 +120,12 @@
     padding: 0 12px;
     border-bottom: 1px solid var(--ink-line);
     color: var(--ink-dim);
-    font-size: 12px;
+    font-size: var(--t-meta);
   }
   .ink-title {
     min-width: 0;
     color: var(--ink-text);
-    font-weight: 500;
+    font-weight: var(--w-medium);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -133,17 +143,17 @@
     align-items: center;
     height: 18px;
     padding: 0 7px;
-    border-radius: var(--r-cap);
-    background: var(--accent-fill);
-    color: var(--on-accent);
-    font-size: 10px;
-    font-weight: 700;
+    border-radius: var(--r-1);
+    background: var(--ink-accent);
+    color: var(--ink);
+    font-size: var(--t-kbd);
+    font-weight: var(--w-bold);
     line-height: 1;
     letter-spacing: 0.08em;
   }
   .ink-geo {
     flex: none;
-    font: 11.5px var(--font-mono);
+    font: var(--t-micro) var(--font-mono);
     white-space: nowrap;
   }
   /* The rows, the pane's columns wide and its rows tall: what it shows past
@@ -170,6 +180,9 @@
   }
 
   /* The line over the keys, and the keys. */
+  .key {
+    border-radius: var(--r-2);
+  }
   .keyline {
     display: flex;
     align-items: center;
@@ -191,7 +204,7 @@
     border: 0;
     background: transparent;
     color: var(--ink-text);
-    font: 13px var(--font-mono);
+    font: var(--t-sub) var(--font-mono);
   }
   .kl-in:focus-visible {
     outline: none;
@@ -207,12 +220,18 @@
   }
   .kl-note {
     flex: none;
-    font-size: 11.5px;
+    font-size: var(--t-micro);
     color: var(--ink-demand);
     white-space: nowrap;
   }
   .keyline .key {
     min-width: 36px;
+  }
+  [data-density="coarse"] :is(.key, .kl-in) {
+    min-height: var(--h-ctl);
+  }
+  [data-density="coarse"] .kl-in {
+    font-size: var(--t-ui);
   }
   .keybar {
     position: relative;
@@ -241,11 +260,11 @@
     .keybar {
       gap: 4px;
     }
+    .keybar .key {
+      padding-inline: var(--s-1);
+    }
     .keybar :is(.key-w, .key-space) {
       min-width: 0;
-    }
-    .key-cap {
-      padding: 0 7px;
     }
     .key-cap .kc-w {
       position: absolute;
@@ -262,7 +281,7 @@
     background: color-mix(in oklch, var(--ink-text) 12%, transparent);
     box-shadow: none;
     color: inherit;
-    font-size: 10.5px;
+    font-size: var(--t-kbd);
   }
   /* What a stage says where it shows no screen. */
   .ink-state {
@@ -272,12 +291,12 @@
     padding: 48px 24px;
     text-align: center;
     color: var(--text-3);
-    font-size: 13px;
+    font-size: var(--t-sub);
   }
   .ink-state-t {
     color: var(--text-1);
-    font-size: 15px;
-    font-weight: 620;
+    font-size: var(--t-title);
+    font-weight: var(--w-semibold);
   }
   .p-ink .ink-state {
     color: var(--ink-dim);
@@ -303,7 +322,7 @@
   .pn-t {
     flex: 1;
     min-width: 0;
-    font-size: 13.5px;
+    font-size: var(--t-sub);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -314,7 +333,7 @@
   }
   .strip .pn-t {
     color: var(--ink-text);
-    font-size: 13px;
+    font-size: var(--t-sub);
     line-height: 16px;
     white-space: normal;
     display: -webkit-box;
@@ -330,7 +349,7 @@
     scrollbar-width: none;
     touch-action: manipulation;
     background: var(--ink);
-    padding: calc(var(--head-h) + 12px) 8px calc(var(--inkbar-h, 0px) + 12px);
+    padding: calc(var(--head-h) + var(--told-h, 0px) + 12px) 8px calc(var(--inkbar-h, 0px) + 12px);
   }
   .p-ink::-webkit-scrollbar {
     display: none;
@@ -345,20 +364,21 @@
     box-sizing: content-box;
     padding-right: 8px;
   }
+  /* How the rows show, or that they are not current, in a line under the
+     head, which they start clear of (--told-h). */
   .p-ink-mode {
     position: absolute;
     z-index: 4;
-    top: calc(var(--head-h) + 8px);
-    right: 10px;
-    display: inline-flex;
-    align-items: center;
-    max-width: calc(100% - 20px);
-    min-height: 22px;
-    padding: 2px 9px;
-    border-radius: 11px;
-    background: color-mix(in oklch, var(--ink-key) 88%, transparent);
+    top: var(--head-h);
+    left: 0;
+    right: 0;
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--ink-line);
+    background: var(--ink-2);
     color: var(--ink-dim);
-    font-size: 11px;
+    font-size: var(--t-micro);
+    line-height: 18px;
+    text-align: center;
     pointer-events: none;
   }
   .p-ink-mode.stale {
@@ -390,10 +410,9 @@
   .pkeys .key {
     position: relative;
     min-width: 0;
-    height: 44px;
+    height: var(--h-ctl);
     padding: 0;
-    border-radius: 9px;
-    font-size: 14px;
+    font-size: var(--t-sub);
   }
   .pkeys .key::after {
     content: "";
@@ -403,7 +422,7 @@
   /* On the narrowest phones a key's name keeps within its cap. */
   @container keys (width < 22rem) {
     .pkeys .key {
-      font-size: 12.5px;
+      font-size: var(--t-meta);
     }
   }
   .p-inkbar .keyline {
@@ -411,10 +430,6 @@
     gap: 6px;
     border-top: 0;
     border-bottom: 1px solid var(--ink-line);
-  }
-  .p-inkbar .kl-in {
-    height: 40px;
-    font-size: 16px;
   }
   /* Keep the staged command readable beside the keys, even at 320px. */
   @media (width < 24rem) {
@@ -425,7 +440,6 @@
     }
   }
   .p-inkbar .keyline .key {
-    height: 40px;
     min-width: 44px;
   }
   /* What the session asks, over the keys: the session's words, in ink. */
@@ -433,14 +447,13 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    min-height: 44px;
-    padding: 0 4px 0 6px;
+    min-height: 52px;
+    padding: 0 8px 0 6px;
     background: var(--ink-3);
     border-bottom: 1px solid var(--ink-line);
     color: var(--ink-text);
   }
   .strip .db-label {
-    height: 40px;
     color: var(--ink-text);
     transition:
       background-color var(--d-1),
@@ -461,22 +474,23 @@
   .strip-n {
     padding: 0 4px;
     color: var(--ink-dim);
-    font-size: 13px;
+    font-size: var(--t-sub);
   }
   .strip .strip-go {
-    height: 40px;
-    color: var(--ink-accent);
+    background: var(--ink-key);
+    box-shadow: inset 0 0 0 1px var(--ink-line);
+    color: var(--ink-text);
     transition:
       background-color var(--d-1),
       color var(--d-1);
   }
   @media (hover: hover) {
     .strip .strip-go:hover:not(:disabled) {
-      background: var(--ink-line);
+      background: var(--ink-key-hi);
     }
   }
   .strip .strip-go:active:not(:disabled) {
-    background: var(--ink-line);
+    background: var(--ink-key-hi);
     transition-duration: 0s;
   }
   .p-page.on-ink > .toast {

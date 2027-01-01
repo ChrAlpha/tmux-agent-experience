@@ -197,7 +197,7 @@ test('marks a turn that ended unseen until the session is opened', async ({ page
   await expect(page.locator('link[rel=icon]')).toHaveAttribute('href', '/favicon-waiting.svg')
   await tap(page, api)
   await expect(page).toHaveURL(new RegExp(`s/${api.session}$`))
-  await expect(page.getByText('answered: done while away')).toBeVisible()
+  await expect(page.locator('.doc').getByText('answered: done while away')).toBeVisible()
   await page.goBack()
   await expect(apiRow).toHaveAttribute('data-glyph', 'idle')
   await expect(page).toHaveTitle('tmag')
@@ -270,7 +270,7 @@ test("follows in a working session's row what its agent last wrote on its way", 
   await page.goto('/')
   person(`tmag send ${docs.session} 'sleep reading the parser'`)
   try {
-    const word = row(page, docs).locator('.row-word')
+    const word = row(page, docs).locator('.row-word.is-working')
     await expect(word).toHaveText('reading the parser', { timeout: 20_000 })
     // It takes one line.
     const box = await word.evaluate((e) => ({
@@ -283,6 +283,7 @@ test("follows in a working session's row what its agent last wrote on its way", 
     tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
     await idle(docs)
     await expect(word).toHaveCount(0)
+    await expect(row(page, docs).locator('.row-word.is-unseen')).toContainText('answered: sleep reading the parser')
   } finally {
     if (session(docs)?.state === 'working') tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
   }
@@ -578,7 +579,7 @@ test('keeps what was seen of the other sessions while the computer is slow to sa
     },
   )
   await open(page, api)
-  await expect(page.getByText('answered: first unseen')).toBeVisible()
+  await expect(page.locator('.doc').getByText('answered: first unseen')).toBeVisible()
   await page.goBack()
   await unfold(page)
   await expect(row(page, api)).toHaveAttribute('data-glyph', 'idle')
@@ -853,15 +854,44 @@ test('says on the stage, before anything is opened, what waits and how to go on 
   const stage = page.locator('.stage-empty')
   await expect(stage.locator('.se-t')).toHaveText('Nothing waits on you.')
   person(`tmag send ${api.session} block`)
-  await expect(stage.locator('.se-t')).toHaveText('Nothing open', { timeout: 15_000 })
-  await expect(stage.locator('.se-s')).toHaveText('Press n for the next that needs you.')
-  // The status line counts it, in words that agree with its count.
-  await expect(page.locator('.sl-counts > span').first()).toHaveText('1 needs you')
+  const preview = stage.locator('.stage-triage')
+  await expect(preview).toHaveAccessibleName('Up next', { timeout: 15_000 })
+  await expect(preview).toContainText(api.name)
+  await expect
+    .poll(
+      async () =>
+        (await preview.getByRole('heading').textContent()) ===
+        (await row(page, api).locator('.row-title').textContent()),
+    )
+    .toBe(true)
+  await expect(preview.getByRole('button', { name: 'Review 1', exact: true })).toBeVisible()
+  await expect(page.locator('.sl-counts > span')).toHaveText(['1 asking'])
   await page.keyboard.press('n')
   await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
   await expect(row(page, api).locator('.row-link')).toHaveAttribute('aria-current', 'page')
   await allow(api)
   await context.close()
+})
+
+test('keeps a finished turn unseen while Up next previews its reply, until Review opens it', async ({ browser }) => {
+  const { page, context } = await desktop(browser)
+  try {
+    await page.goto('/')
+    await expect(page.locator('.stage-empty')).toContainText('Nothing waits on you.')
+    person(`tmag send ${api.session} 'finished away'`)
+    const preview = page.locator('.stage-triage')
+    await expect(preview.locator('.se-preview')).toHaveText('answered: finished away', { timeout: 15_000 })
+    await expect(region(page, 'Needs you').locator(row(page, api))).toHaveAttribute('data-glyph', 'unseen')
+    const counts = page.locator('.sl-counts')
+    await expect(counts).toContainText('1 unseen')
+    await preview.getByRole('button', { name: 'Review 1', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`#/s/${api.session}$`))
+    await expect(page.locator('.doc')).toContainText('answered: finished away')
+    await expect(region(page, 'Needs you')).toHaveCount(0)
+    await expect(counts).not.toContainText('unseen')
+  } finally {
+    await context.close()
+  }
 })
 
 test('offers a new agent and the places agents ran in where none runs', async ({ page }) => {

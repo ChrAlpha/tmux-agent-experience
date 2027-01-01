@@ -81,14 +81,13 @@ export function Act({ s }: { s: Said }) {
   )
 }
 
-// Toast is what the page says on a phone: glass over its bars, as long as
-// it says it, and a moment more as it leaves.
+// On a phone the toast stays above the bars until it finishes leaving.
 export function Toast({ class: name }: { class?: string }) {
   const box = useRef<HTMLDivElement>(null)
   const { shown, leaving } = useLeaving(said.value, box)
   if (!shown) return null
   return (
-    <div ref={box} key={shown.id} class={cls('toast glass', shown.error && 'is-error', leaving && 'out', name)}>
+    <div ref={box} key={shown.id} class={cls('toast', shown.error && 'is-error', leaving && 'out', name)}>
       <Icon name={shown.error ? 'info' : 'check'} />
       <span class="toast-t" aria-hidden="true">
         {shown.text}

@@ -533,7 +533,9 @@ function Launch({ at, linked, resumes }: { at: string; linked?: string; resumes?
                       <span class={cls('hdot', off && 'is-off')} aria-hidden="true" />
                       <span>{title(x)}</span>{' '}
                       <span class="pop-dim">
-                        {off ? `not answering · ${asOf(x.heard.value)}` : `tmag ${x.info.value?.version ?? ''}`}
+                        {off
+                          ? `not answering${x.heard.value ? ` · ${asOf(x.heard.value)}` : ''}`
+                          : `tmag ${x.info.value?.version ?? ''}`}
                       </span>
                     </Item>
                   )
@@ -645,7 +647,7 @@ function checkingOf(c: Computer, dir: string): boolean {
   return !read.value && !read.error
 }
 
-// Token is a word of the sentence the person may change: a tinted capsule
+// Token is a word of the sentence the person may change: a matte control
 // that opens a menu under it.
 function Token({
   label,

@@ -8,10 +8,12 @@ import { hash, parse } from '../../route'
 import {
   bare,
   computers,
+  type Entry,
   entries,
   glyph,
   go,
   type Left,
+  now,
   type Project,
   projects,
   recent,
@@ -19,8 +21,9 @@ import {
   route,
   title,
   waits,
+  whereIs,
 } from '../../store'
-import { asOf } from '../../view'
+import { ago, asOf } from '../../view'
 import { wide } from '../frame'
 import { along, useKeys } from '../keys'
 import { Button, IconButton } from '../kit/Button'
@@ -29,10 +32,13 @@ import { Fold } from '../kit/Fold'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
 import { Island } from '../kit/Island'
+import { Meta } from '../kit/Meta'
 import { Item, Pop } from '../kit/Pop'
+import { Tag } from '../kit/Tag'
+import { nameOf, useLast } from '../naming'
 import { Page, Stage } from '../shell/Frame'
 import { byState, byTeam, type Grouping, groupings, thread } from './groups'
-import { leftBy, opened, PaneRow, PlaceRow, ranAgo, SessionRow } from './rows'
+import { leftBy, opened, PaneRow, PlaceRow, preview, ranAgo, SessionRow, spot } from './rows'
 
 export { PlaceView } from './Place'
 
@@ -158,23 +164,23 @@ export function NowPage() {
   )
 }
 
+function reviewFirst() {
+  const first = waits.value[0]
+  if (!first) return
+  reviewing.value = true
+  go({ name: 'session', at: first.c.name, id: first.s.id })
+}
+
 // foot is what the phone's list holds at its foot: the way to review what
 // waits, one after another; with no agent running, the way to start one;
 // else that nothing waits, once every computer says so.
 function foot(k: ReturnType<typeof known>): ComponentChildren {
-  const first = waits.value[0]
-  if (first)
+  const n = waits.value.length
+  if (n)
     return (
       <Island>
-        <Button
-          kind="primary"
-          block
-          onClick={() => {
-            reviewing.value = true
-            go({ name: 'session', at: first.c.name, id: first.s.id })
-          }}
-        >
-          Review {waits.value.length}
+        <Button kind="primary" block onClick={reviewFirst}>
+          Review {n}
           <Icon name="down" size="sm" />
         </Button>
       </Island>
@@ -280,6 +286,7 @@ function Sec({
       <span class="sec-l">{name ?? label}</span>
       {shows && <Icon name="chev-r" size="sm" class="i-dim" />}
       {extra}
+      <span class="sec-rule" aria-hidden="true" />
       <span class="sec-n num">{count}</span>
     </>
   )
@@ -611,11 +618,58 @@ function fresh(): { l: Left; n: number } | undefined {
   return undefined
 }
 
+// A preview leaves the queue intact. Only opening a session marks its turn seen.
+function UpNext({ first, second, n }: { first: Entry; second?: Entry; n: number }) {
+  const { c, s } = first
+  const g = glyph(first)
+  const last = useLast(first)
+  const name = nameOf(first, last)
+  const w = whereIs(first)
+  const { ask, note, code } = preview(first, g, last)
+  return (
+    <section class="stage-triage" aria-label="Up next" data-need={g}>
+      <div class="se-eyebrow">
+        <span>Up next</span>
+        <Glyph kind={g} label={false} />
+        <span class="se-kind">{g === 'blocked' ? 'Asking' : g === 'failed' ? 'Failed' : 'Finished unseen'}</span>
+        <span class="se-age num">{ago(s.since, now.value)}</span>
+        {n > 1 && <span class="se-count num">1 of {n} waiting</span>}
+      </div>
+      <h2 class="se-t">{name}</h2>
+      <Meta
+        class="se-meta"
+        parts={[
+          <Tag key="agent" agent={s.agent} />,
+          spot(w, name === w?.name),
+          computers.value.length > 1 && title(c),
+          ask,
+        ]}
+      />
+      {note && <p class={cls('se-preview', code && 'is-code mono')}>{note}</p>}
+      <Button kind="primary" kbd="n" onClick={reviewFirst}>
+        Review {n}
+      </Button>
+      {second && (
+        <div class="se-next">
+          Next · <Glyph kind={glyph(second)} label={false} />
+          <span>{nameOf(second, second.c.latest(second.s.id))}</span>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /** The stage beside the list before the person opens anything. */
 export function StageEmpty() {
   const k = known()
   const start = k.starts && (
-    <Button kind="primary" icon="plus" kbd="c" onClick={() => go({ name: 'start', at: '' })}>
+    <Button
+      kind={k.any ? 'secondary' : 'primary'}
+      size={k.any ? 'sm' : undefined}
+      icon="plus"
+      kbd="c"
+      onClick={() => go({ name: 'start', at: '' })}
+    >
       Start an agent
     </Button>
   )
@@ -656,28 +710,29 @@ export function StageEmpty() {
       </>
     )
   } else if (k.any) {
-    const n = waits.value.length
-    body = (
+    const queue = waits.value
+    const [first, second] = queue
+    body = first ? (
+      <UpNext first={first} second={second} n={queue.length} />
+    ) : (
       <>
         <span class="se-mark">
           <Glyph kind="idle" label={false} />
         </span>
-        <p class="se-t">{n ? 'Nothing open' : k.heard ? 'Nothing waits on you.' : 'Nothing open'}</p>
-        <p class="se-s">
-          {n ? (
-            <>
-              Press <kbd>n</kbd> for the next that needs you.
-            </>
-          ) : (
-            'Open a session from the list, or start another agent.'
-          )}
-        </p>
-        {start}
+        <p class="se-t">{k.heard ? 'Nothing waits on you.' : 'Nothing open'}</p>
+        <p class="se-s">Open a session from the list.</p>
       </>
     )
   }
   return (
-    <Stage head={<span class="sp" />}>
+    <Stage
+      head={
+        <>
+          <span class="sp" />
+          {k.any && start}
+        </>
+      }
+    >
       <div class="stage-empty">{body}</div>
     </Stage>
   )

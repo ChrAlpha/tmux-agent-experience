@@ -139,8 +139,8 @@ test('says when what a directory changed could not be read again, and takes no c
     failing = true
     await lens(page, 'Turns').click()
     await lens(page, 'Changes').click()
+    // Returning to Changes reopens the file that was open, with its stale notice.
     await expect(page.locator('.changes > .is-stale')).toContainText('Not read again: not now')
-    await row(page, 'parse.go').click()
     await expect(page.locator('.ch-patch > .is-stale')).toContainText('Not read again: not now')
     await expect(page.locator('button.ln-g')).toHaveCount(0)
     failing = false

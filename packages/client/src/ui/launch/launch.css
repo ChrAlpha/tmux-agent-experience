@@ -1,5 +1,5 @@
 @layer views {
-  /* The start sheet: a sentence of tinted words, each of which the person
+  /* The start sheet: a sentence of words, each of which the person
      may change, what follows from them under it, and Start at its foot. A
      path as long as a phone is wide ends in an ellipsis and never widens
      the sheet. Its parts stand apart by the space above each. */
@@ -10,6 +10,18 @@
   }
   .lc-form > * + * {
     margin-top: 16px;
+  }
+  .ov-d:has(> .launch) {
+    padding-top: 44px;
+  }
+  .ov-d > .launch {
+    max-height: calc(100% - 44px);
+  }
+  .ov-d .lc-form > * + * {
+    margin-top: 12px;
+  }
+  .ov-d .launch .opt {
+    padding: 9px 12px;
   }
 
   /* What went wrong, over the foot's buttons, with the space under it. */
@@ -36,19 +48,17 @@
   .sentence {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    font-size: 19px;
-    font-weight: 520;
-    line-height: 2.1;
+    gap: var(--s-1);
+    font-size: var(--t-heading);
+    font-weight: var(--w-medium);
+    line-height: 1.3;
     letter-spacing: -0.012em;
-  }
-  [data-density="coarse"] .sentence {
-    font-size: 20px;
-    line-height: 2.2;
   }
   .lc-clause {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: var(--s-2);
+    min-height: var(--h-ctl);
     min-width: 0;
   }
   .lc-clause > .lc-dir {
@@ -62,38 +72,35 @@
   }
   .sentence .tok {
     max-width: 100%;
-    height: 34px;
-    margin: 0 2px;
+    height: var(--h-ctl);
     padding: 0 9px 0 13px;
-    background: var(--accent-tint);
-    box-shadow: none;
-    color: var(--accent);
-    font-size: 17px;
-    font-weight: 560;
+    border-radius: var(--r-2);
+    background: var(--sunken);
+    box-shadow: inset 0 0 0 1px var(--line);
+    color: var(--text-1);
+    font-size: var(--t-title);
+    font-weight: var(--w-medium);
     vertical-align: baseline;
     transition:
       box-shadow var(--d-1),
-      transform var(--d-1) var(--ease);
+      background-color var(--d-1);
   }
   .sentence .tok[aria-expanded="true"] {
-    box-shadow: inset 0 0 0 1px var(--accent-ring);
+    box-shadow: inset 0 0 0 1px var(--text-2);
   }
   @media (hover: hover) {
     .sentence .tok:hover:not(:disabled) {
-      box-shadow: inset 0 0 0 1px var(--accent-ring);
+      background: var(--raised-hover);
+      box-shadow: inset 0 0 0 1px var(--line-strong);
     }
   }
   .sentence .tok:active:not(:disabled) {
-    box-shadow: inset 0 0 0 1px var(--accent-ring);
-    transform: scale(0.97);
+    background: var(--row-sel);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
     transition-duration: 0s;
   }
   .sentence .tok .i {
-    color: var(--accent);
-    opacity: 0.8;
-  }
-  .sentence .tok.mono {
-    font-size: 15px;
+    color: var(--text-2);
   }
   .sentence .tok:disabled {
     color: var(--text-3);
@@ -101,13 +108,6 @@
   }
   .sentence .tok:disabled .i {
     color: var(--faint);
-  }
-  [data-density="coarse"] .sentence .tok {
-    height: 40px;
-    font-size: 18px;
-  }
-  [data-density="coarse"] .sentence .tok.mono {
-    font-size: 16px;
   }
   .tok-t {
     min-width: 0;
@@ -126,8 +126,8 @@
   /* The menus a token opens: solid, under it, as long as the sheet lets them. */
   .sentence .pop {
     max-width: min(340px, calc(100cqi - 40px));
-    font-size: 14px;
-    font-weight: 400;
+    font-size: var(--t-ui);
+    font-weight: var(--w-normal);
     line-height: 1.45;
     letter-spacing: 0;
   }
@@ -160,7 +160,7 @@
     margin: 0;
     padding: 10px;
     border: 0;
-    border-radius: var(--r-5);
+    border-radius: var(--r-3);
     background: var(--raised);
     box-shadow: inset 0 0 0 1px var(--line-strong);
   }
@@ -184,7 +184,7 @@
   }
   .lc-note {
     color: var(--text-3);
-    font-size: 12.5px;
+    font-size: var(--t-sub);
     line-height: 1.45;
   }
   .lc-use > .lc-note {
@@ -205,9 +205,6 @@
   .lc-note.is-failed {
     color: var(--failed);
   }
-  [data-density="coarse"] .lc-note {
-    font-size: 14px;
-  }
   .lc-browse,
   .lc-recent {
     display: grid;
@@ -217,11 +214,8 @@
   .lc-label {
     padding: 6px 8px 0;
     color: var(--text-2);
-    font-size: 12px;
-    font-weight: 600;
-  }
-  [data-density="coarse"] .lc-label {
-    font-size: 13.5px;
+    font-size: var(--t-meta);
+    font-weight: var(--w-semibold);
   }
   .lc-list {
     display: grid;
@@ -242,11 +236,11 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    min-height: 32px;
+    min-height: max(32px, var(--h-ctl-sm));
     padding: 0 8px;
-    border-radius: 7px;
+    border-radius: var(--r-2);
     color: var(--text-1);
-    font-size: 13.5px;
+    font-size: var(--t-sub);
     text-align: left;
     transition:
       background-color var(--d-1),
@@ -262,22 +256,23 @@
     transition-duration: 0s;
   }
   [data-density="coarse"] .lc-row {
-    min-height: 44px;
-    font-size: 16px;
+    font-size: var(--t-ui);
   }
   .lc-folder > .tag {
     flex: none;
+    font-size: var(--t-micro);
+    line-height: 1;
   }
   .lc-folder-name {
     min-width: 0;
     overflow: hidden;
     font-family: var(--font-mono);
-    font-size: 13px;
+    font-size: var(--t-sub);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   [data-density="coarse"] .lc-folder-name {
-    font-size: 15px;
+    font-size: var(--t-title);
   }
 
   /* A place agents ran: its project and branch over its path, when an agent
@@ -307,7 +302,7 @@
     flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
-    font-weight: 560;
+    font-weight: var(--w-medium);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -316,20 +311,20 @@
     min-width: 0;
     overflow: hidden;
     color: var(--text-2);
-    font-size: 12.5px;
+    font-size: var(--t-meta);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .lc-place-path {
     flex: 0 1 auto;
     color: var(--text-3);
-    font-size: 12px;
+    font-size: var(--t-meta);
     white-space: pre;
   }
   .lc-place-busy {
     flex: none;
     color: var(--text-2);
-    font-size: 12px;
+    font-size: var(--t-meta);
     white-space: nowrap;
   }
   .lc-place-busy::before {
@@ -356,15 +351,11 @@
     flex: none;
     align-self: start;
     color: var(--text-3);
-    font-size: 12px;
+    font-size: var(--t-meta);
     line-height: 20px;
   }
   [data-density="coarse"] .lc-place {
     min-height: 56px;
-  }
-  [data-density="coarse"] .lc-branch,
-  [data-density="coarse"] :is(.lc-place-path, .lc-place-busy, .lc-place-at) {
-    font-size: 13.5px;
   }
 
   /* The choice of where in the repository: a cell each, its radio read and
@@ -388,7 +379,7 @@
     outline-offset: 2px;
   }
   .launch .callout b {
-    font-weight: 620;
+    font-weight: var(--w-semibold);
   }
 
   /* A sheet that starts nothing yet says why. */
@@ -398,23 +389,17 @@
     padding: 4px 0 8px;
   }
   .lc-state-t {
-    font-size: 15px;
-    font-weight: 620;
+    font-size: var(--t-title);
+    font-weight: var(--w-semibold);
   }
   .lc-state-s {
     color: var(--text-3);
-    font-size: 13.5px;
+    font-size: var(--t-sub);
     line-height: 1.5;
   }
   .lc-state-s .spin {
     vertical-align: -2px;
     margin-right: 6px;
-  }
-  [data-density="coarse"] .lc-state-t {
-    font-size: 18px;
-  }
-  [data-density="coarse"] .lc-state-s {
-    font-size: 15px;
   }
 
   @media (forced-colors: active) {

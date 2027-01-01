@@ -27,10 +27,8 @@ export function useGuard(target: string): boolean {
   return left > 0
 }
 
-// Island is the bar at a stage's foot, glass over what scrolls beneath it,
-// as high as what it holds: a decision, or the composer. What it holds is
-// simply there as it changes, as what the watch brings is; what scrolls
-// above keeps clear of it. Its guard shows while its buttons hold still.
+// The solid dock grows with its decision or composer. Its guard shows
+// while its buttons hold still.
 export function Island({
   children,
   arming,
@@ -43,10 +41,7 @@ export function Island({
   label?: string
 }) {
   return (
-    <section
-      class={cls('island glass', wide.value ? 'island-d' : 'island-p', arming && 'arming', name)}
-      aria-label={label}
-    >
+    <section class={cls('island', wide.value ? 'island-d' : 'island-p', arming && 'arming', name)} aria-label={label}>
       {children}
       <span class="guard" aria-hidden="true" />
     </section>

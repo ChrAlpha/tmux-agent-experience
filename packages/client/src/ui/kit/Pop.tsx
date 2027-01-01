@@ -18,9 +18,8 @@ export interface Anchor {
 
 const focusable = '[role^=menuitem], input:not(:disabled), button:not(:disabled)'
 
-// Pop is a popover beside the control that opens it, solid, so it never
-// lays glass on glass: a menu of what may be done, or what the control
-// says more of. It is the browser's popover, over everything in the top
+// Pop is a popover beside the control that opens it: a menu of what may be
+// done, or what the control says more of. It is the browser's popover, over everything in the top
 // layer and placed by its anchor, flipped where the window has no room:
 // its control opens and closes it, and a press outside it or Escape closes
 // it too. It grows out of its control's corner and is gone at once when it

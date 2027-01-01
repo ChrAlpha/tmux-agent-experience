@@ -97,15 +97,15 @@ and how to set it up.
 | `src/store.ts` | Signals the screens read across computers: the computers, pairing, the route, the way back and whether the person reviews what waits, and the inbox: what waits on the person, each project's sessions, and the places agents left |
 | `src/places.ts` | Where a directory is: its project, branch and place in it; paths from `~`; a reply as a line of text, and a prompt without the line tmag writes over an agent's |
 | `src/devices.ts` | The devices a computer admits: who paired whom, and what revoking one takes with it, in words |
-| `src/agents.ts` | The agents tmag knows, by their makers' names, and the command each quits on |
-| `src/requests.ts` | What a session asks: its words, what of it a line shows whole, and when the page can no longer answer it |
+| `src/agents.ts` | The agents tmag knows, their names, the command each quits on and whether it takes a note with a refusal |
+| `src/requests.ts` | What a session asks, the input and extra fields to show, when approval is ready and when the page can no longer answer it |
 | `src/start.ts` | What the start sheet offers on a computer before the person changes it, and what became of a start |
 | `src/alerts.ts` | The lines that send a computer's alerts through ntfy, linking to the page, and the topic the browser keeps for them |
 | `src/explain.ts` | What went wrong, and what became of an action, in the person's words |
 | `src/markdown.ts` | Markdown to HTML that holds only Markdown's tags, and the runs a block of code is coloured in, a reply's or a patch's |
 | `src/ansi.ts` | A terminal's SGR escapes read into runs of styled text |
 | `src/patch.ts` | A file's patch read into numbered lines, and comments on them written as a prompt |
-| `src/styles/` | The design's tokens (colours, type, space, sizes, density, motion) light and dark, the CSS layers, and what every element starts from |
+| `src/styles/` | Light and dark tokens for colours, type, spacing, radii, sizes, density and motion, the CSS layers, base styles and tests for their use |
 | `src/ui/frame.ts` | What the page is drawn for: beside a list or one page at a time, for a finger or a pointer, and fitted to the visual viewport |
 | `src/ui/shell/` | Each layout's frame: beside the list, the list's column, the stage with its island and the status line; on a phone, pages that slide over one another and know when they leave |
 | `src/ui/kit/` | What every screen is drawn with: buttons, marks and icons, tags and meta lines, segments, popovers and their menus, sheets, folds, the island and its guard, and what the page says; and their hooks, how often a screen is read again among them, and how what the person opens comes in and leaves |

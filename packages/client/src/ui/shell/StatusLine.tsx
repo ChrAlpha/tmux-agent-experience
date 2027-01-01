@@ -3,13 +3,13 @@ import { computers, counts, go, title } from '../../store'
 import { asOf } from '../../view'
 import { capturing, hints, mod } from '../keys'
 import { cls } from '../kit/cls'
-import { Glyph, type Kind } from '../kit/Glyph'
+import { Glyph } from '../kit/Glyph'
 import { Pop } from '../kit/Pop'
 import { Act, said } from '../kit/say'
 
 // StatusLine is the foot of the page beside a list, in tmux's register: the
 // computers, each with whether it answers, which open their sheet; how many
-// sessions wait, fail, work and ended unseen, each once; and on its right
+// sessions ask, fail, work and ended unseen, each once; and on its right
 // what the page says, else the keys the stage offers, else while a pane's
 // screen has the keyboard, that it does and how to take it back.
 export function StatusLine() {
@@ -58,18 +58,18 @@ function Health({ c }: { c: Computer }) {
       {c.outdated.value ? (
         <span class="sl-dim"> tmag {c.outdated.value}, too old</span>
       ) : (
-        off && <span class="sl-dim"> not answering · {asOf(c.heard.value)}</span>
+        off && <span class="sl-dim"> not answering{c.heard.value ? ` · ${asOf(c.heard.value)}` : ''}</span>
       )}
     </span>
   )
 }
 
-const counted: { kind: Kind; key: 'blocked' | 'failed' | 'working' | 'unseen'; word: string; one?: string }[] = [
-  { kind: 'blocked', key: 'blocked', word: 'need you', one: 'needs you' },
+const counted = [
+  { kind: 'blocked', key: 'blocked', word: 'asking' },
   { kind: 'failed', key: 'failed', word: 'failed' },
   { kind: 'working', key: 'working', word: 'working' },
-  { kind: 'unseen', key: 'unseen', word: 'done' },
-]
+  { kind: 'unseen', key: 'unseen', word: 'unseen' },
+] as const
 
 // Counts says how many sessions the page draws with each glyph that counts,
 // only those there are: a zero would paint a demand that is not there.
@@ -82,7 +82,7 @@ function Counts() {
         shown.map((c) => (
           <span key={c.key}>
             <Glyph kind={c.kind} label={false} />
-            {n[c.key]} {(n[c.key] === 1 && c.one) || c.word}
+            {n[c.key]} {c.word}
           </span>
         ))
       ) : (

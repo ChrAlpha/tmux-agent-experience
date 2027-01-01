@@ -1,28 +1,44 @@
-/* The page's tokens. Cool neutrals at hue 255 and one tailored blue; colour
-   is spent only on what waits on the person: orange asks, red failed, blue
-   ended unseen and the one thing to do on a screen. Working, quiet and idle
-   are neutral, told apart by shape and luminance. Material carries the
-   channel: paper for documents, glass for the bars over them, and ink, one
-   dark material in both themes, for a pane's screen. Every pair of text and
-   ground here clears WCAG 4.5:1 (marks 3:1) and every colour is in sRGB. */
+/* Paper and ink follow the landing page. Solid ink names the primary
+   action. Orange asks, red failed and blue ended unseen. The tmux green
+   rule marks only the selected row and active tab. */
 @layer tokens {
   :root {
     color-scheme: light;
     --font-sans:
       system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue",
-      "Noto Sans", "PingFang SC", "Microsoft YaHei", sans-serif;
+      "Noto Sans", "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif;
     --font-mono:
       ui-monospace, "SF Mono", SFMono-Regular, Menlo, "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono",
       "Liberation Mono", Consolas, monospace;
     /* A column of the mono face as a share of its size, measured once (ink.ts). */
     --ch-ratio: 0.6;
 
-    --r-1: 4px;
-    --r-2: 6px;
-    --r-3: 8px;
-    --r-4: 10px;
-    --r-5: 12px;
-    --r-6: 16px;
+    --t-display: 24px;
+    --t-heading: 18px;
+    --t-title: 15px;
+    --t-ui: 14px;
+    --t-sub: 13px;
+    --t-meta: 12px;
+    --t-micro: 11px;
+    --t-kbd: 10.5px;
+    --w-normal: 400;
+    --w-medium: 500;
+    --w-semibold: 600;
+    --w-bold: 700;
+
+    --s-1: 4px;
+    --s-2: 8px;
+    --s-3: 12px;
+    --s-4: 16px;
+    --s-5: 20px;
+    --s-6: 24px;
+
+    --r-1: 3px;
+    --r-2: 5px;
+    --r-3: 6px;
+    --r-4: 8px;
+    --r-5: 10px;
+    --r-6: 14px;
     --r-cap: 999px;
 
     --h-head: 48px;
@@ -58,166 +74,173 @@
     --d-3: 320ms;
     --d-guard: 350ms;
 
-    /* Ink: a pane's screen, the same in both themes. */
-    --ink: oklch(15.5% 0.012 255);
-    --ink-2: oklch(19.5% 0.012 255);
-    --ink-3: oklch(22.5% 0.014 255);
-    --ink-key: oklch(27% 0.012 255);
-    --ink-key-hi: oklch(33% 0.012 255);
-    --ink-line: oklch(100% 0 0 / 0.08);
-    --ink-text: oklch(90% 0.008 255);
-    --ink-dim: oklch(64% 0.015 255);
-    --ink-accent: oklch(72% 0.14 252);
-    --ink-demand: oklch(80% 0.15 68);
+    /* Ink stays dark in both themes, including the screen's controls. */
+    --ink: oklch(15% 0.012 150);
+    --ink-2: oklch(19.5% 0.012 150);
+    --ink-3: oklch(23.5% 0.013 150);
+    --ink-key: oklch(25% 0.013 150);
+    --ink-key-hi: oklch(27% 0.014 150);
+    --ink-line: oklch(91% 0.008 140 / 0.14);
+    --ink-text: oklch(91% 0.008 140);
+    --ink-dim: oklch(65% 0.014 145);
+    --ink-accent: oklch(75% 0.12 260);
+    --ink-demand: oklch(78% 0.15 55);
     --ink-lh: 1.2;
-    --ink-pad: 12px;
-    /* The 16 colours a screen names, as a terminal on ink draws them. */
-    --t0: oklch(30% 0.012 255);
+    --ink-pad: var(--s-3);
+    /* The 16 colours named by terminal escape sequences. */
+    --t0: oklch(30% 0.012 150);
     --t1: oklch(71% 0.18 25);
     --t2: oklch(77% 0.15 150);
     --t3: oklch(86% 0.14 92);
     --t4: oklch(72% 0.13 252);
     --t5: oklch(74% 0.13 320);
     --t6: oklch(80% 0.1 222);
-    --t7: oklch(90% 0.008 255);
-    --t8: oklch(56% 0.015 255);
+    --t7: var(--ink-text);
+    --t8: var(--ink-dim);
     --t9: oklch(78% 0.16 25);
     --t10: oklch(84% 0.15 150);
     --t11: oklch(91% 0.13 95);
     --t12: oklch(80% 0.11 252);
     --t13: oklch(82% 0.11 320);
     --t14: oklch(87% 0.08 222);
-    --t15: oklch(97% 0.004 255);
+    --t15: oklch(97% 0.004 140);
 
-    --floor: oklch(97.8% 0.004 255);
-    --surface: oklch(99.6% 0.002 255);
-    --raised: oklch(100% 0 0);
-    --raised-hover: oklch(98.2% 0.003 255);
-    --sunken: oklch(95.8% 0.005 255);
-    --code-bg: oklch(97.4% 0.004 255);
-    --line: oklch(91.5% 0.006 255);
-    --line-strong: oklch(86% 0.008 255);
+    --floor: oklch(95.6% 0.01 135);
+    --surface: oklch(98.2% 0.007 135);
+    --raised: oklch(99.5% 0.003 135);
+    --surface-bar: var(--raised);
+    --raised-hover: oklch(96.8% 0.009 135);
+    --sunken: oklch(93.6% 0.012 135);
+    --code-bg: oklch(94.8% 0.01 135);
+    --status-bg: oklch(93.4% 0.013 135);
+    --line: oklch(86.5% 0.015 140);
+    --line-strong: oklch(76.5% 0.018 140);
 
-    --text-1: oklch(22% 0.014 255);
-    --text-2: oklch(45% 0.014 255);
-    --text-3: oklch(53% 0.012 255);
-    --faint: oklch(65% 0.01 255);
+    /* Reserve faint for decoration. On raised-hover and tinted controls
+       use text-2 or stronger for small type in either theme. */
+    --text-1: oklch(20% 0.022 150);
+    --text-2: oklch(40% 0.02 150);
+    --text-3: oklch(49.5% 0.016 148);
+    --faint: oklch(61% 0.014 145);
 
-    --accent: oklch(53% 0.168 254);
-    --accent-fill: oklch(55% 0.175 254);
-    --accent-fill-hover: oklch(51% 0.162 254);
-    --accent-tint: oklch(53% 0.168 254 / 0.085);
-    --accent-ring: oklch(53% 0.168 254 / 0.22);
-    --on-accent: oklch(100% 0 0);
-    --demand: oklch(65% 0.17 50);
-    --demand-text: oklch(55% 0.145 50);
-    --demand-tint: oklch(65% 0.17 50 / 0.1);
-    --failed: oklch(56% 0.2 27);
-    --failed-fill: oklch(55% 0.2 27);
-    --failed-tint: oklch(56% 0.2 27 / 0.09);
+    --action-fill: oklch(22% 0.024 150);
+    --action-fill-hover: oklch(29% 0.028 150);
+    --on-action: oklch(98.5% 0.005 135);
+    --focus: oklch(46% 0.135 145);
+    --focus-tint: oklch(46% 0.135 145 / 0.08);
 
-    --add-fg: oklch(50% 0.13 150);
-    --del-fg: oklch(54% 0.17 27);
-    --add-bg: oklch(96.2% 0.03 150);
-    --del-bg: oklch(96.4% 0.017 20);
-    --add-bg-2: oklch(91.5% 0.06 150);
-    --del-bg-2: oklch(92% 0.04 20);
-    --hunk-bg: oklch(96.6% 0.01 255);
+    --accent: oklch(45% 0.17 262);
+    --accent-tint: oklch(45% 0.17 262 / 0.08);
+    --accent-ring: oklch(45% 0.17 262 / 0.2);
+    --demand: oklch(60% 0.165 54);
+    --demand-text: oklch(46% 0.14 48);
+    --demand-tint: oklch(60% 0.165 54 / 0.08);
+    --failed: oklch(48% 0.185 25);
+    --failed-fill: var(--failed);
+    --on-failed: var(--on-action);
+    --failed-tint: oklch(48% 0.185 25 / 0.08);
 
-    --row-hover: oklch(20% 0.02 255 / 0.045);
-    --row-sel: oklch(20% 0.03 255 / 0.075);
-    --prompt-tint: oklch(96.2% 0.007 255);
-    --seg-thumb: oklch(100% 0 0);
-    --status-bg: oklch(96.6% 0.005 255);
+    --add-fg: oklch(42% 0.105 156);
+    --del-fg: oklch(46% 0.16 20);
+    --add-bg: oklch(96% 0.027 156);
+    --del-bg: oklch(96% 0.018 20);
+    --add-bg-2: oklch(91% 0.052 156);
+    --del-bg-2: oklch(91% 0.041 20);
+    --hunk-bg: oklch(93.8% 0.014 145);
 
-    --glass-bg: oklch(99.4% 0.002 255 / 0.74);
-    --glass-head: oklch(98.6% 0.003 255 / 0.78);
-    --glass-edge: oklch(22% 0.02 255 / 0.09);
-    --glass-spec: oklch(100% 0 0 / 0.85);
+    --syn-k: oklch(45% 0.145 307);
+    --syn-s: oklch(41% 0.08 175);
+    --syn-n: oklch(43% 0.1 238);
+    --syn-f: oklch(39% 0.105 262);
 
-    --syn-k: oklch(48% 0.15 300);
-    --syn-s: oklch(49% 0.09 165);
-    --syn-n: oklch(51% 0.108 235);
-    --syn-f: oklch(40% 0.09 255);
+    --row-hover: oklch(20% 0.022 150 / 0.025);
+    --row-sel: oklch(20% 0.022 150 / 0.045);
+    --prompt-tint: oklch(95% 0.012 135);
 
-    --shadow-1: 0 1px 2px oklch(22% 0.02 255 / 0.06), 0 0 1px oklch(22% 0.02 255 / 0.08);
-    --shadow-island: 0 12px 32px -12px oklch(22% 0.04 255 / 0.26), 0 3px 8px -3px oklch(22% 0.03 255 / 0.12);
-    --shadow-pop: 0 18px 40px -14px oklch(22% 0.04 255 / 0.3), 0 0 0 1px oklch(22% 0.02 255 / 0.08);
-    --shadow-sheet: 0 40px 80px -24px oklch(20% 0.04 255 / 0.4), 0 0 0 1px oklch(22% 0.02 255 / 0.08);
-    --shadow-ink:
-      0 0 0 1px oklch(15% 0.02 255 / 0.9), 0 28px 56px -28px oklch(18% 0.04 255 / 0.55),
-      0 4px 10px -4px oklch(18% 0.03 255 / 0.3);
-    --scrim: oklch(20% 0.02 255 / 0.26);
+    --shadow-1: 0 1px 2px oklch(20% 0.022 150 / 0.08);
+    --shadow-dock: 0 -2px 8px oklch(20% 0.022 150 / 0.06);
+    --shadow-pop: 0 8px 20px -6px oklch(20% 0.022 150 / 0.2), 0 0 0 1px var(--line);
+    --shadow-sheet: 0 20px 48px -16px oklch(20% 0.022 150 / 0.28), 0 0 0 1px var(--line);
+    --shadow-ink: 0 0 0 1px var(--ink), 0 12px 24px -12px oklch(15% 0.012 150 / 0.36);
+    --scrim: oklch(15% 0.012 150 / 0.28);
   }
 
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
-      --floor: oklch(17% 0.008 255);
-      --surface: oklch(19.5% 0.009 255);
-      --raised: oklch(23% 0.01 255);
-      --raised-hover: oklch(25.5% 0.011 255);
-      --sunken: oklch(16.5% 0.009 255);
-      --code-bg: oklch(17.5% 0.009 255);
-      --line: oklch(27.5% 0.01 255);
-      --line-strong: oklch(34% 0.012 255);
+      --floor: oklch(16.2% 0.011 150);
+      --surface: oklch(19.5% 0.012 150);
+      --raised: oklch(23.5% 0.013 150);
+      --raised-hover: oklch(27% 0.014 150);
+      --sunken: oklch(14.5% 0.01 150);
+      --code-bg: oklch(16% 0.011 150);
+      --status-bg: oklch(15% 0.01 150);
+      --line: oklch(29% 0.015 150);
+      --line-strong: oklch(38% 0.016 148);
 
-      --text-1: oklch(95% 0.005 255);
-      --text-2: oklch(74% 0.01 255);
-      --text-3: oklch(63% 0.012 255);
-      --faint: oklch(50% 0.012 255);
+      --text-1: oklch(92% 0.008 140);
+      --text-2: oklch(74% 0.012 145);
+      --text-3: oklch(62% 0.012 145);
+      --faint: oklch(48% 0.012 145);
 
-      --accent: oklch(72% 0.14 252);
-      --accent-fill: oklch(56% 0.17 254);
-      --accent-fill-hover: oklch(60% 0.17 254);
-      --accent-tint: oklch(72% 0.14 252 / 0.12);
-      --accent-ring: oklch(72% 0.14 252 / 0.3);
-      --demand: oklch(80% 0.15 68);
-      --demand-text: oklch(80% 0.15 68);
-      --demand-tint: oklch(80% 0.15 68 / 0.12);
-      --failed: oklch(70% 0.18 25);
-      --failed-fill: oklch(56% 0.19 27);
-      --failed-tint: oklch(70% 0.18 25 / 0.12);
+      --action-fill: oklch(91.5% 0.009 140);
+      --action-fill-hover: oklch(96% 0.005 140);
+      --on-action: oklch(17% 0.016 150);
+      --focus: oklch(76% 0.16 142);
+      --focus-tint: oklch(76% 0.16 142 / 0.11);
 
-      --add-fg: oklch(78% 0.14 150);
-      --del-fg: oklch(74% 0.15 25);
-      --add-bg: oklch(24.5% 0.035 150);
-      --del-bg: oklch(24.5% 0.035 25);
-      --add-bg-2: oklch(31% 0.06 150);
-      --del-bg-2: oklch(31% 0.06 25);
-      --hunk-bg: oklch(22% 0.012 255);
+      --accent: oklch(76% 0.12 262);
+      --accent-tint: oklch(76% 0.12 262 / 0.12);
+      --accent-ring: oklch(76% 0.12 262 / 0.26);
+      --demand: oklch(79% 0.14 51);
+      --demand-text: var(--demand);
+      --demand-tint: oklch(79% 0.14 51 / 0.08);
+      --failed: oklch(74% 0.155 25);
+      --failed-tint: oklch(74% 0.155 25 / 0.12);
 
-      --row-hover: oklch(100% 0 0 / 0.04);
-      --row-sel: oklch(100% 0 0 / 0.075);
-      --prompt-tint: oklch(23% 0.012 255);
-      --seg-thumb: oklch(31% 0.012 255);
-      --status-bg: oklch(16% 0.008 255);
+      --add-fg: oklch(78% 0.12 156);
+      --del-fg: oklch(77% 0.13 20);
+      --add-bg: oklch(23% 0.031 156);
+      --del-bg: oklch(23% 0.033 20);
+      --add-bg-2: oklch(30% 0.055 156);
+      --del-bg-2: oklch(30% 0.055 20);
+      --hunk-bg: oklch(22% 0.014 145);
 
-      --glass-bg: oklch(24% 0.011 255 / 0.7);
-      --glass-head: oklch(20% 0.01 255 / 0.74);
-      --glass-edge: oklch(100% 0 0 / 0.09);
-      --glass-spec: oklch(100% 0 0 / 0.1);
+      --syn-k: oklch(78% 0.118 307);
+      --syn-s: oklch(80% 0.103 175);
+      --syn-n: oklch(79% 0.098 238);
+      --syn-f: oklch(85% 0.065 262);
 
-      --syn-k: oklch(77% 0.11 300);
-      --syn-s: oklch(79% 0.1 165);
-      --syn-n: oklch(79% 0.1 235);
-      --syn-f: oklch(86% 0.06 255);
+      --row-hover: oklch(92% 0.008 140 / 0.03);
+      --row-sel: oklch(92% 0.008 140 / 0.05);
+      --prompt-tint: oklch(23% 0.014 150);
 
-      --shadow-1: 0 1px 2px oklch(0% 0 0 / 0.35), 0 0 0 1px oklch(100% 0 0 / 0.03);
-      --shadow-island: 0 14px 36px -12px oklch(0% 0 0 / 0.6), 0 3px 8px -3px oklch(0% 0 0 / 0.4);
-      --shadow-pop: 0 20px 44px -14px oklch(0% 0 0 / 0.7), 0 0 0 1px oklch(100% 0 0 / 0.08);
-      --shadow-sheet: 0 40px 80px -24px oklch(0% 0 0 / 0.75), 0 0 0 1px oklch(100% 0 0 / 0.08);
-      --shadow-ink: 0 0 0 1px oklch(100% 0 0 / 0.07), 0 24px 48px -24px oklch(0% 0 0 / 0.7);
-      --scrim: oklch(5% 0.01 255 / 0.55);
+      --shadow-1: 0 1px 2px oklch(0% 0 0 / 0.28);
+      --shadow-dock: 0 -2px 8px oklch(0% 0 0 / 0.22);
+      --shadow-pop: 0 8px 20px -6px oklch(0% 0 0 / 0.52), 0 0 0 1px var(--line);
+      --shadow-sheet: 0 20px 48px -16px oklch(0% 0 0 / 0.6), 0 0 0 1px var(--line);
+      --shadow-ink: 0 0 0 1px var(--line), 0 12px 24px -12px oklch(0% 0 0 / 0.56);
+      --scrim: oklch(5% 0.01 150 / 0.56);
     }
   }
 
   /* A finger, and the phone's layout whatever points: 44 px targets, 16 px
      inputs, the phone's gutters (frame.ts sets data-density). */
   :root[data-density="coarse"] {
+    --t-display: 26px;
+    --t-heading: 20px;
+    --t-title: 16px;
+    --t-ui: 16px;
+    --t-sub: 14px;
+    --t-meta: 13px;
+    --t-micro: 12px;
+    --t-kbd: 11px;
+
+    --h-status: 44px;
     --h-ctl: 44px;
-    --h-ctl-sm: 36px;
-    --h-ctl-xs: 36px;
+    --h-ctl-sm: 44px;
+    --h-ctl-xs: 44px;
+    --h-lens: 44px;
     --gutter: 16px;
     --spine: 14px;
   }

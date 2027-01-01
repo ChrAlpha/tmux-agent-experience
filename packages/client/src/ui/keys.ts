@@ -10,7 +10,8 @@ import { Leaving } from './kit/leave'
 // keys, which Escape leaves; i gives the keyboard to the screen itself,
 // which Ctrl+] takes back. A screen hears those it offers. Chords decide
 // what a session asks wherever the focus is: Cmd or Ctrl with Enter allows,
-// with Backspace denies, and with Shift too denies with a note. A held key
+// with Backspace denies, and with Shift too denies with a note where the
+// agent takes one. A held key
 // acts once, as what it does may move what the next press meets, but j and
 // k step on, as a list's arrows do. And the keys a pane's screen types
 // while it has the keyboard.

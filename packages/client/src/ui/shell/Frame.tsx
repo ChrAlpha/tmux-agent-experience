@@ -28,13 +28,9 @@ export function useHeight(part: RefObject<HTMLElement | null>, on: RefObject<HTM
   })
 }
 
-// Stage is what the person opened, beside the list: a bar of 48 px that
-// says what it is and what may be done with it, what it shows under it, and
-// the island at its foot, glass over what scrolls, when it has one. What it
-// shows scrolls in its own element, a `.lens-pane`, which keeps clear of
-// the island by `--island-h`, the island's height as what it holds grows
-// it. While the person hid the list, the bar leads
-// with the way to show it again.
+// The stage beside the list has a solid header and an optional dock at its
+// foot. Each lens scrolls in its own .lens-pane and uses --island-h to keep
+// clear of the dock as it grows. The header can bring back a hidden list.
 export function Stage({
   head,
   island,
@@ -79,16 +75,12 @@ export function Stage({
   )
 }
 
-// Page is one page of the phone: a glass bar over what scrolls, with the
-// way back, what the page is, with what qualifies it under its title or,
-// on a page as large as the list, beside it, what may be done there, and the
-// lenses it shows under it; what scrolls, in a `.p-body` of its own, which keeps
-// clear of the bars by `--head-h` and `--bottom-h`; what stays at its foot;
-// and what the page says, over it, which a page that leaves leaves to the
-// one that comes. A page on ink draws its bars dark, as
-// the screen of a pane under them.
+// Each phone page scrolls in its own .p-body, which keeps clear of the
+// matte bars by --head-h and --bottom-h. A screen draws both bars dark.
+// Only the incoming page shows the toast during a transition.
 export function Page({
   title,
+  glyph,
   sub,
   actions,
   lens,
@@ -100,6 +92,7 @@ export function Page({
   children,
 }: {
   title: ComponentChildren
+  glyph?: ComponentChildren
   sub?: ComponentChildren
   actions?: ComponentChildren
   lens?: ComponentChildren
@@ -132,7 +125,14 @@ export function Page({
           <div class="p-nav">
             {up && <IconButton class="p-back" icon="chev-l" label="Back" onClick={back} />}
             <div class="p-tstack">
-              <h1 class="p-t">{title}</h1>
+              {glyph ? (
+                <div class="p-trow">
+                  {glyph}
+                  <h1 class="p-t">{title}</h1>
+                </div>
+              ) : (
+                <h1 class="p-t">{title}</h1>
+              )}
               {sub && <div class="p-sub">{sub}</div>}
             </div>
             {actions ?? (up && <span class="p-nav-pad" />)}

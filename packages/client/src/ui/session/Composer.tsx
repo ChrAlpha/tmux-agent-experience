@@ -161,7 +161,7 @@ export function Composer({
           <textarea
             ref={box}
             rows={1}
-            class="field field-pill cmp-field"
+            class="field cmp-field"
             aria-label="Message"
             placeholder={placeholder}
             value={text}

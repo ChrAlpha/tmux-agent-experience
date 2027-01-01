@@ -5,7 +5,7 @@ import type { Prompt, Session, Turn, Update } from '../../contract'
 import { explain, outcome } from '../../explain'
 import { snippet, unprompted } from '../../places'
 import { hash } from '../../route'
-import { now, title } from '../../store'
+import { now, title, whereIs } from '../../store'
 import { counted, course, cursor, lasted, running, shown as shownOf, took, updateCount } from '../../turns'
 import {
   ago,
@@ -22,6 +22,8 @@ import {
   stoppable,
   unwritten,
 } from '../../view'
+import { isRead } from '../changes/Changes'
+import { totals } from '../changes/files'
 import { wide } from '../frame'
 import { Button, IconButton } from '../kit/Button'
 import { useSecond } from '../kit/clock'
@@ -67,6 +69,9 @@ type Follow = (unit?: Element | null, now?: boolean) => void
  */
 type Hold = (unit: Element | null | undefined) => () => void
 
+/** The least room, in px, that what scrolls keeps between its end and the island. */
+const clear = 20
+
 // useFollow keeps what scrolls on the newest of what it shows. Nothing the
 // page lays out depends on where it is scrolled to, so that scrolling
 // never moves what it scrolls under. What it last brought into view stays
@@ -85,8 +90,10 @@ function useFollow(ref: { current: HTMLElement | null }) {
   const read = () => {
     const el = ref.current
     if (!el) return
-    atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2
-    setAway(!atEnd.current)
+    const below = el.scrollHeight - el.scrollTop - el.clientHeight
+    atEnd.current = below < 2
+    // With no more than that room below, all of the end is in sight.
+    setAway(below > clear)
     if (held.current) held.current.at = offset(el, held.current.unit)
   }
   // to is where what scrolls shows a unit as follow does, or the end where
@@ -183,6 +190,7 @@ export function Turns({
   shown,
   flying,
   screen,
+  toChanges,
 }: {
   c: Computer
   id: string
@@ -196,6 +204,8 @@ export function Turns({
   flying: string | null
   /** Opens the session's screen, where a pane shows it. */
   screen: (() => void) | undefined
+  /** Opens what its directory changed, where the session shows it. */
+  toChanges: (() => void) | undefined
 }) {
   const read = c.turnsOf(id).value
   const earlier = c.earlierOf(id).value
@@ -365,6 +375,7 @@ export function Turns({
             prompts={turn.prompts}
             traces={traces}
             last={turn === last}
+            toChanges={toChanges}
             folded={i < first ? !opened.has(turn.id) : undefined}
             open={() => setOpened(new Set(opened).add(turn.id))}
           />
@@ -415,7 +426,7 @@ export function Turns({
         </div>
       </div>
       <div class={cls('to-end', away && 'is-away')} inert={!away || undefined}>
-        <IconButton class="glass" icon="down" label="Go to the end" onClick={() => follow(null, true)} />
+        <IconButton class="to-end-btn" icon="down" label="Go to the end" onClick={() => follow(null, true)} />
       </div>
     </>
   )
@@ -436,6 +447,7 @@ function Section({
   traces,
   doing,
   last = false,
+  toChanges,
   folded,
   open,
 }: {
@@ -450,6 +462,7 @@ function Section({
   /** What the session does now, in the turn it runs. */
   doing?: ComponentChildren[]
   last?: boolean
+  toChanges?: () => void
   /** Whether it shows as a line, where it is one before the last that ended. */
   folded?: boolean
   open?: () => void
@@ -459,7 +472,7 @@ function Section({
       <Prompts c={c} s={s} prompts={prompts} pending={pending} />
     </div>,
     ...traces.map((t) => <Decided key={t.request} t={t} />),
-    doing ?? (turn && <Ended key="ended" c={c} id={id} s={s} turn={turn} last={last} />),
+    doing ?? (turn && <Ended key="ended" c={c} id={id} s={s} turn={turn} last={last} toChanges={toChanges} />),
   ]
   return (
     <section class={cls('turn', folded && 'is-folded')}>
@@ -657,26 +670,33 @@ function Line({ c, s, turn, open }: { c: Computer; s: Session | undefined; turn:
 
 // Ended is how a turn ended: what the agent answered, or that it answered
 // nothing, as when the person stopped it; why it failed, where it did; and
-// how it went.
+// under it, in a row, what the person does with the reply, how the turn
+// went, whose updates open as a timeline under the row, and after the last
+// the way to what its directory changed.
 function Ended({
   c,
   id,
   s,
   turn,
   last,
+  toChanges,
 }: {
   c: Computer
   id: string
   s: Session | undefined
   turn: Turn
   last: boolean
+  toChanges?: () => void
 }) {
   const failed = !!s && s.state === 'idle' && s.kind === 'error' && s.turn === turn.id
   const why = failed && s ? failure(s) : ''
+  const reply = useReply(c, id, turn)
+  const way = useTimeline(c, id, turn)
+  const parts = course(turn)
   return (
     <>
       {turn.reply ? (
-        <Reply c={c} id={id} turn={turn} last={last} />
+        <Markdown class="reply" src={reply.text} />
       ) : (
         !failed && <p class="marker">{c.stopped(id, turn.id) ? 'Stopped' : 'No reply'}</p>
       )}
@@ -686,8 +706,43 @@ function Ended({
           {why ? `Failed: ${why}` : 'Failed'}
         </p>
       )}
-      <Course c={c} id={id} turn={turn} />
+      <div class="turn-foot">
+        {turn.reply && <ReplyActions reply={reply} last={last} />}
+        {parts.length > 0 && <Way t={way} parts={parts} />}
+        {last && toChanges && s?.state === 'idle' && <ToChanges c={c} s={s} open={toChanges} />}
+      </div>
+      <Fold open={way.open}>
+        <div class="updates">
+          <Timeline updates={way.updates} />
+        </div>
+      </Fold>
     </>
+  )
+}
+
+// ToChanges is the way from the last turn of a session to what its
+// directory changed: how many files and lines, once its changes were read
+// since it last reported, else only the way there, where the session says
+// its directory. They are read where they show, never from here.
+function ToChanges({ c, s, open }: { c: Computer; s: Session; open: () => void }) {
+  const { value, error } = c.changesOf(s.id).value
+  if (!value || error || !isRead(c, s))
+    return whereIs({ c, s }) ? (
+      <Button kind="plain" size="sm" onClick={open}>
+        View changes →
+      </Button>
+    ) : null
+  const n = value.files.length
+  if (!n) return null
+  const files = value.truncated ? `${n}+ files` : `${n} file${n === 1 ? '' : 's'}`
+  const { added, removed } = totals(value.files)
+  return (
+    <Button kind="plain" size="sm" onClick={open}>
+      <span class="num">
+        {files} <span class="add">+{added}</span> <span class="del">−{removed}</span>
+      </span>{' '}
+      → Changes
+    </Button>
   )
 }
 
@@ -790,27 +845,9 @@ function Latest({ c, id, turn, hold }: { c: Computer; id: string; turn: Turn; ho
   )
 }
 
-// Course is how a turn that ended went, in a quiet line after its reply,
-// the parts tmag says: how long it took, and how many updates its agent
-// wrote on the way, which open as a timeline under it.
-function Course({ c, id, turn }: { c: Computer; id: string; turn: Turn }) {
-  const t = useTimeline(c, id, turn)
-  const parts = course(turn)
-  if (!parts.length) return null
-  return (
-    <div class="course">
-      <Way t={t} parts={parts} />
-      <Fold open={t.open}>
-        <div class="updates">
-          <Timeline updates={t.updates} />
-        </div>
-      </Fold>
-    </div>
-  )
-}
-
 // Way is the quiet line under what a turn's agent wrote on its way, or
-// after a reply, that says how the turn goes or went, and opens the
+// after a reply, that says how the turn goes or went, the parts tmag says:
+// how long it took and how many updates its agent wrote. It opens the
 // updates its agent wrote as a timeline, read whole: wherever an update
 // shows in part, the way to all of it is beside it. A line of text where
 // it wrote none.
@@ -850,19 +887,17 @@ async function whole(c: Computer, id: string, turn: Turn): Promise<string | unde
   return (await c.wholeTurn(id, turn.id))?.reply
 }
 
-// Reply is what an agent answered, as Markdown, with a way to copy it as it
-// wrote it, where the browser lets the page write to the clipboard. A reply
-// tmag cut at 16 KiB shows all of it once the person asks, under where they
-// read, and is copied whole; where it is not read whole, what shows is
-// copied, which says it is cut.
-function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; last: boolean }) {
+// useReply is what an agent answered in a turn, and what the person does
+// with it: copy it as the agent wrote it. A reply tmag cut at 16 KiB shows
+// all of it once the person asks, under where they read, and is copied
+// whole; where it is not read whole, what shows is copied, which says it is
+// cut.
+function useReply(c: Computer, id: string, turn: Turn) {
   // The reply as read whole once the person asked to see all of it.
   const [all, setAll] = useState<string>()
   const [reading, setReading] = useState(false)
   const text = all ?? turn.reply
-  const copies = typeof navigator.clipboard?.writeText === 'function'
   const short = all === undefined && cut(turn)
-  const more = short && !!turn.id
   const show = () => {
     if (reading) return
     setReading(true)
@@ -895,26 +930,28 @@ function Reply({ c, id, turn, last }: { c: Computer; id: string; turn: Turn; las
       () => say('The browser did not let the page copy it.', true),
     )
   }
-  // Copy follows the last reply, and a long one, where it is worth a line:
-  // a short reply's goes as another turn comes after it.
+  return { text, more: short && !!turn.id, reading, show, copy }
+}
+
+// ReplyActions are what the person does with a reply: show all of one tmag
+// cut, and copy it, where the browser lets the page write to the clipboard.
+// Copy follows the last reply, and a long one, where it is worth its room:
+// a short reply's goes as another turn comes after it.
+function ReplyActions({ reply, last }: { reply: ReturnType<typeof useReply>; last: boolean }) {
+  const { text, more, reading, show, copy } = reply
+  const copies = typeof navigator.clipboard?.writeText === 'function'
   const long = text.length > 280 || text.split('\n').length > 3
-  const copied = copies && (last || long)
   return (
     <>
-      <Markdown class="reply" src={text} />
-      {(more || copied) && (
-        <div class="reply-foot">
-          {more && (
-            <Button kind="plain" size="sm" icon="down" busy={reading} aria-label="Show all of the reply" onClick={show}>
-              {reading ? 'Reading…' : 'Show all'}
-            </Button>
-          )}
-          {copied && (
-            <Button kind="plain" size="sm" aria-label="Copy the reply" onClick={copy}>
-              <CopyLabel />
-            </Button>
-          )}
-        </div>
+      {more && (
+        <Button kind="plain" size="sm" icon="down" busy={reading} aria-label="Show all of the reply" onClick={show}>
+          {reading ? 'Reading…' : 'Show all'}
+        </Button>
+      )}
+      {copies && (last || long) && (
+        <Button kind="plain" size="sm" aria-label="Copy the reply" onClick={copy}>
+          <CopyLabel />
+        </Button>
       )}
     </>
   )

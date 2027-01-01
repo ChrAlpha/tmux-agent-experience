@@ -147,11 +147,11 @@ test('draws the sheet over the list as a sentence of tokens, and starts with the
   const box = await sheet(page).boundingBox()
   expect(Math.round(box?.width ?? 0)).toBe(560)
   expect(Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2)).toBe(640)
-  // It reads as a sentence whose words are tinted capsules the person may change.
+  // It reads as a sentence whose words are matte tokens the person may change.
   await expect(page.locator('.sentence')).toContainText(/^Start .+ in .+ on /)
-  const wash = await tint(page, '--accent-tint')
+  const wash = await tint(page, '--sunken')
   for (const token of [agentToken(page), picked(page)]) {
-    await expect(token).toHaveCSS('border-radius', '999px')
+    await expect(token).toHaveCSS('border-radius', '5px')
     await expect(token).toHaveCSS('background-color', wash)
   }
   // Beside a list, the first prompt takes the keyboard, and Start ends where the sheet does.
