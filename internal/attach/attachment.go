@@ -227,9 +227,7 @@ func (w *World) Check(p tmux.Pane, a Attachment, rec session.Record) (view strin
 	if rec.Agent != a.Agent || rec.ID != a.Session {
 		return "", false
 	}
-	if proc.Declarable(rec.Agent) && (rec.Host.PID != a.PID || rec.Host.Start != a.Start || rec.Host.Role != proc.Terminal) {
-		// A declared agent's client is the process its hooks proved, while
-		// it runs for a person at its terminal.
+	if !a.matchesHost(rec) {
 		return "", false
 	}
 	if c.Agent == proc.Codex {
@@ -242,4 +240,13 @@ func (w *World) Check(p tmux.Pane, a Attachment, rec session.Record) (view strin
 		}
 	}
 	return ViewMain, true
+}
+
+// A standalone Antigravity conversation and a declared session each
+// belong to one process. Other agents can have several distinct clients.
+func (a Attachment) matchesHost(rec session.Record) bool {
+	if rec.Agent != proc.Agy && !proc.Declarable(rec.Agent) {
+		return true
+	}
+	return rec.Host.PID == a.PID && rec.Host.Start == a.Start && rec.Host.Role == proc.Terminal
 }
