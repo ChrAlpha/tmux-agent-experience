@@ -596,7 +596,7 @@ func (a *app) cmdSend(args []string) int {
 	a.reportHeld(d)
 	prompted := d.Session.Turn
 	return a.awaitAndReport("send", pos[0], d.Session, d.Seq, query.WaitOptions{
-		States: []string{adapter.Idle, adapter.Blocked}, Prompted: &prompted, Turn: d.Turn,
+		States: []string{adapter.Idle, adapter.Blocked}, Prompted: &prompted, Turn: d.Turn, Sent: d.Sent,
 	}, *timeout)
 }
 
@@ -1066,7 +1066,17 @@ func (a *app) awaitAndReportContext(ctx context.Context, cmd, target string, s q
 		}
 		return a.failOn(cmd, target, err)
 	}
-	a.reportWait(s, rec.State(), rec.Kind(), rec.Turn, true)
+	turn := rec.Turn
+	if !o.Sent.IsZero() && (s.Agent == proc.Pi || s.Agent == proc.OMP) {
+		if rec.Confirmed == nil || !rec.Confirmed.Sent.Equal(o.Sent) {
+			return a.failOn(cmd, target, delivered{fmt.Errorf("prompt delivered at seq %d; its turn could not be confirmed, do not repeat delivery", sent)})
+		}
+		turn = rec.Confirmed.Turn
+		if turn != rec.Turn {
+			fmt.Fprintf(a.stderr, "a later input changed the latest turn; read the original turn with tmag read %s --turn %s\n", s.ID, turn)
+		}
+	}
+	a.reportWait(s, rec.State(), rec.Kind(), turn, true)
 	return ExitOK
 }
 

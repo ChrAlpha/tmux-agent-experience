@@ -84,7 +84,7 @@ func (a *app) cmdStart(args []string) int {
 	sent := st.Seq
 	if d := st.Delivery; d != nil {
 		prompted := d.Session.Turn
-		ws.Prompted, ws.Turn, sent = &prompted, d.Turn, d.Seq
+		ws.Prompted, ws.Turn, ws.Sent, sent = &prompted, d.Turn, d.Sent, d.Seq
 	}
 	return a.awaitAndReportContext(ctx, "send", st.Session.ID, st.Session, sent, ws, *timeout)
 }

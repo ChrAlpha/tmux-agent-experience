@@ -167,6 +167,36 @@ func TestSendPiAndOhMyPiThroughTheirInboxes(t *testing.T) {
 	}
 }
 
+func TestPiWaitKeepsThePromptedTurnAcrossASteer(t *testing.T) {
+	for _, agent := range []string{"pi", "omp"} {
+		t.Run(agent, func(t *testing.T) {
+			h := start(t)
+			f := h.follow()
+			out := filepath.Join(h.dir, "sender")
+			target := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1", "FAKE_INBOX": "1", "FAKE_STEER": "1"}, filepath.Join(bin, agent))
+			sender := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidB, "FAKE_HOOKS": "1", "FAKE_OUT": out}, filepath.Join(bin, "claude"))
+			h.waitPane(target, "idle", "process")
+			h.waitPane(sender, "idle", "process")
+			h.tmux("send-keys", "-t", sender, "tmag send "+sidA+" --wait --json --timeout 8s sleep first", "Enter")
+			first := h.waitSession(sidA, "working")
+			if r := h.tmag("", "send", sidA, "second"); r.code != 0 {
+				t.Fatalf("steer: %s", r.out)
+			}
+			last := h.waitSession(sidA, "idle")
+			readEventually(t, out, "tool 0")
+			data, err := os.ReadFile(out)
+			if err != nil || first.Turn == last.Turn || len(last.Owes) != 0 || !strings.Contains(string(data), `"turn":"`+first.Turn+`"`) {
+				t.Fatalf("wait for %s, ended on %s with %+v: %s, %v", first.Turn, last.Turn, last.Owes, data, err)
+			}
+			if r := h.tmag("", "read", sidA, "--turn", first.Turn); r.code != 0 || !strings.Contains(r.out, "answered: sleep first") {
+				t.Fatalf("first: %s", r.out)
+			}
+			lastReply(t, h, sidA, "second")
+			f.agrees(h)
+		})
+	}
+}
+
 // The Codex daemon takes a send on its control socket: an idle thread starts
 // a turn, and turn/start on an active one joins it.
 func TestSendCodexDaemon(t *testing.T) {

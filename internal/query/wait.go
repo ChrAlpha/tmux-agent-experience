@@ -35,6 +35,8 @@ type WaitOptions struct {
 	// prompt started counts, and Wait fails with ErrNoTurn if none starts
 	// within Grace.
 	Prompted *string
+	// Sent selects the exact confirmation for a Pi or oh-my-pi prompt.
+	Sent time.Time
 	// Turn, when the prompt's channel named the turn it started, is that
 	// turn: only it counts, whatever other turn starts meanwhile.
 	Turn string

@@ -111,6 +111,10 @@ type Record struct {
 	Since time.Time `json:"since"`
 	// Sent is when tmag last submitted a prompt that no turn has confirmed.
 	Sent time.Time `json:"sent,omitzero"`
+	// Pi and oh-my-pi may report several user entries before a single
+	// idle hook. Remember the one that confirmed Sent, even if a steer
+	// arrives before the sender reads the record.
+	Confirmed *Confirmation `json:"confirmed,omitempty"`
 	// Queued is when tmag last sent the session a prompt through its own
 	// message channel, which no hook of its main agent has followed:
 	// nothing more goes through that channel until the agent reaches its
@@ -119,6 +123,12 @@ type Record struct {
 	// Halted is when tmag last interrupted the main agent, until the agent
 	// reports again: Claude Code reports nothing on an interrupt.
 	Halted time.Time `json:"halted,omitzero"`
+}
+
+// Confirmation binds the delivery mark to the entry that started its turn.
+type Confirmation struct {
+	Sent time.Time `json:"sent"`
+	Turn string    `json:"turn"`
 }
 
 // Claim is a reply obligation a reply is being delivered for, and the tmag
@@ -716,6 +726,18 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 	}
 	if main && tr.Action == adapter.Set {
 		prompted := !cur.Sent.IsZero() && now.Sub(cur.Sent) < PendingWindow
+		if (rec.Agent == proc.Pi || rec.Agent == proc.OMP) && tr.State == adapter.Working && tr.Turn != "" {
+			if prompted {
+				rec.Confirmed = &Confirmation{Sent: cur.Sent, Turn: tr.Turn}
+			}
+			// The next user entry closes the previous one, with or without
+			// a final reply. Never credit the new entry with that answer.
+			if cur.Turn != "" && tr.Turn != cur.Turn {
+				rec.Owes = slices.DeleteFunc(rec.Owes, func(o eventlog.Obligation) bool {
+					return o.Kind == eventlog.OweFinal && o.Turn == cur.Turn
+				})
+			}
+		}
 		var settled []eventlog.Obligation
 		rec.Owes, settled = owing(rec.Owes, tr.State, prompted, rec.Turn, ended)
 		if len(settled) > 0 {
