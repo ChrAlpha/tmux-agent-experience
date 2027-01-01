@@ -38,6 +38,16 @@ func TestAgyImmediateMessageStaysInTheExecution(t *testing.T) {
 {"step_index":4,"type":"USER_INPUT","content":"steer"}
 {"step_index":5,"type":"PLANNER_RESPONSE","status":"DONE","content":"three"}
 `
+	prefix, _, _ := strings.Cut(steps, `{"step_index":5`)
+	if err := os.WriteFile(rec.Transcript, []byte(prefix), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Put(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	if _, pending, err := Turn(ctx, store, rec.ID, "3"); err != nil || pending.Reply != "" || len(pending.Updates) != 1 || pending.Updates[0].Text != "two" {
+		t.Fatalf("pending continuation: %+v, %v", pending, err)
+	}
 	if err := os.WriteFile(rec.Transcript, []byte(steps), 0600); err != nil {
 		t.Fatal(err)
 	}

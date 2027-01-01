@@ -94,7 +94,10 @@ func (a *agyTurns) turn() Turn {
 	t := Turn{ID: strconv.Itoa(id), Since: when(steps[0].CreatedAt), Until: when(steps[len(steps)-1].CreatedAt)}
 	reply := -1
 	for i, s := range steps {
-		if s.Type == "PLANNER_RESPONSE" {
+		switch s.Type {
+		case "USER_INPUT":
+			reply = -1 // any earlier response preceded an immediate input
+		case "PLANNER_RESPONSE":
 			reply = i
 		}
 	}
