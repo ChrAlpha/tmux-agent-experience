@@ -47,7 +47,7 @@ func permissionClass(mode string) string {
 	switch mode {
 	case "bypassPermissions":
 		return PermissionBypass
-	case "default", "acceptEdits", "plan", "dontAsk":
+	case "default", "acceptEdits", "plan", "dontAsk", "auto":
 		return PermissionPrompting
 	}
 	return ""
@@ -61,9 +61,11 @@ func (p Payload) PermissionClass() string { return permissionClass(p.PermissionM
 // these field names, and tmag's extensions for Pi and oh-my-pi use them too;
 // Antigravity CLI's own are decoded into them (see agyPayload).
 type Payload struct {
-	HookEventName string `json:"hook_event_name"`
-	SessionID     string `json:"session_id"`
-	Cwd           string `json:"cwd"`
+	// Antigravity reports the step count again on each model invocation.
+	AgyContinuation int    `json:"-"`
+	HookEventName   string `json:"hook_event_name"`
+	SessionID       string `json:"session_id"`
+	Cwd             string `json:"cwd"`
 	// Source says why a session started, Reason why it ended.
 	Source string `json:"source"`
 	Reason string `json:"reason"`
@@ -151,7 +153,7 @@ func (p *Payload) bound() {
 		*f = cut(*f)
 	}
 	switch p.PermissionMode {
-	case "bypassPermissions", "default", "acceptEdits", "plan", "dontAsk":
+	case "bypassPermissions", "default", "acceptEdits", "plan", "dontAsk", "auto":
 	default:
 		p.PermissionMode = ""
 	}
@@ -281,9 +283,10 @@ func CallPrompt(agent string, c Call) Prompt {
 
 // Transition is the effect of one hook event.
 type Transition struct {
-	Action Action
-	State  string
-	Kind   string
+	AgyContinuation int
+	Action          Action
+	State           string
+	Kind            string
 	// Turn is the turn the event belongs to: the main agent's for main-agent
 	// events, the subagent's own for a Codex subagent's.
 	Turn string

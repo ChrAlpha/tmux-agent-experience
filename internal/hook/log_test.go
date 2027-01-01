@@ -114,6 +114,32 @@ func TestHookFailureLogIsBoundedMetadataAndHonorsCancellation(t *testing.T) {
 	}
 }
 
+func TestAgyCrossRootHooksCannotTakeALiveSession(t *testing.T) {
+	ctx := t.Context()
+	owner, err := proc.Lineage(ctx, os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	self, _ := owner.Get(os.Getpid())
+	log := eventlog.Open(t.TempDir())
+	store := session.Store{Dir: log.Dir}
+	cur := session.Record{Agent: proc.Agy, ID: "a", Main: adapter.Working, Turn: "3", Host: session.Host{PID: self.PID, Start: self.Start, Role: proc.Terminal}}
+	if err := store.Put(ctx, cur); err != nil {
+		t.Fatal(err)
+	}
+	other := Sources{Lineage: func(context.Context, int) (*proc.Table, error) {
+		return proc.NewTable([]proc.Process{{PID: 400, Comm: "agy", Start: "other"}, {PID: 500, PPID: 400, Comm: "tmag"}}), nil
+	}}
+	for _, event := range []string{"PreInvocation", "Stop"} {
+		payload := `{"conversationId":"a","rootConversationId":"a","hookEventName":"` + event + `","initialNumSteps":7}`
+		err := Run(ctx, Input{Agent: proc.Agy, Payload: strings.NewReader(payload), Log: log, PID: 500, Sources: other})
+		got, ok, readErr := store.Get(ctx, proc.Agy, "a")
+		if err == nil || readErr != nil || !ok || !cur.Same(got) {
+			t.Fatalf("foreign %s changed the live conversation: %+v, %v, %v", event, got, err, readErr)
+		}
+	}
+}
+
 // A declared agent's session is the process that reported it: another
 // process of the same program reports it only once that one is gone, and
 // then keeps no inbox its hook does not name.

@@ -105,9 +105,11 @@ envelope as well: `<agent> <first 8 characters of its session> via tmag`, or
 `tmag` for a person or owner client. It also attests the sender's permission
 class: a person or owner client speaks with the receiver's class, an agent
 with its own recorded class, and neither when tmag cannot prove one. The
-receiver session tmag recorded is on the message line too. A bypass receiver
-holds a message that attests no bypass; tmag still reports the delivery, and
-says it waits for the person's approval in the receiver's pane.
+receiver session tmag recorded is on the message line too. tmag reports
+that Claude Code read the frame and warns when the default policy calls
+for approval. The receiver can override that policy. A read gives no
+evidence that Claude saw the prompt, so a reply ask can remain outstanding
+even if Claude Code dropped it.
 
 No prompt or message given to `send` or `reply` may start with `[tmag]`, in
 any case and after leading blanks (a usage error), so a first line that did
@@ -150,7 +152,10 @@ between sessions.
   delivery proven not taken takes its obligation back, and an `Owes` event
   reports that.
 - **Closed by the answer.** A `final` obligation is bound to the turn its
-  prompt starts and closed when that turn ends; one whose prompt starts no
+  prompt starts and closed when that turn ends. In Pi and oh-my-pi a
+  later user entry can end that turn before the session goes idle.
+  The waiting sender keeps the original turn ID and can read it with
+  `read ID --turn TURN`. A final ask whose prompt starts no
   turn within the pending window is owed no more, and binds no later turn.
   `tmag reply` answers only a `reply` obligation: a reply to an agent that
   asked for none, or for the answer in a final message, is refused

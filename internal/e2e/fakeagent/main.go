@@ -816,6 +816,13 @@ loop:
 				// Working: the message is read at the agent's next step.
 				record("message " + m.text)
 				held.given(m.text)
+				if piLike(agent) && os.Getenv("FAKE_STEER") == "1" {
+					// A steer starts a second user entry before the run settles.
+					writeTurn(agent, session, transcript, turn, "", reply(asked))
+					n++
+					begin(keyInput{line: m.text})
+					ends = time.After(time.Duration(turnMS) * time.Millisecond)
+				}
 			case strings.HasPrefix(lastLine(m.text), "tmag "):
 				n++
 				toolTurn(keyInput{line: m.text}, lastLine(m.text))

@@ -58,6 +58,10 @@ type Record struct {
 	Reason string `json:"reason,omitempty"`
 	// Turn is the main agent's current or last turn.
 	Turn string `json:"turn,omitempty"`
+	// Antigravity's transcript alone cannot distinguish an immediate input
+	// after a text response from a new execution. Keep recent step indices
+	// the main conversation reported as continuations.
+	AgyContinuations []int `json:"agy_continuations,omitempty"`
 
 	// Permission is the latest permission class the session's hooks reported:
 	// bypass or prompting. It is not part of what an event reports.
@@ -107,6 +111,9 @@ type Record struct {
 	Since time.Time `json:"since"`
 	// Sent is when tmag last submitted a prompt that no turn has confirmed.
 	Sent time.Time `json:"sent,omitzero"`
+	// Pi and oh-my-pi can report multiple entries in one run. The next
+	// run can also finish before the waiter reads the first confirmation.
+	Confirmed []Confirmation `json:"confirmed,omitempty"`
 	// Queued is when tmag last sent the session a prompt through its own
 	// message channel, which no hook of its main agent has followed:
 	// nothing more goes through that channel until the agent reaches its
@@ -115,6 +122,14 @@ type Record struct {
 	// Halted is when tmag last interrupted the main agent, until the agent
 	// reports again: Claude Code reports nothing on an interrupt.
 	Halted time.Time `json:"halted,omitzero"`
+}
+
+// Confirmation binds the delivery mark to the entry that started its turn.
+type Confirmation struct {
+	Sent    time.Time `json:"sent"`
+	Turn    string    `json:"turn"`
+	Settled bool      `json:"settled,omitempty"`
+	Kind    string    `json:"kind,omitempty"`
 }
 
 // Claim is a reply obligation a reply is being delivered for, and the tmag
@@ -675,6 +690,9 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 		}
 	case adapter.Settle:
 		rec.settle(tr.Call.Agent)
+		if step := tr.AgyContinuation; step > 0 && !slices.Contains(rec.AgyContinuations, step) {
+			rec.AgyContinuations = newest(append(slices.Clone(cur.AgyContinuations), step), 128)
+		}
 	case adapter.Answer:
 		if tr.Request != "" {
 			// Decided through tmag: the request closes, and its prompt with
@@ -709,6 +727,25 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 	}
 	if main && tr.Action == adapter.Set {
 		prompted := !cur.Sent.IsZero() && now.Sub(cur.Sent) < PendingWindow
+		if (rec.Agent == proc.Pi || rec.Agent == proc.OMP) && tr.State == adapter.Working && tr.Turn != "" {
+			if prompted {
+				rec.Confirmed = newest(append(slices.Clone(cur.Confirmed), Confirmation{Sent: cur.Sent, Turn: tr.Turn}), MaxOwes)
+			}
+			// The next user entry closes the previous one, with or without
+			// a final reply. Never credit the new entry with that answer.
+			if cur.Turn != "" && tr.Turn != cur.Turn {
+				rec.Owes = slices.DeleteFunc(rec.Owes, func(o eventlog.Obligation) bool {
+					return o.Kind == eventlog.OweFinal && o.Turn == cur.Turn
+				})
+			}
+		}
+		// Only an idle session can accept another wait. Thus at most the
+		// newest confirmation can still be waiting for its run to settle.
+		if i := len(cur.Confirmed) - 1; tr.State == adapter.Idle && i >= 0 && !cur.Confirmed[i].Settled {
+			rec.Confirmed = slices.Clone(cur.Confirmed)
+			rec.Confirmed[i].Settled = true
+			rec.Confirmed[i].Kind = tr.Kind
+		}
 		var settled []eventlog.Obligation
 		rec.Owes, settled = owing(rec.Owes, tr.State, prompted, rec.Turn, ended)
 		if len(settled) > 0 {

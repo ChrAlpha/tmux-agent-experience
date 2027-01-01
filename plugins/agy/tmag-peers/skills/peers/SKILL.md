@@ -93,8 +93,8 @@ A prompt or message reaches a peer through its inbox (Claude Code, Pi,
 oh-my-pi) or the Codex daemon in any state—an idle agent starts a turn, a
 working one reads it at its next step—and through its pane only while idle.
 Antigravity CLI and Codex in a pane have no inbox, so they take no busy
-delivery and must wait for `idle`. Claude Code may hold a message for its
-person's approval. Choose the response you need:
+delivery and must wait for `idle`. Claude Code can hold or drop a message
+after reading it from its inbox. Choose the response you need:
 
 - **No answer**: `tmag send ID -` for what a peer should know now, including
   while it works when its agent has an inbox or daemon. It gets the first line
@@ -107,7 +107,9 @@ person's approval. Choose the response you need:
 - **A turn of its own**: `tmag send ID --wait --timeout 8m -` for a short
   question. The peer must be idle, and its answer is the final message of
   that turn. The command ends with the state the peer reached: `ID idle`
-  when the turn is over, then `tmag read ID --last` prints the answer; or
+  when the turn is over. Read the answer with `tmag read ID --last` unless
+  the wait gives a specific `tmag read ID --turn TURN` command. Keep that
+  command even across a blocked wait. The command prints
   `ID blocked (KIND)` when it stopped in the middle to wait on a request,
   such as a permission prompt or an in-turn Pi TUI dialog. A blocked peer
   needs the user: show them `tmag inspect ID`, which lists the open requests,
@@ -119,12 +121,12 @@ person's approval. Choose the response you need:
   exact prompt title to option label or text, and local close or timeout
   expires the request. Then `tmag wait ID --for idle` and read the answer.
 
-A peer receives your prompt as if the user had typed it, under a first line
-tmag writes from what it proves of you: which agent and session sent it, and
-how to answer. tmag records what you ask with `--reply` or `--wait` as owed
-to you until it is answered: `tmag list --json` shows it under `owes`. Do not write that line yourself: a prompt starting with
-`[tmag]` is refused with exit 2. Write the rest as a complete task: the peer
-shares none of your context.
+A peer receives your prompt under a first line tmag writes from what it
+proves of you, naming the sender and how to answer. The host may present
+it as a peer message, a delegation or a user entry. `tmag list --json`
+shows outstanding asks under `owes`. Leave the first line to tmag. A
+prompt starting with `[tmag]` is refused with exit 2. Write the rest as
+a complete task. The peer shares none of your context.
 
 Keep `--timeout` under your shell tool's own time limit. A timeout exits 4,
 and its error says whether the prompt was delivered: after `send --wait`

@@ -167,6 +167,36 @@ func TestSendPiAndOhMyPiThroughTheirInboxes(t *testing.T) {
 	}
 }
 
+func TestPiWaitKeepsThePromptedTurnAcrossASteer(t *testing.T) {
+	for _, agent := range []string{"pi", "omp"} {
+		t.Run(agent, func(t *testing.T) {
+			h := start(t)
+			f := h.follow()
+			out := filepath.Join(h.dir, "sender")
+			target := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidA, "FAKE_HOOKS": "1", "FAKE_INBOX": "1", "FAKE_STEER": "1"}, filepath.Join(bin, agent))
+			sender := h.spawn(h.dir, map[string]string{"FAKE_SESSION": sidB, "FAKE_HOOKS": "1", "FAKE_OUT": out}, filepath.Join(bin, "claude"))
+			h.waitPane(target, "idle", "process")
+			h.waitPane(sender, "idle", "process")
+			h.tmux("send-keys", "-t", sender, "tmag send "+sidA+" --wait --json --timeout 8s sleep first", "Enter")
+			first := h.waitSession(sidA, "working")
+			if r := h.tmag("", "send", sidA, "second"); r.code != 0 {
+				t.Fatalf("steer: %s", r.out)
+			}
+			last := h.waitSession(sidA, "idle")
+			readEventually(t, out, "tool 0")
+			data, err := os.ReadFile(out)
+			if err != nil || first.Turn == last.Turn || len(last.Owes) != 0 || !strings.Contains(string(data), `"turn":"`+first.Turn+`"`) {
+				t.Fatalf("wait for %s, ended on %s with %+v: %s, %v", first.Turn, last.Turn, last.Owes, data, err)
+			}
+			if r := h.tmag("", "read", sidA, "--turn", first.Turn); r.code != 0 || !strings.Contains(r.out, "answered: sleep first") {
+				t.Fatalf("first: %s", r.out)
+			}
+			lastReply(t, h, sidA, "second")
+			f.agrees(h)
+		})
+	}
+}
+
 // The Codex daemon takes a send on its control socket: an idle thread starts
 // a turn, and turn/start on an active one joins it.
 func TestSendCodexDaemon(t *testing.T) {
@@ -332,7 +362,7 @@ func TestSendAttestsPermissionClass(t *testing.T) {
 		t.Fatalf("send: %d %s", r.code, r.out)
 	}
 	h.waitSession(sidA, "working")
-	if r := h.tmag("", "send", sidA[:8], "person to bypass"); r.code != 0 || strings.Contains(r.out, "waits for the person's approval") {
+	if r := h.tmag("", "send", sidA[:8], "person to bypass"); r.code != 0 || strings.Contains(r.out, "default policy requires") {
 		t.Fatalf("a person's message to a bypass session: %d %s", r.code, r.out)
 	}
 	readEventually(t, outA, "inbox tmag mode=bypass session="+sidA)
@@ -344,25 +374,24 @@ func TestSendAttestsPermissionClass(t *testing.T) {
 		t.Fatalf("send: %d %s", r.code, r.out)
 	}
 	h.waitSession(sidB, "working")
-	if r := h.tmag("", "send", sidB[:8], "person to default"); r.code != 0 || strings.Contains(r.out, "waits for the person's approval") {
+	if r := h.tmag("", "send", sidB[:8], "person to default"); r.code != 0 || strings.Contains(r.out, "default policy requires") {
 		t.Fatalf("a person's message to a default session: %d %s", r.code, r.out)
 	}
 	readEventually(t, outB, "inbox tmag mode=prompting session="+sidB)
 	h.tmux("send-keys", "-t", b, "/end", "Enter")
 	h.waitSession(sidB, "idle")
 
-	// A prompting agent's message to a bypass receiver is held there; tmag
-	// still delivered it, says so, and exits 0.
+	// Cross-class delivery needs approval under the default policy.
 	agentSend(t, h, b, "send", sidA[:8], "agent to bypass")
-	readEventually(t, outB, "the message waits for the person's approval in the receiver's pane")
+	readEventually(t, outB, "The default policy requires the person's approval")
 	readEventually(t, outA, "inbox claude "+sidB[:8]+" via tmag mode=prompting session="+sidA)
 	f.agrees(h)
 }
 
 // A --wait delivery through Claude's inbox says before waiting when the
-// receiver will hold it for its person. A person's --wait is typed into the
+// default policy calls for approval. A person's --wait is typed into the
 // idle pane, which Claude does not hold.
-func TestSendWaitSaysWhenClaudeWillHold(t *testing.T) {
+func TestSendWaitReportsClaudeDefaultHold(t *testing.T) {
 	h := start(t)
 	f := h.follow()
 	outA, outB := filepath.Join(h.dir, "a"), filepath.Join(h.dir, "b")
@@ -378,10 +407,10 @@ func TestSendWaitSaysWhenClaudeWillHold(t *testing.T) {
 	h.waitPane(b, "idle", "process")
 
 	agentSend(t, h, b, "send", sidA[:8], "--wait", "--timeout", "20s", "wait held")
-	readEventually(t, outB, "the message waits for the person's approval in the receiver's pane")
+	readEventually(t, outB, "The default policy requires the person's approval")
 	h.waitSession(sidA, "idle")
 
-	if r := h.tmag("", "send", sidA[:8], "--wait", "person wait"); r.code != 0 || strings.Contains(r.out, "waits for the person's approval") {
+	if r := h.tmag("", "send", sidA[:8], "--wait", "person wait"); r.code != 0 || strings.Contains(r.out, "default policy requires") {
 		t.Fatalf("a person's --wait to an idle bypass session: %d %s", r.code, r.out)
 	}
 	h.waitSession(sidA, "idle")

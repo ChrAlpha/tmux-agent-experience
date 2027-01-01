@@ -348,21 +348,18 @@ func save(ctx context.Context, env attach.Env, in Input, p adapter.Payload, tr a
 	return prev, rec, wrote, err
 }
 
-// taken reports whether a declared agent's session belongs to another
-// process that still runs, which a hook from this one would take from it. A
-// declared agent is its process: another of the same program takes its
-// session over only once it is gone, as a resume does. A process tmag
-// cannot see end keeps the session.
+// A declared agent is its process. Antigravity's send_message can run a
+// copy of a different live root inside the sender, reporting the target's
+// hook IDs there. In both cases only a dead host permits a takeover.
 func taken(ctx context.Context, agent string, cur session.Record, me self) bool {
 	h := cur.Host
-	return proc.Declarable(agent) && h.PID > 0 && !sameHost(h, me.host.Process) && proc.Running(ctx, h.PID, h.Start)
+	return (agent == proc.Agy || proc.Declarable(agent)) && h.PID > 0 && !sameHost(h, me.host.Process) && proc.Running(ctx, h.PID, h.Start)
 }
 
 // sameHost reports whether h is the process p.
 func sameHost(h session.Host, p proc.Process) bool { return h.PID == p.PID && h.Start == p.Start }
 
-// errTaken reports a hook from a process other than the live one a
-// declared agent's session runs in.
+// errTaken reports a hook from a process other than the session's live host.
 func errTaken(cur session.Record) error {
 	return fmt.Errorf("session %s of %s runs in process %d", cur.ID, cur.Agent, cur.Host.PID)
 }

@@ -36,8 +36,9 @@ func (s agyStep) ends() bool {
 // response ends it, calling no tool; its updates are the content of its
 // other model responses.
 type agyTurns struct {
-	steps []agyStep // the turn's steps read so far, last first, past its start
-	start *agyStep  // the step read last, when it may start the turn
+	continuations []int
+	steps         []agyStep // the turn's steps read so far, last first, past its start
+	start         *agyStep  // the step read last, when it may start the turn
 }
 
 func (a *agyTurns) line(b []byte) (Turn, bool) {
@@ -51,9 +52,12 @@ func (a *agyTurns) line(b []byte) (Turn, bool) {
 	var t Turn
 	started := false
 	if a.start != nil {
-		if s.ends() {
+		// Alt+M can append a prompt after a DONE response with no tools.
+		// Only a further invocation in that execution joins the two.
+		continued := s.Status == "DONE" && a.start.Type == "USER_INPUT" && s.Index+1 == a.start.Index && slices.Contains(a.continuations, a.start.Index)
+		if s.ends() && !continued {
 			t, started = a.turn(), true
-			*a = agyTurns{}
+			a.start, a.steps = nil, nil
 		} else {
 			a.steps = append(a.steps, *a.start)
 			a.start = nil
@@ -90,7 +94,10 @@ func (a *agyTurns) turn() Turn {
 	t := Turn{ID: strconv.Itoa(id), Since: when(steps[0].CreatedAt), Until: when(steps[len(steps)-1].CreatedAt)}
 	reply := -1
 	for i, s := range steps {
-		if s.Type == "PLANNER_RESPONSE" {
+		switch s.Type {
+		case "USER_INPUT":
+			reply = -1 // any earlier response preceded an immediate input
+		case "PLANNER_RESPONSE":
 			reply = i
 		}
 	}

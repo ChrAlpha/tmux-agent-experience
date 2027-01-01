@@ -273,6 +273,20 @@ func TestDeclaredClients(t *testing.T) {
 	}
 }
 
+func TestAgyAttachmentRequiresItsLiveHost(t *testing.T) {
+	var f fixture
+	a := Attachment{Agent: proc.Agy, Session: "a", PID: 101, Start: "s%1", Evidence: Process}
+	f.pane("%1", 100, proc.Agy, 101, "", stored(a))
+	rec := session.Record{Agent: proc.Agy, ID: "a", Main: "idle", Host: session.Host{PID: 101, Start: a.Start, Role: proc.Terminal}}
+	if _, ok := f.world().Check(f.panes[0], a, rec); !ok {
+		t.Fatal("host lost its own pane")
+	}
+	rec.Host.PID = 102
+	if _, ok := f.world().Check(f.panes[0], a, rec); ok {
+		t.Fatal("two processes showed the same root")
+	}
+}
+
 func TestLiveDropsSessionsWhoseHostExited(t *testing.T) {
 	w := &World{Proc: proc.NewTable([]proc.Process{{PID: 900, Start: "1"}})}
 	running := session.Record{Agent: proc.Codex, ID: "a", Host: session.Host{PID: 900, Start: "1"}}

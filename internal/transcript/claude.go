@@ -38,7 +38,6 @@ type claudeEntry struct {
 // session sent (peer), whose sender it names and whose text it carries.
 type claudeOrigin struct {
 	Kind string `json:"kind"`
-	Name string `json:"name"`
 	Body string `json:"body"`
 }
 
@@ -295,8 +294,8 @@ func field(b []byte, n uint64) []byte {
 	return value
 }
 
-// prompt is a prompt from this origin. A peer's message names its sender,
-// and tmag names itself for the person.
+// A peer's display name cannot identify a human author. Even a native
+// Claude session can name itself "tmag".
 func (o claudeOrigin) prompt(text string) Prompt {
 	if o.Body != "" {
 		text = o.Body
@@ -307,9 +306,7 @@ func (o claudeOrigin) prompt(text string) Prompt {
 	switch o.Kind {
 	case "", "human":
 	case "peer":
-		if o.Name != "tmag" {
-			p.From = "peer"
-		}
+		p.From = "peer"
 	case "task-notification":
 		p.From = "task"
 		if summary := tagged(text, "summary"); summary != "" {

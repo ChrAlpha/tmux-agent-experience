@@ -100,11 +100,11 @@ const (
 // as they are written: the last one may be running. Each keeps within the
 // bounds above. earlier says whether the transcript holds a turn before the
 // first of them. A transcript that holds no turn named before is ErrNoTurn.
-func Turns(ctx context.Context, path, format string, n int, before string) (turns []Turn, earlier bool, err error) {
+func Turns(ctx context.Context, path, format string, n int, before string, continuations ...int) (turns []Turn, earlier bool, err error) {
 	if n < 1 || n > MaxTurns {
 		return nil, false, fmt.Errorf("read 1 to %d turns", MaxTurns)
 	}
-	p, err := read(ctx, path, format, maxLine, func() *page { return &page{n: n, before: before, found: before == ""} })
+	p, err := read(ctx, path, format, maxLine, func() *page { return &page{n: n, before: before, found: before == ""} }, continuations...)
 	switch {
 	case err != nil:
 		return nil, false, err
@@ -120,15 +120,15 @@ func Turns(ctx context.Context, path, format string, n int, before string) (turn
 
 // Last returns the last turn the transcript at path holds, as far as it is
 // written, nothing of it cut: what read --last prints once the turn ends.
-func Last(ctx context.Context, path, format string) (Turn, error) {
-	return Whole(ctx, path, format, "")
+func Last(ctx context.Context, path, format string, continuations ...int) (Turn, error) {
+	return Whole(ctx, path, format, "", continuations...)
 }
 
 // Whole returns the last turn named id the transcript at path holds, or its
 // last turn when id is "", as far as it is written, nothing of it cut, or
 // ErrNoTurn when it holds none.
-func Whole(ctx context.Context, path, format, id string) (Turn, error) {
-	s, err := read(ctx, path, format, maxLine, func() *named { return &named{id: id} })
+func Whole(ctx context.Context, path, format, id string, continuations ...int) (Turn, error) {
+	s, err := read(ctx, path, format, maxLine, func() *named { return &named{id: id} }, continuations...)
 	switch {
 	case err != nil:
 		return Turn{}, err
@@ -225,7 +225,7 @@ type turnReader interface {
 // max bytes, and returns it. Codex's turns interleave, so a selection first
 // picks them by their starts alone, and a fresh one then takes the same
 // turns with the picked ones read whole.
-func read[S selection](ctx context.Context, path, format string, max int64, fresh func() S) (S, error) {
+func read[S selection](ctx context.Context, path, format string, max int64, fresh func() S, continuations ...int) (S, error) {
 	sel := fresh()
 	f, err := os.Open(path)
 	if err != nil {
@@ -245,7 +245,7 @@ func read[S selection](ctx context.Context, path, format string, max int64, fres
 	case PiJSONL:
 		r = &piTurns{}
 	case AgyJSONL:
-		r = &agyTurns{}
+		r = &agyTurns{continuations: continuations}
 	case CodexRollout:
 		if err := scan(ctx, f, info.Size(), max, codexStarts{}, sel.take); err != nil {
 			return sel, err

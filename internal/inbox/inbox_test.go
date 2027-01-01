@@ -65,7 +65,7 @@ func TestExtensionFraming(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := dial(t, sock).Extension(ctx, "hello\nworld", "s1"); err != nil {
+	if err := dial(t, sock).Extension(ctx, "hello\nworld", "s1", true); err != nil {
 		t.Fatal(err)
 	}
 	line := <-lines
@@ -73,11 +73,18 @@ func TestExtensionFraming(t *testing.T) {
 		t.Fatalf("one line expected, got %q", line)
 	}
 	var req struct {
-		Send    string `json:"send"`
-		Session string `json:"session"`
+		Send        string `json:"send"`
+		Session     string `json:"session"`
+		Attribution string `json:"attribution"`
 	}
-	if err := json.Unmarshal([]byte(line), &req); err != nil || req.Send != "hello\nworld" || req.Session != "s1" {
+	if err := json.Unmarshal([]byte(line), &req); err != nil || req.Send != "hello\nworld" || req.Session != "s1" || req.Attribution != "agent" {
 		t.Fatalf("request %q: %q, %v", line, req.Send, err)
+	}
+	if err := dial(t, sock).Extension(ctx, "hello", "s1", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-lines; got != `{"send":"hello","session":"s1"}`+"\n" {
+		t.Fatalf("legacy send: %s", got)
 	}
 }
 
@@ -232,7 +239,7 @@ func TestExtensionSaysWhenItTookNothing(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err := dial(t, sock).Extension(ctx, "hello", "s1")
+	err := dial(t, sock).Extension(ctx, "hello", "s1", false)
 	if !errors.Is(err, ErrNotTaken) || !strings.Contains(err.Error(), "no active turn") {
 		t.Fatalf("Extension = %v", err)
 	}
@@ -247,7 +254,7 @@ func TestExtensionRefusesAnotherSession(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err := dial(t, sock).Extension(ctx, "hello", "s1")
+	err := dial(t, sock).Extension(ctx, "hello", "s1", false)
 	var refused *Refusal
 	if !errors.As(err, &refused) || refused.Reason != "changed" || refused.Detail != "this agent now serves s2" {
 		t.Fatalf("Extension = %v", err)
@@ -262,7 +269,7 @@ func TestExtensionWithoutAnAnswerIsUnknown(t *testing.T) {
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err := dial(t, sock).Extension(ctx, "hello", "s1")
+	err := dial(t, sock).Extension(ctx, "hello", "s1", false)
 	if err == nil || errors.Is(err, ErrNotTaken) {
 		t.Fatalf("Extension = %v", err)
 	}
@@ -278,7 +285,7 @@ func TestExtensionHonoursItsContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	err := dial(t, sock).Extension(ctx, "hello", "s1")
+	err := dial(t, sock).Extension(ctx, "hello", "s1", false)
 	if err == nil || errors.Is(err, ErrNotTaken) || time.Since(start) > 2*time.Second {
 		t.Fatalf("Extension = %v after %s", err, time.Since(start))
 	}

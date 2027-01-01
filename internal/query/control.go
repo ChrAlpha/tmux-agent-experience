@@ -43,9 +43,12 @@ type Delivery struct {
 	Pane    *Pane  // the pane typed into; nil for other channels
 	Via     string // the channel (see package driver)
 	Seq     int64  // the event logged for it
-	// Held says the receiver's Claude Code holds the message for its person
-	// to approve: it is delivered to the inbox, not yet to the agent.
-	Held bool
+	// DefaultHold predicts approval under Claude's default inbound policy.
+	// A socket close says nothing about the actual policy or its decision.
+	DefaultHold bool
+	// Sent is the mark whose confirmation identifies a Pi or oh-my-pi
+	// prompt after another user entry has replaced it.
+	Sent time.Time
 	// Turn is the turn the delivery started, when its channel names it: the
 	// Codex daemon's turn/start does.
 	Turn string
@@ -231,7 +234,7 @@ func throughPane(ctx context.Context, log *eventlog.Log, v View, s Session, name
 			// From here the keys may reach the agent, whatever fails next, so
 			// the verb is logged however typing went, under a budget of its own
 			// if typing spent the verb's.
-			d = Delivery{Session: fs, Pane: &fp, Via: driver.Pane}
+			d = Delivery{Session: fs, Pane: &fp, Via: driver.Pane, Sent: mark.Sent}
 			pressed := verb.press(ctx, fs, fp)
 			logCtx := ctx
 			if pressed != nil {

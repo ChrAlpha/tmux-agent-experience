@@ -82,6 +82,14 @@ function decideDialog(dialog: PendingDialog, decision: Decision): boolean | stri
 
 export default function (pi: ExtensionAPI) {
 	const { report, drained } = reporter(hook);
+	// Only the rendered Markdown changes. A matching line is no proof of a
+	// sender, and custom messages would lose the user entry naming the turn.
+	pi.registerMarkdownTransformer?.((markdown, context) => {
+		if (context.messageType !== "user") return markdown;
+		return markdown.replace(/^\[tmag\] ((?:From |Reply from |Notice: )[^\n]*)(\n|$)/, (_, header, end) =>
+			"**[tmag]** " + header + (end ? "  \n" : ""),
+		);
+	}, { messageTypes: ["user"] });
 	// A send is a steer: Pi starts a turn with it when idle and joins the
 	// running one when streaming. The session is read from the live manager
 	// in the same step as the call, so a switch before its event is caught.

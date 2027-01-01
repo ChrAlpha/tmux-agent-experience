@@ -128,8 +128,12 @@ func (a agyPayload) payload() (Payload, error) {
 	if a.Root != "" && a.Root != a.Conversation {
 		p.SessionID, p.AgentID, p.TranscriptPath = a.Root, a.Conversation, ""
 	}
-	if a.HookEventName == "PreInvocation" && a.InvocationNum == 0 {
-		p.TurnID = strconv.Itoa(a.InitialNumSteps)
+	if a.HookEventName == "PreInvocation" {
+		if a.InvocationNum == 0 {
+			p.TurnID = strconv.Itoa(a.InitialNumSteps)
+		} else if a.InvocationNum > 0 && a.InitialNumSteps > 0 && p.AgentID == "" {
+			p.AgyContinuation = a.InitialNumSteps
+		}
 	}
 	if p.SessionID == "" || p.HookEventName == "" {
 		return p, fmt.Errorf("hook payload lacks conversationId or hookEventName")
@@ -169,7 +173,9 @@ func mapAgy(p Payload) Transition {
 		switch {
 		case p.TurnID == "":
 			// The agent asks its model again: its calls are settled.
-			return settle(p)
+			tr := settle(p)
+			tr.AgyContinuation = p.AgyContinuation
+			return tr
 		case sub:
 			return spawn(p)
 		}

@@ -593,11 +593,17 @@ func (a *app) cmdSend(args []string) int {
 	}
 	// A waiter learns before waiting that the receiver may hold its prompt;
 	// a person's prompt typed into an idle pane is never held.
-	a.reportHeld(d)
+	if d.DefaultHold {
+		a.reportInbox(d)
+	}
 	prompted := d.Session.Turn
-	return a.awaitAndReport("send", pos[0], d.Session, d.Seq, query.WaitOptions{
-		States: []string{adapter.Idle, adapter.Blocked}, Prompted: &prompted, Turn: d.Turn,
+	code := a.awaitAndReport("send", pos[0], d.Session, d.Seq, query.WaitOptions{
+		States: []string{adapter.Idle, adapter.Blocked}, Prompted: &prompted, Turn: d.Turn, Sent: d.Sent,
 	}, *timeout)
+	if !d.DefaultHold {
+		a.reportInbox(d)
+	}
+	return code
 }
 
 // replyRetry is how often a reply tries a busy asker again.
@@ -1055,7 +1061,7 @@ func (a *app) awaitAndReportContext(ctx context.Context, cmd, target string, s q
 	switch {
 	case errors.Is(err, query.ErrNoTurn):
 		// Delivered, but the agent started no turn (a slash command, say).
-		a.reportWait(s, rec.State(), rec.Kind(), rec.Turn, false)
+		a.reportWait(s, rec.State, rec.Kind, rec.Turn, false)
 		return ExitOK
 	case errors.Is(err, context.DeadlineExceeded):
 		err = fmt.Errorf("%w after %s waiting for %s", errTimeout, timeout, strings.Join(o.States, "|"))
@@ -1066,7 +1072,10 @@ func (a *app) awaitAndReportContext(ctx context.Context, cmd, target string, s q
 		}
 		return a.failOn(cmd, target, err)
 	}
-	a.reportWait(s, rec.State(), rec.Kind(), rec.Turn, true)
+	a.reportWait(s, rec.State, rec.Kind, rec.Turn, true)
+	if rec.Named && session.ValidID(rec.Turn) {
+		fmt.Fprintf(a.stderr, "Read the original turn with tmag read %s --turn %s\n", s.ID, rec.Turn)
+	}
 	return ExitOK
 }
 
@@ -1084,9 +1093,18 @@ func (a *app) reportWait(s query.Session, state, kind, turn string, started bool
 
 // deliveryDoc is where a verb went, as --json gives it.
 func deliveryDoc(d query.Delivery) map[string]any {
-	doc := map[string]any{"session": d.Session, "pane": d.Pane, "via": d.Via, "seq": d.Seq}
-	if d.Held {
-		doc["held"] = true // the receiver's person approves it first
+	doc := receiptDoc(d)
+	doc["session"], doc["pane"] = d.Session, d.Pane
+	return doc
+}
+
+func receiptDoc(d query.Delivery) map[string]any {
+	doc := map[string]any{"via": d.Via, "seq": d.Seq}
+	if d.Via == "inbox" && d.Session.Agent == proc.Claude {
+		doc["receipt"] = "inbox_read"
+		if d.DefaultHold {
+			doc["default_hold"] = true
+		}
 	}
 	return doc
 }
@@ -1109,17 +1127,17 @@ func (a *app) reportDelivery(what string, d query.Delivery) {
 		}
 		fmt.Fprintf(a.stdout, "%s %s (%s) seq %d\n", what, who, where, d.Seq)
 	}
-	a.reportHeld(d)
+	a.reportInbox(d)
 }
 
-// heldLine says what a receiver that bypasses permission prompts does with a
-// message that does not attest bypass: it waits for the person's approval.
-const heldLine = "the message waits for the person's approval in the receiver's pane"
-
-// reportHeld says that the receiver holds the message for its person. It is
-// not a refusal: the message reached the receiver's inbox.
-func (a *app) reportHeld(d query.Delivery) {
-	if d.Held {
-		fmt.Fprintln(a.stderr, heldLine)
+// The inbox has no acknowledgement of delivery to the model. Even an
+// explicit refusal by policy closes the socket successfully.
+func (a *app) reportInbox(d query.Delivery) {
+	if d.Via != "inbox" || d.Session.Agent != proc.Claude {
+		return
+	}
+	fmt.Fprintln(a.stderr, "Claude Code read the inbox message. Its inbound policy may hold or drop it.")
+	if d.DefaultHold {
+		fmt.Fprintln(a.stderr, "The default policy requires the person's approval for these permission classes.")
 	}
 }

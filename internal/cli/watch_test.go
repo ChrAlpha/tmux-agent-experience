@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ChrAlpha/tmux-agent-experience/internal/adapter"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/eventlog"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/query"
 	"github.com/ChrAlpha/tmux-agent-experience/internal/session"
@@ -290,6 +291,28 @@ func TestWatchGoesOnWhenItsStateDirectoryComesBack(t *testing.T) {
 	watchPulse(t, ctx, log, 1)
 	if d := frame(t, frames, "event"); d > 2*watchPoll {
 		t.Fatalf("a polled event was sent after %s", d)
+	}
+}
+
+func TestBlockedPiWaitGivesTheNamedRead(t *testing.T) {
+	log := eventlog.Open(t.TempDir())
+	store := session.Store{Dir: log.Dir}
+	stamp := time.Now().UTC()
+	rec := session.Record{Agent: "pi", ID: "receiver", Main: "idle", Sent: stamp}
+	for _, p := range []adapter.Payload{{HookEventName: "message_end", TurnID: "turn-a"}, {HookEventName: "ui_prompt_start"}} {
+		rec, _ = session.Apply(rec, adapter.Map("pi", p), stamp)
+	}
+	if err := store.Put(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	var out, warn bytes.Buffer
+	a := app{ctx: t.Context(), log: log, stdout: &out, stderr: &warn}
+	previous := ""
+	s := query.Session{Agent: "pi", ID: rec.ID}
+	o := query.WaitOptions{States: []string{"idle", "blocked"}, Prompted: &previous, Sent: stamp}
+	code := a.awaitAndReportContext(t.Context(), "send", rec.ID, s, 1, o, time.Second)
+	if code != 0 || !strings.Contains(out.String(), "blocked") || !strings.Contains(warn.String(), "tmag read receiver --turn turn-a") {
+		t.Fatalf("blocked wait: %d %q %q", code, out.String(), warn.String())
 	}
 }
 

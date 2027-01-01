@@ -71,6 +71,7 @@ func TestExtensionsReport(t *testing.T) {
 		"omp": {
 			"session_start s1 source=startup turn=e0",
 			"message_end s1 turn=e2",
+			"message_end s1 turn=e3",
 			"tool_execution_start s1 tool=ask call=c1",
 			"tool_execution_end s1 tool=ask call=c1",
 			"tool_execution_start s1 tool=bash call=c2",
@@ -79,9 +80,9 @@ func TestExtensionsReport(t *testing.T) {
 			"tool_execution_end s1 tool=bash call=c2",
 			"agent_end s1 stop=stop",
 			"session_shutdown s1 reason=branch",
-			"session_switch s2 source=branch turn=e2",
+			"session_switch s2 source=branch turn=e3",
 			"session_shutdown s2 reason=switch",
-			"session_switch s3 source=switch turn=e2",
+			"session_switch s3 source=switch turn=e3",
 			"agent_start s3",
 			"agent_end s3 stop=stop",
 			"session_shutdown s3 reason=quit",
@@ -186,6 +187,9 @@ func TestExtensionsReport(t *testing.T) {
 			if len(sent) != 2 || sent[0].API != "main" || sent[0].Text != "send-idle" || sent[0].Options["deliverAs"] != deliverAs ||
 				sent[1].API != "main" || sent[1].Text != "send-running" || sent[1].Options["deliverAs"] != deliverAs {
 				t.Fatalf("sendUserMessage calls = %+v, want main with deliverAs %q", sent, deliverAs)
+			}
+			if host == "omp" && (sent[0].Options["attribution"] != "agent" || sent[1].Options["attribution"] != "user") {
+				t.Fatalf("wrong attribution: %+v", sent)
 			}
 		})
 	}

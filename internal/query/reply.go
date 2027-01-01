@@ -85,7 +85,8 @@ func LastReply(ctx context.Context, store session.Store, target string) (Session
 // transcript holds it, or as a declared agent's inbox gives it.
 func lastTurn(ctx context.Context, v View, s Session) (transcript.Turn, error) {
 	if s.Transcript != nil {
-		return transcript.Last(ctx, s.Transcript.Path, s.Transcript.Format)
+		rec, _ := v.record(s.Agent, s.ID)
+		return transcript.Last(ctx, s.Transcript.Path, s.Transcript.Format, rec.AgyContinuations...)
 	}
 	turns, err := inboxTurns(ctx, v, s, 1)
 	switch {
@@ -174,7 +175,8 @@ func Turn(ctx context.Context, store session.Store, target, id string) (Session,
 	case s.Transcript == nil:
 		return s, transcript.Turn{}, fmt.Errorf("%w: the hooks of %s did not say where its transcript is", ErrNoReply, s.ID)
 	default:
-		t, err = transcript.Whole(ctx, s.Transcript.Path, s.Transcript.Format, id)
+		rec, _ := v.record(s.Agent, s.ID)
+		t, err = transcript.Whole(ctx, s.Transcript.Path, s.Transcript.Format, id, rec.AgyContinuations...)
 	}
 	if errors.Is(err, transcript.ErrNoTurn) || errors.Is(err, fs.ErrNotExist) {
 		err = notHeld(s, id)
@@ -221,7 +223,8 @@ func Turns(ctx context.Context, store session.Store, target string, n int, befor
 	if s.Transcript == nil {
 		return s, nil, nil, fmt.Errorf("%w: the hooks of %s did not say where its transcript is", ErrNoReply, s.ID)
 	}
-	turns, earlier, err := transcript.Turns(ctx, s.Transcript.Path, s.Transcript.Format, n, before)
+	rec, _ := v.record(s.Agent, s.ID)
+	turns, earlier, err := transcript.Turns(ctx, s.Transcript.Path, s.Transcript.Format, n, before, rec.AgyContinuations...)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) && before == "":
 		turns = []transcript.Turn{}

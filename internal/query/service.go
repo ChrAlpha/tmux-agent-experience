@@ -193,7 +193,7 @@ func recordDelivery(ctx context.Context, log *eventlog.Log, s Session, gate stat
 			defer cancel()
 			return errors.Join(err, store.Put(cleanup, prior))
 		}
-		d = Delivery{Session: fs, Via: via, Seq: ev.Seq}
+		d = Delivery{Session: fs, Via: via, Seq: ev.Seq, Sent: rec.Sent}
 		return nil
 	})
 	// What a native status proved, applied here, reaches the panes once the

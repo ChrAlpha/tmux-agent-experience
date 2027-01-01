@@ -178,11 +178,16 @@ func cleanName(name string) string {
 // extension in Pi or oh-my-pi and reads its answer. The extension answers
 // after it handed the text to the session it still serves, or refuses a
 // session it no longer serves, or says it took nothing.
-func (c *Conn) Extension(ctx context.Context, text, session string) error {
+func (c *Conn) Extension(ctx context.Context, text, session string, agentAuthored bool) error {
+	var attribution string
+	if agentAuthored {
+		attribution = "agent"
+	}
 	return c.extension(ctx, struct {
-		Send    string `json:"send"`
-		Session string `json:"session"`
-	}{Send: text, Session: session})
+		Send        string `json:"send"`
+		Session     string `json:"session"`
+		Attribution string `json:"attribution,omitempty"`
+	}{Send: text, Session: session, Attribution: attribution})
 }
 
 // Interrupt asks tmag's extension in Pi or oh-my-pi to stop session's turn

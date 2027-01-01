@@ -293,7 +293,7 @@ func (env Env) Attach(ctx context.Context, w *World, c Client, rec session.Recor
 		if had && cur.keeps(next) {
 			return env.Store.Lock(ctx, next.Agent, next.Session, func() error {
 				latest, ok, err := env.Store.Get(ctx, next.Agent, next.Session)
-				if err != nil || !ok {
+				if err != nil || !ok || !next.matchesHost(latest) {
 					return err
 				}
 				if latest.List(entry) {
@@ -327,7 +327,7 @@ func (env Env) Attach(ctx context.Context, w *World, c Client, rec session.Recor
 		attached := false
 		err = env.Store.Lock(ctx, next.Agent, next.Session, func() error {
 			latest, ok, err := env.Store.Get(ctx, next.Agent, next.Session)
-			if err != nil || !ok {
+			if err != nil || !ok || !next.matchesHost(latest) {
 				return err
 			}
 			if latest.List(entry) {
