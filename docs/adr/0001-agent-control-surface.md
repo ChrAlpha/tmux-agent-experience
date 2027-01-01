@@ -170,12 +170,14 @@ Why each cell:
 - **Codex `--no-daemon`, answers: unsupported.** Its app-server listens
   nowhere, and its dialog's keys can be pressed but cannot be bound to a
   particular request.
-- **Codex daemon, send and interrupt: the protocol.** It needs no pane (a
-  thread outlives its terminal), bypasses the composer, and the TUI shows the
-  turn as if typed. A send without `--wait` accepts an idle or active thread:
-  `turn/start` starts an idle turn, and `turn/steer` adds to the active turn
-  only while it is still the turn tmag checked. `--wait` needs an idle
-  thread, because only then does its prompt start a turn of its own.
+- **Codex daemon, send and interrupt.** The protocol bypasses the composer
+  and needs no pane. On an idle thread a person's prompt is user input.
+  An agent's prompt, reply or tmag's own notice arrives as a
+  [delegation](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/README.md#L79-L101)
+  through `turn/start.toolOutput` with the name `send` in the `tmag`
+  namespace. It keeps tool authority and tmag's first line. Codex 0.180
+  shows it under **Prompt**. The first main sampling request confirms a
+  delegated turn, which runs without `UserPromptSubmit`.
 - **Claude, sends: the session's own inbox.** Claude Code serves one socket
   per session and exports its path to hooks and Bash as
   `CLAUDE_CODE_MESSAGING_SOCKET`. It labels a message there as from another
@@ -202,8 +204,10 @@ Why each cell:
   idle thread starts one. A send without `--wait` into an active turn instead
   uses `turn/steer` with `expectedTurnId` set to the turn tmag checked, so the
   daemon takes it only if that is still the active turn; a mismatch is a
-  `changed` refusal and takes nothing. An idle thread keeps `turn/start`.
-  `--wait` requires idle so that its prompt starts a turn of its own.
+  `changed` refusal and takes nothing. Codex 0.180 accepts only user input
+  on `turn/steer`. Agents keep that path too because `turn/start` cannot
+  pin a turn. `--wait` requires idle so that its prompt starts a turn of
+  its own.
 - **Pi and oh-my-pi, sends: the extension's socket.** The package's extension
   serves a Unix socket inside the agent and hands the text to
   `sendUserMessage`: Pi as `deliverAs: "steer"`, which starts a turn when idle

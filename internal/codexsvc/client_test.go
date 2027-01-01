@@ -114,7 +114,7 @@ func TestClient(t *testing.T) {
 	if m, err := c.Next(ctx); err != nil || !m.Request() || string(m.ID) != "0" {
 		t.Fatalf("second queued message = %+v, %v", m, err)
 	}
-	if id, err := c.StartTurn(ctx, "t1", "hi"); err != nil || id != "turn-t1-hi" {
+	if id, err := c.StartTurn(ctx, "t1", "hi", false); err != nil || id != "turn-t1-hi" {
 		t.Fatalf("StartTurn = %q, %v", id, err)
 	}
 	if err := c.SteerTurn(ctx, "t1", "turn-t1-hi", "more"); err != nil {

@@ -287,7 +287,7 @@ func servicePrompt(s Session, p prompt, gate stateGate) (verb serviceVerb, start
 				return c.SteerTurn(ctx, s.ID, turn, p.text)
 			}
 			var err error
-			*started, err = c.StartTurn(ctx, s.ID, p.text)
+			*started, err = c.StartTurn(ctx, s.ID, p.text, p.from == driver.Agent)
 			return err
 		},
 	}, started
