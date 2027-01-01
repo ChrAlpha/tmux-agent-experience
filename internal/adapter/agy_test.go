@@ -52,7 +52,7 @@ func TestMapAgy(t *testing.T) {
 	}{
 		{"start", "SessionStart", nil, Transition{Action: Set, State: Idle, Fresh: true}},
 		{"turn", "PreInvocation", map[string]any{"invocationNum": 0, "initialNumSteps": 5}, Transition{Action: Set, State: Working, Turn: "5", KeepSubagents: true}},
-		{"model asked again", "PreInvocation", map[string]any{"invocationNum": 1, "initialNumSteps": 7}, Transition{Action: Settle}},
+		{"model asked again", "PreInvocation", map[string]any{"invocationNum": 1, "initialNumSteps": 7}, Transition{Action: Settle, AgyContinuation: 7}},
 		{"tool start", "PreToolUse", call, Transition{Action: Start, Call: Call{Tool: "run_command", ID: "call_1"}}},
 		{"tool finish", "PostToolUse", with(call, map[string]any{"error": "exit status 1"}), Transition{Action: Finish, Call: Call{Tool: "run_command", ID: "call_1"}}},
 		{"stop", "Stop", map[string]any{"executionNum": 0, "terminationReason": "NO_TOOL_CALL", "error": "", "fullyIdle": false, "continuationActive": false}, Transition{Action: Set, State: Idle}},

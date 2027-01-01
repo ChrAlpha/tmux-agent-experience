@@ -375,6 +375,9 @@ func TestDecodeReadsEveryField(t *testing.T) {
 	fields := []string{`"hook_event_name":"Stop"`, `"session_id":"s1"`}
 	for _, f := range reflect.VisibleFields(reflect.TypeFor[Payload]()) {
 		key := f.Tag.Get("json")
+		if key == "-" {
+			continue
+		}
 		switch f.Type.Kind() {
 		case reflect.String:
 			fields = append(fields, `"`+key+`":"`+f.Name+`"`)

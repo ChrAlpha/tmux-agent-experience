@@ -58,6 +58,10 @@ type Record struct {
 	Reason string `json:"reason,omitempty"`
 	// Turn is the main agent's current or last turn.
 	Turn string `json:"turn,omitempty"`
+	// Antigravity's transcript alone cannot distinguish an immediate input
+	// after a text response from a new execution. Keep recent step indices
+	// the main conversation reported as continuations.
+	AgyContinuations []int `json:"agy_continuations,omitempty"`
 
 	// Permission is the latest permission class the session's hooks reported:
 	// bypass or prompting. It is not part of what an event reports.
@@ -675,6 +679,9 @@ func Apply(cur Record, tr adapter.Transition, now time.Time) (Record, bool) {
 		}
 	case adapter.Settle:
 		rec.settle(tr.Call.Agent)
+		if step := tr.AgyContinuation; step > 0 && !slices.Contains(rec.AgyContinuations, step) {
+			rec.AgyContinuations = newest(append(slices.Clone(cur.AgyContinuations), step), 128)
+		}
 	case adapter.Answer:
 		if tr.Request != "" {
 			// Decided through tmag: the request closes, and its prompt with
