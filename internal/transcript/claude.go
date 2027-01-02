@@ -71,7 +71,7 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 	}
 	switch {
 	case e.Type == "attachment" && e.Attachment.Type == "queued_command":
-		c.prompts = append(c.prompts, e.Attachment.Origin.prompt(words(e.Attachment.Prompt)))
+		c.prompts = append(c.prompts, e.Attachment.Origin.prompt(words(e.Attachment.Prompt), when(e.Timestamp)))
 		return Turn{}, false
 	case e.Type == "assistant":
 		at := when(e.Timestamp)
@@ -99,7 +99,7 @@ func (c *claudeTurns) line(b []byte) (Turn, bool) {
 	c.turn.Since = at
 	c.turn.Prompts = append(c.turn.Prompts, c.prompts...)
 	if e.Origin.Kind == "peer" || (!e.IsMeta && e.Origin.Kind != "") {
-		c.turn.Prompts = append(c.turn.Prompts, e.Origin.prompt(words(e.Message.Content)))
+		c.turn.Prompts = append(c.turn.Prompts, e.Origin.prompt(words(e.Message.Content), at))
 	}
 	c.since, c.prompts, c.latest = claudeMessages{}, nil, time.Time{}
 	return done, ended
@@ -296,13 +296,13 @@ func field(b []byte, n uint64) []byte {
 
 // A peer's display name cannot identify a human author. Even a native
 // Claude session can name itself "tmag".
-func (o claudeOrigin) prompt(text string) Prompt {
+func (o claudeOrigin) prompt(text string, at time.Time) Prompt {
 	if o.Body != "" {
 		text = o.Body
 	} else {
 		text = unpasted(text)
 	}
-	p := Prompt{Text: text}
+	p := Prompt{Text: text, At: at}
 	switch o.Kind {
 	case "", "human":
 	case "peer":

@@ -83,7 +83,7 @@ func TestReadTurns(t *testing.T) {
 				}
 				return doc.Turns[0]
 			}
-			if got := whole(s.Turn); got.Cut || got.Reply != "answered: "+long || !reflect.DeepEqual(got.Prompts, []transcript.Prompt{{Text: long}}) {
+			if got := whole(s.Turn); got.Cut || got.Reply != "answered: "+long || !reflect.DeepEqual(given(t, got), []transcript.Prompt{{Text: long}}) {
 				t.Fatalf("the long turn whole: cut %v, reply %d bytes, %d prompts", got.Cut, len(got.Reply), len(got.Prompts))
 			}
 			if got := untimed(t, whole("t1")); !reflect.DeepEqual(got, want[0]) {
@@ -113,7 +113,7 @@ func TestReadTurns(t *testing.T) {
 				return got
 			}
 			h.eventually("the running turn's update", func() bool { return len(turns("1")[0].Updates) == 1 })
-			if got := turns("1"); !reflect.DeepEqual(got[0].Prompts, []transcript.Prompt{{Text: "sleep reading the code"}}) || got[0].Reply != "" ||
+			if got := turns("1"); !reflect.DeepEqual(given(t, got[0]), []transcript.Prompt{{Text: "sleep reading the code"}}) || got[0].Reply != "" ||
 				!slices.Equal(texts(got[0].Updates), []string{"reading the code"}) || got[0].Updates[0].At.IsZero() {
 				t.Fatalf("a running turn: %+v", got)
 			}
@@ -153,8 +153,23 @@ func untimed(t *testing.T, turn transcript.Turn) transcript.Turn {
 	if turn.Since.IsZero() || turn.Until.Before(turn.Since) {
 		t.Fatalf("turn %s ran from %v until %v", turn.ID, turn.Since, turn.Until)
 	}
+	turn.Prompts = given(t, turn)
 	turn.Since, turn.Until = time.Time{}, time.Time{}
 	return turn
+}
+
+// given is what a turn was given without when, which the transcript gives as
+// the turn ran.
+func given(t *testing.T, turn transcript.Turn) []transcript.Prompt {
+	t.Helper()
+	prompts := slices.Clone(turn.Prompts)
+	for i, p := range prompts {
+		if p.At.Before(turn.Since) || turn.Until.Before(p.At) {
+			t.Fatalf("turn %s, from %v until %v, was given %q at %v", turn.ID, turn.Since, turn.Until, p.Text, p.At)
+		}
+		prompts[i].At = time.Time{}
+	}
+	return prompts
 }
 
 // Past 20 turns, read --turns --before pages back by turn id to the first
@@ -253,7 +268,7 @@ func TestReadTurnsOfASessionStartedAgain(t *testing.T) {
 			}
 			s, _ := h.sessionOf(sidA)
 			for i, turn := range doc.Turns {
-				if turn.Reply != "answered: hello" || !reflect.DeepEqual(turn.Prompts, []transcript.Prompt{{Text: "hello"}}) {
+				if turn.Reply != "answered: hello" || !reflect.DeepEqual(given(t, turn), []transcript.Prompt{{Text: "hello"}}) {
 					t.Fatalf("turn %d: %+v", i, turn)
 				}
 			}

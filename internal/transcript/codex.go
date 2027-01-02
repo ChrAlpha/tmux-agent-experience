@@ -129,9 +129,10 @@ func (c *codexTurns) line(b []byte) (Turn, bool) {
 		t.Reply = *l.Payload.LastAgentMessage
 	case l.Payload.Type != "item_completed":
 	case l.Payload.Item.Type == "UserMessage":
-		t.Prompts = append(t.Prompts, Prompt{Text: words(l.Payload.Item.Content)})
+		t.Prompts = append(t.Prompts, Prompt{Text: words(l.Payload.Item.Content), At: at})
 	case l.Payload.Item.Type == "FunctionCallOutput":
 		if p, ok := l.Payload.Item.delegation(); ok {
+			p.At = at
 			t.Prompts = append(t.Prompts, p)
 		}
 	case l.Payload.Item.Type == "AgentMessage" && l.Payload.Item.Phase == "commentary":

@@ -50,7 +50,7 @@ func (p *piTurns) line(b []byte) (Turn, bool) {
 	at := when(e.Timestamp)
 	switch e.Message.Role {
 	case "user":
-		t := Turn{ID: e.ID, Prompts: []Prompt{{Text: words(e.Message.Content)}}, Since: at, Until: p.until}
+		t := Turn{ID: e.ID, Prompts: []Prompt{{Text: words(e.Message.Content), At: at}}, Since: at, Until: p.until}
 		if t.Until.IsZero() {
 			t.Until = at
 		}

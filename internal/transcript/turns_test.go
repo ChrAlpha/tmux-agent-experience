@@ -191,14 +191,14 @@ func TestCodexDelegatedPrompts(t *testing.T) {
 func TestPiTurns(t *testing.T) {
 	lines := []string{piHeader, piModel, piSystem, piPrompt1, piReply1, piPrompt2, piCall, piResult, piFinal, piCustom}
 	want := []Turn{
-		{ID: "73544b94", Prompts: []Prompt{{Text: "first"}}, Reply: "one", Since: at("2026-11-10T08:06:24.190Z"), Until: at("2026-11-10T08:06:24.195Z")},
-		{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Reply: "Found it.\n\nIt is fine.", Since: at("2026-11-10T08:07:05.271Z"), Until: at("2026-11-10T08:07:06.000Z"),
+		{ID: "73544b94", Prompts: []Prompt{{Text: "first", At: at("2026-11-10T08:06:24.190Z")}}, Reply: "one", Since: at("2026-11-10T08:06:24.190Z"), Until: at("2026-11-10T08:06:24.195Z")},
+		{ID: "8525eceb", Prompts: []Prompt{{Text: "second", At: at("2026-11-10T08:07:05.271Z")}}, Reply: "Found it.\n\nIt is fine.", Since: at("2026-11-10T08:07:05.271Z"), Until: at("2026-11-10T08:07:06.000Z"),
 			Updates: []Update{{Text: "Let me look.", At: at("2026-11-10T08:07:05.300Z")}}},
 	}
 	same(t, "both turns", turnsOf(t, PiJSONL, 5, lines...), want)
 	same(t, "the last turn", turnsOf(t, PiJSONL, 1, lines...), want[1:])
 	same(t, "an aborted turn", turnsOf(t, PiJSONL, 1, piHeader, piPrompt1, piReply1, piPrompt2, piAborted),
-		[]Turn{{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Since: at("2026-11-10T08:07:05.271Z"), Until: at("2026-11-10T08:07:06.000Z")}})
+		[]Turn{{ID: "8525eceb", Prompts: []Prompt{{Text: "second", At: at("2026-11-10T08:07:05.271Z")}}, Since: at("2026-11-10T08:07:05.271Z"), Until: at("2026-11-10T08:07:06.000Z")}})
 }
 
 // Whatever the transcript holds, a turn read stays small: its texts are cut
