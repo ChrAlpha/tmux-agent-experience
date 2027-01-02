@@ -41,15 +41,17 @@ function useWay(c: Computer, id: string, turn: Turn) {
   const given = useRef<Held | undefined>(undefined)
   const [whole, setWhole] = useState<Turn>()
   const [reading, setReading] = useState(false)
+  const [failed, setFailed] = useState(false)
   const now = held(turn)
   given.current = merged(given.current, now)
-  const { from, updates } = filled(given.current, whole && held(whole))
   const read = async () => {
     if (reading || !turn.id) return
     setReading(true)
     try {
       setWhole(await c.wholeTurn(id, turn.id))
+      setFailed(false)
     } catch (e) {
+      setFailed(true)
       say(explain(e), true)
     } finally {
       setReading(false)
@@ -57,12 +59,16 @@ function useWay(c: Computer, id: string, turn: Turn) {
   }
   // Its agent may add to the last text that was read whole, which a read of
   // the turns that cuts it does not show: it is read again once the turn was
-  // written further.
-  const grows = !!whole && !!now.updates[updateCount(whole) - 1 - now.from]?.cut
+  // written further, and where that fails, the person may ask for the rest.
+  const last = whole ? updateCount(whole) - 1 : -1
+  const grows = !!now.updates[last - now.from]?.cut
   // biome-ignore lint/correctness/useExhaustiveDependencies: it reads again only as the turn is written further
   useEffect(() => {
     if (grows && Date.parse(turn.until ?? '') > Date.parse(whole?.until ?? '')) void read()
   }, [whole, turn.until])
+  const all = filled(given.current, whole && held(whole))
+  const from = all.from
+  const updates = all.updates.map((u, i) => (failed && grows && from + i === last ? { ...u, cut: true } : u))
   return { from, updates, reading, read, partial: from > 0 || updates.some((u) => u.cut) }
 }
 

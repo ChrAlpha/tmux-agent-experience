@@ -137,12 +137,13 @@ export const follows = (text: string) => !text.trim().startsWith('/')
 
 /**
  * The names of a turn's prompts, each its own in the session's turns: by when
- * it was given, as a read leaves out some between the first and the last.
+ * it was given, or its words where tmag does not say when, and not by its
+ * place, as a read leaves out some between the first and the last.
  */
 export function promptNames(t: Turn): string[] {
   const given = new Map<string, number>()
-  return t.prompts.map((p, i) => {
-    const at = p.at ?? `${i}`
+  return t.prompts.map((p) => {
+    const at = p.at ?? p.text
     const nth = given.get(at) ?? 0
     given.set(at, nth + 1)
     return `${t.id}/${at}/${nth}`

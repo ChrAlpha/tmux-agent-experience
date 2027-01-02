@@ -192,6 +192,13 @@ describe('settled', () => {
     ])
   })
 
+  it('names a prompt alike in each read of its turn, though it says no time and others go before it', () => {
+    const long = (...texts: string[]): Turn => ({ id: 'long', prompts: texts.map((text) => ({ text })), reply: '' })
+    const before = promptNames(long('go', 'b', 'c', 'yes'))
+    expect(promptNames(long('go', 'c', 'yes', 'no')).slice(0, 3)).toEqual([before[0], before[2], before[3]])
+    expect(new Set(promptNames(long('go', 'yes', 'yes'))).size).toBe(3)
+  })
+
   it('lets a prompt go once the session went idle since it was sent', () => {
     expect(unread([sent], [], at('idle', '2026-11-13T10:00:00Z')), 'still the idle it was sent in').toEqual([sent])
     expect(unread([sent], [], at('working', '2026-11-13T10:01:00Z'))).toEqual([sent])
