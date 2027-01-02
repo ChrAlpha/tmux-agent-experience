@@ -122,6 +122,14 @@ async function ran(page: Page, selector: string, subtree = true) {
 /** Whether what scrolls shows its end. */
 const atEnd = (page: Page) => turns(page).evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 2)
 
+// scrolled scrolls the turns by some pixels, as a finger does: a phone's
+// WebKit has no wheel for a test to turn.
+const scrolled = (page: Page, by: number) =>
+  turns(page).evaluate((e, by) => {
+    e.dispatchEvent(new WheelEvent('wheel'))
+    e.scrollTop += by
+  }, by)
+
 // readUp scrolls the turns up to their top a little at a time, as a finger
 // does, and gives where it got to and the heights the island at their foot
 // had on the way.
@@ -1053,10 +1061,9 @@ test('writes a running turn as its agent does, following its end, and folds it o
     expect(await end()).toBeLessThan(2)
     await expect(page.locator('.doc .cursor')).toBeInViewport()
     // The person who read up and comes back to the end follows it again.
-    await turns(page).hover()
-    await page.mouse.wheel(0, -300)
+    await scrolled(page, -300)
     await expect.poll(end).toBeGreaterThan(100)
-    await page.mouse.wheel(0, 600)
+    await scrolled(page, 600)
     await expect.poll(end).toBeLessThan(2)
     tmux('send-keys', '-t', pane, `/say ${Array.from({ length: 60 }, (_, i) => `file ${i}`).join(' ')}`, 'Enter')
     await expect(wrote).toHaveCount(3, { timeout: 20_000 })
@@ -1146,8 +1153,7 @@ test('folds the first of what a long turn wrote, and keeps what shows in place a
     expect(Math.abs((await top()) - was)).toBeLessThan(1)
     // The turn ends under the person, who reads on where they were, though
     // what it was given meanwhile goes over what it wrote.
-    await turns(page).hover()
-    await page.mouse.wheel(0, -200)
+    await scrolled(page, -200)
     const read = wrote.filter({ hasText: all[10] as string })
     await expect(read).toBeInViewport()
     const at = () => read.evaluate((e) => e.getBoundingClientRect().top)
@@ -1190,8 +1196,7 @@ test('leaves a turn as it was written to the person who reads it as it ends, and
     const given = page.locator('.doc .p', { hasText: 'line 0 of what else' })
     await expect(given.locator('.p-sub')).toHaveText('· mid-turn', { timeout: 20_000 })
     await given.getByRole('button', { name: 'Show all' }).click()
-    await turns(page).hover()
-    await page.mouse.wheel(0, 700)
+    await scrolled(page, 700)
     const top = () => given.evaluate((e) => e.getBoundingClientRect().top)
     await expect.poll(top).toBeLessThan(0)
     const was = await top()
