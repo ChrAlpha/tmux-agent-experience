@@ -157,12 +157,15 @@ export interface RunsDoc {
 export interface Prompt {
   text: string
   from?: string
+  /** When it was given, where the transcript says. */
+  at?: string
 }
 
-/** What the agent wrote in a turn on its way to its reply, and when, where its transcript says. */
+/** What the agent wrote in a turn on its way to its reply, and when, where its transcript says; `cut`, where tmag cut its text. */
 export interface Update {
   text: string
   at?: string
+  cut?: boolean
 }
 
 export interface Turn {

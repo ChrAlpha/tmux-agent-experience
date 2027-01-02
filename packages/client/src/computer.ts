@@ -228,6 +228,8 @@ export class Computer {
   /** The directories of sessions a read of the places began after it saw. */
   readonly #placed = new Set<string>()
   readonly #sent = new Map<string, Signal<readonly Sent[]>>()
+  /** What the page sent each session, for as long as the page lives. */
+  readonly #wrote = new Map<string, Set<string>>()
   #sends = 0
   readonly #drafts = new Map<string, Signal<string>>()
   readonly #lines = new Map<string, KeyLine>()
@@ -425,6 +427,7 @@ export class Computer {
         this.#writing.clear()
       }
       this.#sent.clear()
+      this.#wrote.clear()
       this.instance = info.instance
       this.#keptFrom()
       this.seen.value = null
@@ -783,6 +786,9 @@ export class Computer {
     return s
   }
 
+  /** Whether the page sent a session this text. */
+  wrote = (id: string, text: string) => !!this.#wrote.get(id)?.has(text.trim())
+
   /** How many reads began: a read whose began is above a count taken now began after it. */
   get begun() {
     return this.#begun
@@ -1096,6 +1102,7 @@ export class Computer {
     if (action.verb === 'answer') this.decided.value = new Set(this.decided.value).add(action.request)
     if (action.verb === 'interrupt' && was?.turn) this.#stopped.set(action.target, was.turn)
     if (send && follows(text)) {
+      this.#wrote.set(action.target, new Set(this.#wrote.get(action.target)).add(text))
       const into = this.sentTo(action.target)
       into.value = [
         ...into.value,

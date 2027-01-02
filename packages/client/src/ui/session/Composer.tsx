@@ -3,13 +3,14 @@ import { Computer } from '../../computer'
 import type { Session } from '../../contract'
 import { outcome } from '../../explain'
 import { holding, instanceOf } from '../../store'
-import { agentName, can, ended, follows } from '../../view'
+import { agentName, can, ended, follows, stoppable } from '../../view'
 import { wide } from '../frame'
 import { useKeys } from '../keys'
 import { Button } from '../kit/Button'
+import { cls } from '../kit/cls'
 import { useGrow } from '../kit/grow'
 import { Icon } from '../kit/Icon'
-import { Island } from '../kit/Island'
+import { Island, useGuard } from '../kit/Island'
 import { say } from '../kit/say'
 import { onward } from './review'
 
@@ -21,8 +22,9 @@ const keyboard = typeof matchMedia === 'function' && matchMedia('(hover: hover) 
 // while it asks nothing: what they write, a draft the tab keeps until it
 // is sent, and the comments they said on its changes, which go with it.
 // Its button sends either, and while the person reviews what waits, with
-// nothing written, goes on to the next. / goes to it from a keyboard, and
-// Escape leaves it.
+// nothing written, goes on to the next. While a turn runs, Stop stands
+// before it, and alone where it would do nothing. / goes to it from a
+// keyboard, and Escape leaves it.
 export function Composer({
   c,
   id,
@@ -94,10 +96,40 @@ export function Composer({
     }
   }
 
+  const [stopping, setStopping] = useState(false)
+  const stop = () => {
+    setStopping(true)
+    c.act({ verb: 'interrupt', target: id })
+      .then(
+        () => say('Interrupt sent'),
+        (e) => say(outcome(e, 'interrupt', s), true),
+      )
+      .finally(() => setStopping(false))
+  }
+  const runs = !!s && stoppable(s)
+  const goes = !!text.trim() || said.length > 0 || reviewing
+  // Stop comes where Send was as what the person wrote leaves the box: for a
+  // moment it takes no finger's or pointer's press, which was meant for Send.
+  const moved = useGuard(runs ? (goes ? 'both' : 'stop') : 'send')
+  const halt = runs && (
+    <Button
+      class={cls('btn-round cmp-stop', moved && 'is-held')}
+      icon="stop"
+      aria-label="Stop"
+      title="Stop its turn"
+      busy={stopping}
+      disabled={!c.live.value}
+      onClick={stop}
+    />
+  )
+
   if (!prompts)
     return (
       <Island class="composer" label="Message">
-        <p class="cmp-cannot">tmag has no way to prompt this session.</p>
+        <div class="cmp-row">
+          <p class="cmp-cannot">tmag has no way to prompt this session.</p>
+          {halt && <span class="cmp-trail">{halt}</span>}
+        </div>
       </Island>
     )
   const agent = s ? agentName(s.agent) : 'it'
@@ -180,7 +212,10 @@ export function Composer({
               }
             }}
           />
-          <span class="cmp-trail">{trail}</span>
+          <span class="cmp-trail">
+            {halt}
+            {(!runs || goes) && trail}
+          </span>
         </div>
       </form>
     </Island>

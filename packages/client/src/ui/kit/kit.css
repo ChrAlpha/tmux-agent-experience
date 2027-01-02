@@ -1036,9 +1036,14 @@
     color: var(--ink);
   }
 
-  /* ---- What screens play: what is still to come breathes, keys on their
-     way run along the line that sends them, and where the person landed
-     is tinted a moment. */
+  /* ---- What screens play: the cursor of what an agent writes blinks, what
+     is still to come breathes, keys on their way run along the line that
+     sends them, and where the person landed is tinted a moment. */
+  @keyframes caret {
+    50% {
+      opacity: 0;
+    }
+  }
   @keyframes breathe {
     to {
       opacity: 0.55;

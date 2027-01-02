@@ -364,14 +364,14 @@ export const quietAfter = 5 * 60_000
 const fresh = 30_000
 
 /**
- * What a working session's line says of its progress: the call it runs, its
- * subagents, or the guess that it is quiet, and for how long, in ms.
+ * What a working session's line says of its progress: the call it runs, by
+ * its tool, with how many more beside it; its subagents; or the guess that it
+ * is quiet; and for how long, in ms.
  */
-export interface Step {
-  text: string
-  kind: 'call' | 'subagents' | 'quiet'
-  ms: number
-}
+export type Step = { text: string; ms: number } & (
+  | { kind: 'call'; tool: string; more: number }
+  | { kind: 'subagents' | 'quiet' }
+)
 
 // step is what a working session does now, by a pulse read of the last
 // half minute: its oldest running call, once it has run a minute, with how
@@ -388,7 +388,7 @@ export function step(view: View, s: Session, pulse: Pulse | undefined, live: boo
   if (first?.since) {
     const more = long.length - 1
     const ms = host - Date.parse(first.since)
-    return { text: `${first.tool} ${span(ms)}${more ? ` +${more}` : ''}`, kind: 'call', ms }
+    return { text: `${first.tool} ${span(ms)}${more ? ` +${more}` : ''}`, kind: 'call', ms, tool: first.tool, more }
   }
   if (s.subagents.length) return { text: helpers(s), kind: 'subagents', ms: 0 }
   if (!r || r.calls.length) return null

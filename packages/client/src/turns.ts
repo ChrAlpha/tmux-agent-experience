@@ -62,8 +62,45 @@ export const running = (s: Session | undefined, last: Turn | null | undefined): 
 export const lastWord = (s: Session, last: Turn | null | undefined): Update | undefined =>
   s.state === 'working' ? running(s, last)?.updates?.at(-1) : undefined
 
-/** How many updates a turn's agent wrote, those a read of its turns left out too. */
-export const updateCount = (t: Turn) => (t.updates?.length ?? 0) + (t.earlier_updates ?? 0)
+/** What the page holds of the updates a turn's agent wrote: those from the one of index `from` on, of all it wrote. */
+export interface Held {
+  readonly from: number
+  readonly updates: readonly Update[]
+}
+
+/** What a read of a turn gives of its updates: a read of the turns leaves out all but the last. */
+export const held = (t: Turn): Held => ({ from: t.earlier_updates ?? 0, updates: t.updates ?? [] })
+
+/**
+ * merged is what the page holds of a turn's updates once a later read gave
+ * next: what it held of those the read left out or cut stays. A read that
+ * does not follow on from what it held is all it holds.
+ */
+export function merged(was: Held | undefined, next: Held): Held {
+  if (!was || next.from > was.from + was.updates.length || next.from + next.updates.length < was.from) return next
+  const before = was.updates.slice(0, Math.max(0, next.from - was.from))
+  const updates = next.updates.map((u, i) => {
+    const same = was.updates[next.from + i - was.from]
+    return u.cut && same && !same.cut ? same : u
+  })
+  return { from: Math.min(was.from, next.from), updates: [...before, ...updates] }
+}
+
+/**
+ * among sets what came into a turn where it came among what its agent wrote,
+ * which keeps its order: each before the first text written after it, and
+ * what has no time after them all.
+ */
+export function among<T extends { at?: string }>(texts: readonly T[], others: readonly T[]): T[] {
+  const time = (x: T) => (x.at ? Date.parse(x.at) : Number.POSITIVE_INFINITY)
+  const left = [...others].sort((a, b) => (time(a) < time(b) ? -1 : time(a) > time(b) ? 1 : 0))
+  const all: T[] = []
+  for (const text of texts) {
+    while (left[0] && text.at && time(left[0]) <= time(text)) all.push(left.shift() as T)
+    all.push(text)
+  }
+  return [...all, ...left]
+}
 
 /** How long a turn took, or has run as far as it wrote, in ms, where tmag says. */
 export function took(t: Turn): number | undefined {
@@ -78,16 +115,4 @@ export function lasted(ms: number): string {
   const m = Math.floor(s / 60)
   if (m < 60) return `${m}m`
   return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`
-}
-
-/** How many updates a turn's agent wrote, in words: "" for none. */
-export function counted(t: Turn): string {
-  const n = updateCount(t)
-  return n ? `${n} update${n === 1 ? '' : 's'}` : ''
-}
-
-/** What a turn that ended says of its way to its reply, the parts known: how long it took, how many updates it wrote. */
-export function course(t: Turn): string[] {
-  const ms = took(t)
-  return [ms === undefined ? '' : lasted(ms), counted(t)].filter(Boolean)
 }

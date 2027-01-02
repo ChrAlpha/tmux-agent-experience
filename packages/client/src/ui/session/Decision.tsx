@@ -19,7 +19,7 @@ import {
 } from '../../requests'
 import { hash, type View } from '../../route'
 import { go, nextAfter, reviewing, route, title } from '../../store'
-import { agentName, asOf, can } from '../../view'
+import { agentName, asOf, can, hostNow } from '../../view'
 import { wide } from '../frame'
 import { mod, useChords, useKeys } from '../keys'
 import { Button, IconButton } from '../kit/Button'
@@ -35,8 +35,9 @@ import { onward } from './review'
 /** A decision the person made from this page, which the turn it was made in keeps as a line. */
 export interface Trace {
   request: string
-  /** The turn the session ran as the person decided. */
+  /** The turn the session ran as the person decided, and when by its computer's clock. */
   turn: string | undefined
+  at: string
   allow: boolean
   /** What became of it, as the page said it. */
   done: string
@@ -139,6 +140,7 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
     const trace: Trace = {
       request: r.id,
       turn: s.turn,
+      at: new Date(hostNow(c.pulse.peek().value, Date.now())).toISOString(),
       allow: decision === 'allow',
       done,
       ...(permission(r) ? { what: { tool: l.kind, detail: l.detail, code: l.code } } : {}),

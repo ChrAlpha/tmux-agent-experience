@@ -443,7 +443,13 @@ describe('step', () => {
         { tool: 'Task', since: at(2 * 60_000), agent: 'sub' },
       ],
     })
-    expect(step(viewOf(s), s, p, true, received)).toEqual({ text: 'Bash 4m +1', kind: 'call', ms: 4 * 60_000 })
+    expect(step(viewOf(s), s, p, true, received)).toEqual({
+      text: 'Bash 4m +1',
+      kind: 'call',
+      ms: 4 * 60_000,
+      tool: 'Bash',
+      more: 1,
+    })
     // Twenty seconds later by the page, on the computer's clock.
     expect(step(viewOf(s), s, p, true, received + 20_000)?.text).toBe('Bash 4m +1')
     // A clock that ticks behind the read counts from the read.

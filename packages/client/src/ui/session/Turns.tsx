@@ -1,186 +1,53 @@
-import type { ComponentChildren, Ref } from 'preact'
+import type { ComponentChildren } from 'preact'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { type Computer, lastTurns } from '../../computer'
-import type { Prompt, Session, Turn, Update } from '../../contract'
-import { explain, outcome } from '../../explain'
+import type { Prompt, Session, Turn } from '../../contract'
+import { explain } from '../../explain'
 import { snippet, unprompted } from '../../places'
-import { hash } from '../../route'
-import { now, title, whereIs } from '../../store'
-import { counted, course, cursor, lasted, running, shown as shownOf, took, updateCount } from '../../turns'
-import {
-  ago,
-  clock,
-  cut,
-  failure,
-  find,
-  hostNow,
-  paneOf,
-  run,
-  span,
-  status,
-  step,
-  stoppable,
-  unwritten,
-} from '../../view'
+import { title, whereIs } from '../../store'
+import { cursor, lasted, running, shown as shownOf, took } from '../../turns'
+import { cut, failure, find, unwritten } from '../../view'
 import { isRead } from '../changes/Changes'
 import { totals } from '../changes/files'
 import { wide } from '../frame'
 import { Button, IconButton } from '../kit/Button'
-import { useSecond } from '../kit/clock'
 import { cls } from '../kit/cls'
 import { CopyLabel, showCopied } from '../kit/copy'
 import { Fold } from '../kit/Fold'
 import { Glyph } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
-import { Meta } from '../kit/Meta'
 import { say } from '../kit/say'
 import { Tag } from '../kit/Tag'
-import { Called, worksOn } from '../naming'
+import { Called } from '../naming'
 import { Ask } from './Ask'
 import type { Decisions, Trace } from './Decision'
+import { type Hold, useFollow } from './follow'
 import { Markdown } from './Markdown'
 import { byAgent, sender } from './sender'
+import { Cursor, Worked, Writing } from './Way'
 
 // newest is what of the turns the person reads first: what the bar
-// decides, what else the session asks, a prompt on its way, what the turn
-// that runs does, else the last turn.
+// decides, what else the session asks, a prompt on its way, the end of what
+// a working session writes, else the last turn.
 const newest = (doc: HTMLElement) =>
   doc.querySelector('.ask.is-sel') ??
   doc.querySelector('.asks') ??
   doc.querySelector('.p.is-sent') ??
-  doc.querySelector('.progress') ??
+  doc.querySelector('.cursor') ??
   [...doc.querySelectorAll(':scope > section.turn')].at(-1) ??
   null
-
-/**
- * follow brings the newest of what the turns show into view as the person
- * reads them: all of it, at the end, where it fits the room above the
- * island, else from its top; with no unit, the end. It moves only while
- * the person follows: they have not touched what scrolls since it last
- * moved, or they are at its end; `now` moves it whatever they did, as after
- * they sent something.
- */
-type Follow = (unit?: Element | null, now?: boolean) => void
-
-/**
- * hold keeps where an element shows, as the person scrolls, until what is
- * above it changes; it gives the way to put it back there once that
- * changed, which leaves what shows to the person.
- */
-type Hold = (unit: Element | null | undefined) => () => void
-
-/** The least room, in px, that what scrolls keeps between its end and the island. */
-const clear = 20
-
-// useFollow keeps what scrolls on the newest of what it shows. Nothing the
-// page lays out depends on where it is scrolled to, so that scrolling
-// never moves what it scrolls under. What it last brought into view stays
-// there, as what it shows grows or its room changes, until the person
-// touches it; at its end it stays at its end as its room changes, as a
-// keyboard opens. What it brings into view, whether the person asked to see
-// it or not, is there at once.
-function useFollow(ref: { current: HTMLElement | null }) {
-  const unit = useRef<Element | null>(null)
-  const kept = useRef(true)
-  const atEnd = useRef(true)
-  const held = useRef<{ unit: Element; at: number } | null>(null)
-  const [away, setAway] = useState(false)
-  // offset is how far below the top of what scrolls an element shows.
-  const offset = (el: HTMLElement, u: Element) => u.getBoundingClientRect().top - el.getBoundingClientRect().top
-  const read = () => {
-    const el = ref.current
-    if (!el) return
-    const below = el.scrollHeight - el.scrollTop - el.clientHeight
-    atEnd.current = below < 2
-    // With no more than that room below, all of the end is in sight.
-    setAway(below > clear)
-    if (held.current) held.current.at = offset(el, held.current.unit)
-  }
-  // to is where what scrolls shows a unit as follow does, or the end where
-  // it is gone.
-  const to = (el: HTMLElement, u: Element | null) => {
-    const pad = getComputedStyle(el)
-    const over = Number.parseFloat(pad.paddingTop)
-    const under = Number.parseFloat(pad.paddingBottom)
-    const shown = u?.isConnected ? u : null
-    const top = shown ? shown.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop : 0
-    const end = el.scrollHeight - el.clientHeight
-    const fits = !shown || el.scrollHeight - under - top <= el.clientHeight - over - under
-    return fits ? end : Math.max(0, Math.min(end, top - over))
-  }
-  const place = (u: Element | null) => {
-    const el = ref.current
-    if (!el) return
-    el.scrollTop = to(el, u)
-    read()
-  }
-  const follow: Follow = (u = null, now = false) => {
-    if (!now && !kept.current && !atEnd.current) return
-    unit.current = u
-    kept.current = true
-    place(u)
-  }
-  // A browser may keep what shows in place itself as what is above it
-  // changes, or not: where the element shows says how far to scroll.
-  const hold: Hold = (u) => {
-    const el = ref.current
-    if (!el || !u) return () => {}
-    const h = { unit: u, at: offset(el, u) }
-    held.current = h
-    return () => {
-      if (held.current !== h) return
-      held.current = null
-      if (!u.isConnected) return
-      kept.current = false
-      el.scrollTop += offset(el, u) - h.at
-      read()
-    }
-  }
-  const latest = useRef({ place, read })
-  latest.current = { place, read }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: it observes the one element it was given for as long as it lives
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const resized = new ResizeObserver((entries) => {
-      if (atEnd.current && entries.some((e) => e.target === el)) latest.current.place(null)
-      else if (kept.current) latest.current.place(unit.current)
-      else latest.current.read()
-    })
-    const observe = () => {
-      resized.disconnect()
-      resized.observe(el)
-      for (const child of el.children) resized.observe(child)
-    }
-    observe()
-    const replaced = new MutationObserver(observe)
-    replaced.observe(el, { childList: true })
-    // The person's own touch lets go of what the page kept in view.
-    const touched = () => {
-      kept.current = false
-    }
-    const touches = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
-    for (const t of touches) el.addEventListener(t, touched, { passive: true })
-    return () => {
-      replaced.disconnect()
-      resized.disconnect()
-      for (const t of touches) el.removeEventListener(t, touched)
-    }
-  }, [])
-  return { follow, hold, away, read }
-}
 
 // Turns are a session's turns as a document: its last turns, and those
 // before them the person asked for, a page at a time, from its top, which
 // says where there are more: what each was given and what it answered,
 // the latest whole and those before it a line each until the person opens
-// one; then what the session does now, in the turn it runs: what it works
-// on, what its agent wrote last on the way, what it asks; what the person
-// decided from here; and what the page sent it that the turns do not show
-// yet. It opens at the start of its last turn where that is longer than
-// the room, else at its end, and follows what is newest while the person
-// does. What comes in as the person reads is simply there, as what showed
-// with the page is.
+// one; then the turn it runs, as far as it is written: what its agent wrote
+// on its way, with what it was given and what the person decided from here
+// meanwhile, and what the page sent it that the turns do not show yet, each
+// where it came; and at its end that it works, or what it asks. It opens at
+// the start of its last turn where that is longer than the room, else at its
+// end, and follows what is newest while the person does. What comes in as
+// the person reads is simply there, as what showed with the page is.
 export function Turns({
   c,
   id,
@@ -287,13 +154,11 @@ export function Turns({
   const runs = all ? running(s, last) : undefined
   // What the session asks, while it does.
   const asking = !!s && s.state !== 'working' && (d.open.length > 0 || d.gone)
-  // What the session does now, what it works on in the turn it runs or
-  // what it asks, ends the turns, whether or not they show its turn yet,
-  // what its agent wrote last on the way between them.
+  // That the session works, or what it asks, ends the turns, whether or not
+  // they show its turn yet.
   const working = s?.state === 'working'
-  const doing = [
-    working && <Progress key="progress" c={c} id={id} s={s} screen={screen} />,
-    runs?.updates?.length && <Latest key={`latest-${runs.id}`} c={c} id={id} turn={runs} hold={hold} />,
+  const end = [
+    working && <Cursor key="cursor" c={c} s={s} screen={screen} />,
     s && asking && <Asks key="asks" c={c} s={s} d={d} />,
   ].filter((part) => !!part)
 
@@ -360,10 +225,11 @@ export function Turns({
             c={c}
             id={id}
             s={s}
-            prompts={turn.prompts}
+            turn={turn}
             pending={pending}
             traces={[...traces, ...loose]}
-            doing={doing}
+            end={end}
+            hold={hold}
           />
         ) : (
           <Section
@@ -372,10 +238,10 @@ export function Turns({
             id={id}
             s={s}
             turn={turn}
-            prompts={turn.prompts}
             traces={traces}
             last={turn === last}
             toChanges={toChanges}
+            hold={hold}
             folded={i < first ? !opened.has(turn.id) : undefined}
             open={() => setOpened(new Set(opened).add(turn.id))}
           />
@@ -395,16 +261,7 @@ export function Turns({
   const alone = !runs && (pending.length > 0 || loose.length > 0 || working || asking)
   if (alone)
     parts.push(
-      <Section
-        key={`tail-${tail.n}`}
-        c={c}
-        id={id}
-        s={s}
-        prompts={[]}
-        pending={pending}
-        traces={loose}
-        doing={doing}
-      />,
+      <Section key={`tail-${tail.n}`} c={c} id={id} s={s} pending={pending} traces={loose} end={end} hold={hold} />,
     )
   if (unread)
     parts.push(
@@ -432,47 +289,75 @@ export function Turns({
   )
 }
 
-// Section is a turn in the turns: what it was given, with what the page
-// sent that it is given next; what the person decided in it; and what it
-// does now while it runs, or how it ended. One before the last that ended
-// is a line until the person opens it, which opens into the turn. With no
-// turn, it is what follows the turns read.
+// Section is a turn in the turns: what it was given, what the person decided
+// in it, and how it ended. While it runs, what came after it began stands
+// among what its agent writes, where it came, and under that whether it
+// works or what it asks. One before the last that ended is a line until the
+// person opens it, which opens into the turn. With no turn, it is what
+// follows the turns read.
 function Section({
   c,
   id,
   s,
   turn,
-  prompts,
-  pending,
+  pending = [],
   traces,
-  doing,
+  end,
   last = false,
   toChanges,
+  hold,
   folded,
   open,
 }: {
   c: Computer
   id: string
   s: Session | undefined
-  /** The turn, where it ended. */
   turn?: Turn
-  prompts: readonly Prompt[]
   pending?: readonly Pending[]
   traces: readonly Trace[]
-  /** What the session does now, in the turn it runs. */
-  doing?: ComponentChildren[]
+  /** What ends the turns, in the turn that runs or after those read: that the session works, or what it asks. */
+  end?: ComponentChildren[]
   last?: boolean
   toChanges?: () => void
+  hold: Hold
   /** Whether it shows as a line, where it is one before the last that ended. */
   folded?: boolean
   open?: () => void
 }) {
+  // What the page sent takes the place, and the element, of the prompt the
+  // turn shows once it does, so that it stays where it is as it goes, is
+  // sent and shows in its turn.
+  const prompts = [
+    ...(turn?.prompts ?? []).map((p) => ({ p: known(c, id, p), sent: undefined })),
+    ...pending.map(({ text, sent }) => ({ p: { text } as Prompt, sent })),
+  ].map(({ p, sent }, j) => ({
+    key: `prompt-${j}`,
+    at: p.at,
+    // Where the transcript says no time, it stands with what began the turn.
+    midway: j > 0 && (!!p.at || !!sent),
+    // biome-ignore lint/suspicious/noArrayIndexKey: a turn's prompts only grow at its end, by what the page sent
+    node: <Said key={`prompt-${j}`} c={c} s={s} p={p} mid={j > 0} sent={sent} />,
+  }))
+  const decided = traces.map((t) => ({ key: t.request, at: t.at, node: <Decided key={t.request} t={t} /> }))
+  const runs = end && turn
   const whole = [
     <div key="band" class="band">
-      <Prompts c={c} s={s} prompts={prompts} pending={pending} />
+      {(runs ? prompts.filter((p) => !p.midway) : prompts).map((p) => p.node)}
     </div>,
-    ...traces.map((t) => <Decided key={t.request} t={t} />),
-    doing ?? (turn && <Ended key="ended" c={c} id={id} s={s} turn={turn} last={last} toChanges={toChanges} />),
+    runs ? (
+      <Writing
+        key="writing"
+        c={c}
+        id={id}
+        turn={turn}
+        asides={[...prompts.filter((p) => p.midway), ...decided]}
+        hold={hold}
+      />
+    ) : (
+      decided.map((d) => d.node)
+    ),
+    end ??
+      (turn && <Ended key="ended" c={c} id={id} s={s} turn={turn} last={last} toChanges={toChanges} hold={hold} />),
   ]
   return (
     <section class={cls('turn', folded && 'is-folded')}>
@@ -494,35 +379,6 @@ function Section({
 interface Pending {
   text: string
   sent: 'ended' | 'runs' | 'sending'
-}
-
-// Prompts are what a turn was given, in the order it was given them, and
-// what the page sent that it is given next: each of those takes the place,
-// and the element, of the prompt the turn shows once it does, so that it
-// stays where it is as it goes, is sent and shows in its turn.
-function Prompts({
-  c,
-  s,
-  prompts,
-  pending = [],
-}: {
-  c: Computer
-  s: Session | undefined
-  prompts: readonly Prompt[]
-  pending?: readonly Pending[]
-}) {
-  const all = [
-    ...prompts.map((p) => ({ p, sent: undefined })),
-    ...pending.map(({ text, sent }) => ({ p: { text }, sent })),
-  ]
-  return (
-    <>
-      {all.map(({ p, sent }, j) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a turn's prompts only grow at its end, by what the page sent
-        <Said key={j} c={c} s={s} p={p} mid={j > 0} sent={sent} />
-      ))}
-    </>
-  )
 }
 
 // Decided is what the person decided from this page in a turn, a quiet
@@ -558,6 +414,12 @@ function Asks({ c, s, d }: { c: Computer; s: Session; d: Decisions }) {
     </div>
   )
 }
+
+// known is a prompt as the page knows who wrote it: Claude Code takes what
+// the person sends while it works from its inbox, where its transcript tells
+// them from no other peer, but the page knows what it sent.
+const known = (c: Computer, id: string, p: Prompt): Prompt =>
+  p.from === 'peer' && !sender(p.text) && c.wrote(id, p.text) ? { ...p, from: undefined } : p
 
 // Who is what an eyebrow over a prompt says of who wrote it: the person,
 // the agent that sent it, by what the page calls its session, or a
@@ -668,11 +530,11 @@ function Line({ c, s, turn, open }: { c: Computer; s: Session | undefined; turn:
   )
 }
 
-// Ended is how a turn ended: what the agent answered, or that it answered
-// nothing, as when the person stopped it; why it failed, where it did; and
-// under it, in a row, what the person does with the reply, how the turn
-// went, whose updates open as a timeline under the row, and after the last
-// the way to what its directory changed.
+// Ended is how a turn ended: how long its agent worked, which opens what it
+// wrote on its way; what it answered, or that it answered nothing, as when
+// the person stopped it; why it failed, where it did; and under it, in a
+// row, what the person does with the reply, and after the last the way to
+// what its directory changed.
 function Ended({
   c,
   id,
@@ -680,6 +542,7 @@ function Ended({
   turn,
   last,
   toChanges,
+  hold,
 }: {
   c: Computer
   id: string
@@ -687,14 +550,14 @@ function Ended({
   turn: Turn
   last: boolean
   toChanges?: () => void
+  hold: Hold
 }) {
   const failed = !!s && s.state === 'idle' && s.kind === 'error' && s.turn === turn.id
   const why = failed && s ? failure(s) : ''
   const reply = useReply(c, id, turn)
-  const way = useTimeline(c, id, turn)
-  const parts = course(turn)
   return (
     <>
+      <Worked c={c} id={id} turn={turn} hold={hold} />
       {turn.reply ? (
         <Markdown class="reply" src={reply.text} />
       ) : (
@@ -708,14 +571,8 @@ function Ended({
       )}
       <div class="turn-foot">
         {turn.reply && <ReplyActions reply={reply} last={last} />}
-        {parts.length > 0 && <Way t={way} parts={parts} />}
         {last && toChanges && s?.state === 'idle' && <ToChanges c={c} s={s} open={toChanges} />}
       </div>
-      <Fold open={way.open}>
-        <div class="updates">
-          <Timeline updates={way.updates} />
-        </div>
-      </Fold>
     </>
   )
 }
@@ -743,139 +600,6 @@ function ToChanges({ c, s, open }: { c: Computer; s: Session; open: () => void }
       </span>{' '}
       → Changes
     </Button>
-  )
-}
-
-// useTimeline says whether the updates of a turn show as a timeline, and
-// which: opening it reads the turn whole, since a read of the turns cuts
-// each update and does not say so, and reads it again while it shows as a
-// turn that runs writes more.
-function useTimeline(c: Computer, id: string, turn: Turn) {
-  const [open, setOpen] = useState(false)
-  const [whole, setWhole] = useState<readonly Update[]>()
-  const [reading, setReading] = useState(false)
-  const count = updateCount(turn)
-  const readWhole = () => {
-    setReading(true)
-    return c
-      .wholeTurn(id, turn.id)
-      .then(
-        (w) => {
-          if (w) setWhole(w.updates ?? [])
-          return true
-        },
-        (e) => {
-          say(explain(e), true)
-          return false
-        },
-      )
-      .finally(() => setReading(false))
-  }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: it reads again only as the turn writes more
-  useEffect(() => {
-    if (open && whole && whole.length < count) void readWhole()
-  }, [open, count])
-  const toggle = () => {
-    if (reading) return
-    if (open || !turn.id) setOpen(!open)
-    else void readWhole().then((read) => read && setOpen(true))
-  }
-  return { open, reading, count, updates: whole ?? turn.updates ?? [], toggle }
-}
-
-type TimelineState = ReturnType<typeof useTimeline>
-
-// Timeline is the updates of a turn, oldest first, each under the time its
-// agent wrote it, where tmag says.
-function Timeline({ updates }: { updates: readonly Update[] }) {
-  return (
-    <ol class="tl">
-      {updates.map((u, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a turn's updates only grow at its end
-        <Step key={i} u={u} />
-      ))}
-    </ol>
-  )
-}
-
-// Step is an update in a timeline.
-function Step({ u }: { u: Update }) {
-  return (
-    <li class="up">
-      {u.at && (
-        <time class="up-at num" dateTime={u.at}>
-          {clock(Date.parse(u.at))}
-        </time>
-      )}
-      <Markdown class="up-text" src={u.text} />
-    </li>
-  )
-}
-
-// Latest is what the agent of a turn that runs wrote last on its way to
-// its reply, a few lines of it; under it, how long ago by the computer's
-// clock and how many updates it wrote, the way to all of them, which show
-// over it as a timeline, the way staying where the person found it.
-function Latest({ c, id, turn, hold }: { c: Computer; id: string; turn: Turn; hold: Hold }) {
-  const t = useTimeline(c, id, turn)
-  const way = useRef<HTMLButtonElement>(null)
-  // Once the timeline opens or closes, the way goes back where it was.
-  const put = useRef<{ open: boolean; put?: () => void }>({ open: t.open })
-  useLayoutEffect(() => {
-    if (put.current.open === t.open) return
-    put.current.put?.()
-    put.current = { open: t.open }
-  })
-  const latest = turn.updates?.at(-1)
-  if (!latest) return null
-  const age = latest.at ? ago(latest.at, hostNow(c.pulse.value.value, now.value)) : ''
-  return (
-    <div class="updates is-live">
-      {t.open ? <Timeline updates={t.updates} /> : <Markdown class="up-text is-clamped" src={latest.text} />}
-      <Way
-        t={t}
-        parts={[age, counted(turn)]}
-        way={way}
-        toggle={() => {
-          put.current.put = hold(way.current)
-          t.toggle()
-        }}
-      />
-    </div>
-  )
-}
-
-// Way is the quiet line under what a turn's agent wrote on its way, or
-// after a reply, that says how the turn goes or went, the parts tmag says:
-// how long it took and how many updates its agent wrote. It opens the
-// updates its agent wrote as a timeline, read whole: wherever an update
-// shows in part, the way to all of it is beside it. A line of text where
-// it wrote none.
-function Way({
-  t,
-  parts,
-  way,
-  toggle = t.toggle,
-}: {
-  t: TimelineState
-  parts: string[]
-  way?: Ref<HTMLButtonElement>
-  toggle?: () => void
-}) {
-  const text = <Meta class="course-text num" parts={parts} />
-  if (!t.count) return <p class="course-line">{text}</p>
-  return (
-    <button
-      ref={way}
-      type="button"
-      class="course-line"
-      aria-expanded={t.open}
-      aria-busy={t.reading || undefined}
-      onClick={toggle}
-    >
-      {t.reading ? 'Reading…' : text}
-      <Icon name="chev-d" size="sm" />
-    </button>
   )
 }
 
@@ -954,86 +678,5 @@ function ReplyActions({ reply, last }: { reply: ReturnType<typeof useReply>; las
         </Button>
       )}
     </>
-  )
-}
-
-// elapsed is how long a state has lasted, to the second while short.
-function elapsed(since: string | undefined, at: number): string {
-  const s = Math.max(0, Math.floor((at - Date.parse(since ?? '')) / 1000))
-  if (!Number.isFinite(s)) return ''
-  if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`
-  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
-}
-
-// Progress is what a working session does, in the turn it works on or in
-// the background tasks a turn left running as it ended, in a row: what it
-// says it works on, as its pane's title says, the call it runs, and for how
-// long; where a pane shows it, the row opens its screen; and the way to stop
-// a turn that runs. Where tmag has heard nothing from it for long, with no
-// tool running, it says so, as the guess it is.
-function Progress({ c, id, s, screen }: { c: Computer; id: string; s: Session; screen: (() => void) | undefined }) {
-  const at = useSecond(true)
-  const pulse = c.pulse.value.value
-  const said = worksOn(c, s, !!screen)
-  const doing = step(c.view.value, s, pulse, c.live.value, at)
-  const quiet = doing?.kind === 'quiet'
-  const call = doing && !quiet ? doing.text : run(pulse, s)?.calls.at(-1)?.tool
-  const [stopping, setStopping] = useState(false)
-  const stop = () => {
-    setStopping(true)
-    c.act({ verb: 'interrupt', target: id })
-      .then(
-        () => say('Interrupt sent'),
-        (e) => say(outcome(e, 'interrupt', s), true),
-      )
-      .finally(() => setStopping(false))
-  }
-  const line = (
-    <>
-      <span class="pr-tool">{said || status(s)}</span>
-      {call && (
-        <>
-          <span class="pr-sep">·</span>
-          <span class="pr-detail">{call}</span>
-        </>
-      )}
-      <span class="pr-sep">·</span>
-      <span class="pr-time num">{elapsed(s.since, at)}</span>
-    </>
-  )
-  return (
-    <div class={cls('progress', quiet && 'is-quiet')}>
-      <Glyph kind={quiet ? 'quiet' : 'working'} label={false} />
-      {screen && paneOf(c.view.value, s) ? (
-        <a
-          class="pr-line"
-          href={hash({ name: 'session', at: c.name, id, view: 'screen' })}
-          title="Open its screen"
-          onClick={(e) => {
-            e.preventDefault()
-            screen()
-          }}
-        >
-          <span class="pr-text">{line}</span>
-          <Icon name="chev-r" size="sm" class="i-dim" />
-        </a>
-      ) : (
-        <span class="pr-line">
-          <span class="pr-text">{line}</span>
-        </span>
-      )}
-      {stoppable(s) && (
-        <Button size="sm" icon="stop" class="pr-stop" busy={stopping} disabled={!c.live.value} onClick={stop}>
-          Stop
-        </Button>
-      )}
-      {quiet && doing && (
-        <p class="pr-note">
-          tmag has heard nothing from it for {span(doing.ms, true)} and no tool runs. It may be thinking, or asking
-          something on its screen that tmag cannot see.
-        </p>
-      )}
-    </div>
   )
 }

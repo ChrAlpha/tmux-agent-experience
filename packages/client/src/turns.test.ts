@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { Session, Turn } from './contract'
 import {
+  among,
   carry,
-  counted,
-  course,
   cursor,
+  type Held,
+  held,
   lasted,
   lastWord,
+  merged,
   none,
   paged,
   running,
   shown,
   took,
-  updateCount,
 } from './turns'
 
 // turn is a turn by its number, as a read gives it.
@@ -168,20 +169,44 @@ describe('a turn that ended', () => {
     expect(lasted(125 * 60_000)).toBe('2h 5m')
   })
 
-  it('counts the updates a read left out', () => {
-    expect(updateCount(turn(1))).toBe(0)
-    expect(updateCount(turn(1, { updates: [{ text: 'a' }, { text: 'b' }], earlier_updates: 5 }))).toBe(7)
-    expect(counted(turn(1, { updates: [{ text: 'a' }, { text: 'b' }], earlier_updates: 5 }))).toBe('7 updates')
-    expect(counted(turn(1, { updates: [{ text: 'a' }] }))).toBe('1 update')
-    expect(counted(turn(1))).toBe('')
+  it('keeps what it held of the updates a later read leaves out or cuts', () => {
+    const wrote = (...texts: string[]) => texts.map((text) => ({ text }))
+    const texts = (h: Held) => h.updates.map((u) => u.text)
+    const first = merged(undefined, held(turn(1, { updates: wrote('a', 'b', 'c') })))
+    expect(first).toEqual({ from: 0, updates: wrote('a', 'b', 'c') })
+    // The next read leaves the first two out, and gives one more.
+    const next = merged(first, held(turn(1, { updates: wrote('c', 'd'), earlier_updates: 2 })))
+    expect([next.from, texts(next)]).toEqual([0, ['a', 'b', 'c', 'd']])
+    // One that does not follow on from what it held is all it holds.
+    const gap = merged(first, held(turn(1, { updates: wrote('y', 'z'), earlier_updates: 7 })))
+    expect([gap.from, texts(gap)]).toEqual([7, ['y', 'z']])
+    // The turn read whole gives those left out, which then stay whole.
+    const cut = held(turn(1, { updates: [{ text: 'lon…', cut: true }], earlier_updates: 1 }))
+    const whole = merged(cut, held(turn(1, { updates: wrote('a', 'long') })))
+    expect(whole).toEqual({ from: 0, updates: wrote('a', 'long') })
+    expect(merged(whole, cut)).toEqual({ from: 0, updates: wrote('a', 'long') })
+    // What it wrote last goes once it is the reply.
+    expect(texts(merged(first, held(turn(1, { updates: wrote('a', 'b'), reply: 'c' }))))).toEqual(['a', 'b'])
   })
 
-  it('says how long it took and how many updates it wrote, the parts tmag says', () => {
-    const times = { since: '2026-12-09T10:00:00Z', until: '2026-12-09T10:23:30Z' }
-    const updates = [{ text: 'a' }, { text: 'b' }]
-    expect(course(turn(1, { ...times, updates, earlier_updates: 5 }))).toEqual(['23m', '7 updates'])
-    expect(course(turn(1, { updates: [{ text: 'a' }] }))).toEqual(['1 update'])
-    expect(course(turn(1, times))).toEqual(['23m'])
-    expect(course(turn(1))).toEqual([])
+  it('sets what came into a turn where it came among what its agent wrote', () => {
+    const at = (key: string, m?: number) => ({
+      key,
+      ...(m === undefined ? {} : { at: new Date(m * 60_000).toISOString() }),
+    })
+    const order = (...of: [{ key: string; at?: string }[], { key: string; at?: string }[]]) =>
+      among(...of).map((x) => x.key)
+    const texts = [at('a', 1), at('b', 5), at('c', 9)]
+    expect(order(texts, [])).toEqual(['a', 'b', 'c'])
+    expect(order(texts, [at('sending'), at('allowed', 7), at('asked', 3)])).toEqual([
+      'a',
+      'asked',
+      'b',
+      'allowed',
+      'c',
+      'sending',
+    ])
+    // What the agent wrote keeps its order, and with no time has nothing set before it.
+    expect(order([at('a'), at('b')], [at('asked', 3)])).toEqual(['a', 'b', 'asked'])
   })
 })

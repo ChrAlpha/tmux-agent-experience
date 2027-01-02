@@ -57,8 +57,9 @@ appearance, reduced motion and forced colours.
     worktree and directory of a repository is one project), with a way to
     start another agent there; by **Team**, each agent that started others
     with those it started; or by **Computer**, each with how it answers. While a session works, its row
-    says the tool it has run for a minute or more, and, in a line of its
-    own, what its agent last wrote on its way to its reply.
+    says what its agent wrote last on its way to its reply, or, until it
+    wrote something, where it runs and the tool it has run for a minute or
+    more.
   - Then **Left behind**: the places agents ran in lately that none runs in
     now, one per worktree, with when one last ran there and how many files
     tracked there it changed and did not commit, as work it left half done.
@@ -89,14 +90,16 @@ appearance, reduced motion and forced colours.
     reply: Show all unfolds the rest of one it cut under where you read,
     and Copy takes it whole. A session opens at the start of its last turn
     where that turn is longer than the screen, else at the end, and a
-    button goes to the end while you read elsewhere. While a turn runs, a
-    line of what the agent says it works on, for how long, and the tool it
-    has run for a minute or more, which opens its screen, with Stop; under
-    it, what the agent last wrote on its way to its reply, over how long
-    ago and how many updates it wrote, which open all of them as written,
-    each at its time. A turn that ended says after its reply how long it
-    took and how many updates its agent wrote, which open the same way. A
-    turn that ended while the page showed it to you is seen.
+    button goes to the end while you read elsewhere. While a turn runs, it
+    is a document its agent still writes: what it writes on its way to its
+    reply, as Markdown, with what you or another agent sent it and what you
+    decided meanwhile where each came. A cursor at its end says for how
+    long it has worked, and, where one thing says why it writes nothing
+    now, that: a tool it has run for a minute or more, an agent it waits
+    for, or, as a guess, that it may ask something on its screen, which
+    opens from there. Once the turn ended, its reply takes that place,
+    under how long the agent worked, which opens what it wrote on its way.
+    A turn that ended while the page showed it to you is seen.
   - **Screen**: what the pane that shows the session shows, in its
     terminal's colours, with keys to answer what it asks there (a trust
     dialog, a login, a menu) and a line over them for what to type: tmag
@@ -130,7 +133,8 @@ appearance, reduced motion and forced colours.
   each time it comes to another request, so a tap meant for what was there
   decides nothing. One the page can no longer answer says so, and opens
   the screen where the agent still asks. Otherwise the foot is the box to
-  prompt it, which sends your review of its changes with what you type.
+  prompt it, which sends your review of its changes with what you type,
+  with Stop beside it while a turn runs.
 - **Keys**: with a keyboard, `n` goes on to the next session that needs
   you; `j` and `k` go down and up the list, opening each session beside it,
   or on a phone to each row, which Enter opens; `c` starts an agent, `[`

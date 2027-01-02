@@ -13,7 +13,7 @@ import { agentName, run } from '../view'
 // worksOn is what a session says it works on: the title its agent gave its
 // pane, as the page last read its screen where it reads one, else as the
 // list of what sessions run last said.
-export const worksOn = (c: Computer, s: Session, screen: boolean): string | undefined =>
+const worksOn = (c: Computer, s: Session, screen: boolean): string | undefined =>
   (screen ? c.screenOf(s.id).value.value?.title : undefined) || run(c.pulse.value.value, s)?.title
 
 // asked is the first line of what a turn was asked, without the line tmag
