@@ -124,7 +124,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The rule belongs to each prompt, as the sender may change mid-turn. */
   .band {
     display: grid;
     gap: var(--s-2);
@@ -134,13 +133,9 @@
   }
   .p {
     min-width: 0;
-    padding: var(--s-3) var(--spine) var(--s-3) calc(var(--spine) - 2px);
-    border-left: 2px solid var(--line-strong);
+    padding: var(--s-3) var(--spine);
     border-radius: var(--r-2);
     background: var(--prompt-tint);
-  }
-  .p.is-from {
-    border-left-color: var(--text-3);
   }
   .p-tag {
     display: flex;
