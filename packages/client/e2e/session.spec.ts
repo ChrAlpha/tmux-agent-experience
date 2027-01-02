@@ -1177,11 +1177,13 @@ test('leaves a turn as it was written to the person who reads it as it ends, and
       async (route) => {
         const res = await route.fetch()
         const doc = await res.json()
-        for (const turn of doc.turns ?? []) if (held) turn.reply = ''
+        const last = doc.turns?.at(-1)
+        if (last && held) last.reply = ''
         await route.fulfill({ response: res, json: doc })
       },
     )
     await page.goto(`/#/s/${id}`)
+    const last = page.locator('section.turn').last()
     await prompt(page, 'sleep reading the parser')
     await expect(page.locator('.doc .way-text')).toHaveText(['reading the parser'], { timeout: 20_000 })
     await prompt(page, Array.from({ length: 60 }, (_, i) => `line ${i} of what else to read`).join('\n'))
@@ -1194,14 +1196,14 @@ test('leaves a turn as it was written to the person who reads it as it ends, and
     await expect.poll(top).toBeLessThan(0)
     const was = await top()
     tmux('send-keys', '-t', 'main:read', '/end', 'Enter')
-    await expect(page.locator('.doc .marker')).toHaveText('No reply', { timeout: 20_000 })
+    await expect(last.locator('.marker')).toHaveText('No reply', { timeout: 20_000 })
     const stays = async () => {
       await expect(given.getByRole('button', { name: 'Show less' })).toHaveCount(1)
       expect(Math.abs((await top()) - was)).toBeLessThan(1)
     }
     await stays()
     held = false
-    await expect(page.locator('.doc .reply')).toHaveText('answered: sleep reading the parser', { timeout: 20_000 })
+    await expect(last.locator('.reply')).toHaveText('answered: sleep reading the parser', { timeout: 20_000 })
     await stays()
     // Folded, it leaves what the turn was given over how long it worked.
     const worked = page.locator('.doc button.worked')
@@ -1212,11 +1214,11 @@ test('leaves a turn as it was written to the person who reads it as it ends, and
     // One who follows has the reply in its place.
     held = true
     await prompt(page, 'sleep reading the docs')
-    await expect(page.locator('.doc .way-text')).toHaveText(['reading the docs'], { timeout: 20_000 })
+    await expect(last.locator('.way-text')).toHaveText(['reading the docs'], { timeout: 20_000 })
     tmux('send-keys', '-t', 'main:read', '/end', 'Enter')
-    await expect(page.locator('.doc .marker')).toHaveText('No reply', { timeout: 20_000 })
+    await expect(last.locator('.marker')).toHaveText('No reply', { timeout: 20_000 })
     held = false
-    await expect(page.locator('.doc .reply').last()).toHaveText('answered: sleep reading the docs', { timeout: 20_000 })
+    await expect(last.locator('.reply')).toHaveText('answered: sleep reading the docs', { timeout: 20_000 })
     await expect(page.locator('.doc .way')).toHaveCount(0)
   } finally {
     agent.stop()
