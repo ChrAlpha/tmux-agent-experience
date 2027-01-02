@@ -936,3 +936,36 @@ describe('keys', () => {
     expect(c.keysWait('s1')).toBe('stale')
   })
 })
+
+describe('what the page sent', () => {
+  it('is the one prompt that came of it, and no other of the same words', async () => {
+    const at = (m: number) => `2026-12-09T10:0${m}:00Z`
+    const ok = (m: number) => ({ text: 'ok', from: 'peer', at: at(m) })
+    let prompts = [{ text: 'go', at: at(0) }, ok(1)]
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input) =>
+      answer(
+        String(input).includes('/v2/act')
+          ? { schema: 'tmag/v2', seq: 1, via: 'inbox' }
+          : { schema: 'tmag/v2', turns: [{ id: 't1', prompts, reply: '' }] },
+      ),
+    )
+    vi.stubGlobal('fetch', fetch)
+    const c = new Computer({ name: '', credential }, hooks)
+    const ours = () => prompts.map((p) => c.sentAs('s1', 't1', p))
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(c.turnsOf('s1').value.value).toHaveLength(1))
+    const next = c.nextSend
+    await c.act({ verb: 'send', target: 's1', text: 'ok' })
+    expect(c.sentTo('s1').value.map((p) => p.id)).toEqual([next])
+    expect(ours()).toEqual([undefined, undefined])
+    prompts = [...prompts, ok(2)]
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(c.sentTo('s1').value).toEqual([]))
+    expect(ours()).toEqual([undefined, undefined, next])
+    // Another agent says the same later.
+    prompts = [...prompts, ok(3)]
+    c.loadTurns('s1')
+    await vi.waitFor(() => expect(c.turnsOf('s1').value.value?.[0]?.prompts).toHaveLength(4))
+    expect(ours()).toEqual([undefined, undefined, next, undefined])
+  })
+})

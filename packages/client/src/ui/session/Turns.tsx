@@ -5,7 +5,7 @@ import type { Prompt, Session, Turn } from '../../contract'
 import { explain } from '../../explain'
 import { snippet, unprompted } from '../../places'
 import { title, whereIs } from '../../store'
-import { cursor, lasted, running, shown as shownOf, took } from '../../turns'
+import { cursor, lasted, running, shown as shownOf, took, updateCount } from '../../turns'
 import { cut, failure, find, unwritten } from '../../view'
 import { isRead } from '../changes/Changes'
 import { totals } from '../changes/files'
@@ -21,19 +21,21 @@ import { Tag } from '../kit/Tag'
 import { Called } from '../naming'
 import { Ask } from './Ask'
 import type { Decisions, Trace } from './Decision'
-import { type Hold, useFollow } from './follow'
+import { type Reader, useFollow } from './follow'
 import { Markdown } from './Markdown'
 import { byAgent, sender } from './sender'
-import { Cursor, Worked, Writing } from './Way'
+import { Cursor, Way } from './Way'
 
 // newest is what of the turns the person reads first: what the bar
 // decides, what else the session asks, a prompt on its way, the end of what
-// a working session writes, else the last turn.
+// a working session writes, that the last turn ended without a reply, else
+// the last turn.
 const newest = (doc: HTMLElement) =>
   doc.querySelector('.ask.is-sel') ??
   doc.querySelector('.asks') ??
   doc.querySelector('.p.is-sent') ??
   doc.querySelector('.cursor') ??
+  doc.querySelector(':scope > section.turn:last-of-type:not(:has(> .reply)) > .marker') ??
   [...doc.querySelectorAll(':scope > section.turn')].at(-1) ??
   null
 
@@ -79,7 +81,7 @@ export function Turns({
   const sent = c.sentTo(id).value
   const pane = useRef<HTMLDivElement>(null)
   const doc = useRef<HTMLDivElement>(null)
-  const { follow, hold, away, read: scrolled } = useFollow(pane)
+  const { follow, reader, away, read: scrolled } = useFollow(pane)
   const turns = read.value
   const all = turns ? shownOf(earlier, turns) : undefined
   // Turns read before those shown come in over the first, which stays
@@ -94,8 +96,16 @@ export function Turns({
   })
   // The newest comes into view as it changes, where the person follows;
   // what the person just sent, or what they asked to see, whatever they read.
-  const was = useRef<{ unit: Element | null; sent: number; flying: boolean; request?: string; shown: number }>({
+  const was = useRef<{
+    unit: Element | null
+    wrote: number
+    sent: number
+    flying: boolean
+    request?: string
+    shown: number
+  }>({
     unit: null,
+    wrote: 0,
     sent: sent.length,
     flying: !!flying,
     request,
@@ -107,8 +117,9 @@ export function Turns({
     const unit = newest(t)
     const w = was.current
     const now = sent.length > w.sent || (!!flying && !w.flying) || request !== w.request || shown !== w.shown
-    const moved = unit !== w.unit
-    was.current = { unit, sent: sent.length, flying: !!flying, request, shown }
+    const wrote = working && runs ? runs.prompts.length + updateCount(runs) : 0
+    const moved = unit !== w.unit || wrote > w.wrote
+    was.current = { unit, wrote, sent: sent.length, flying: !!flying, request, shown }
     if (moved || now) follow(unit, now)
   })
   // What the transcript holds may lag what tmag reported, and no event
@@ -136,7 +147,7 @@ export function Turns({
   // they scroll.
   const more = () => {
     if (reading) return
-    paging.current = { head, put: hold(doc.current?.querySelector(':scope > .turn')) }
+    paging.current = { head, put: reader.hold(doc.current?.querySelector(':scope > .turn')) }
     setReading(true)
     c.loadEarlier(id)
       .catch((e) => say(explain(e), true))
@@ -144,8 +155,8 @@ export function Turns({
   }
 
   const pending: Pending[] = [
-    ...sent.map((p): Pending => ({ text: p.text, sent: p.ended === false ? 'runs' : 'ended' })),
-    ...(flying ? [{ text: flying, sent: 'sending' } as const] : []),
+    ...sent.map((p): Pending => ({ id: p.id, text: p.text, sent: p.ended === false ? 'runs' : 'ended' })),
+    ...(flying ? [{ id: c.nextSend, text: flying, sent: 'sending' } as const] : []),
   ]
   // The last turn read is the one that runs, or asks, unless tmag names
   // another, which the transcript does not show yet: what it does now
@@ -229,7 +240,7 @@ export function Turns({
             pending={pending}
             traces={[...traces, ...loose]}
             end={end}
-            hold={hold}
+            reader={reader}
           />
         ) : (
           <Section
@@ -241,7 +252,7 @@ export function Turns({
             traces={traces}
             last={turn === last}
             toChanges={toChanges}
-            hold={hold}
+            reader={reader}
             folded={i < first ? !opened.has(turn.id) : undefined}
             open={() => setOpened(new Set(opened).add(turn.id))}
           />
@@ -261,7 +272,7 @@ export function Turns({
   const alone = !runs && (pending.length > 0 || loose.length > 0 || working || asking)
   if (alone)
     parts.push(
-      <Section key={`tail-${tail.n}`} c={c} id={id} s={s} pending={pending} traces={loose} end={end} hold={hold} />,
+      <Section key={`tail-${tail.n}`} c={c} id={id} s={s} pending={pending} traces={loose} end={end} reader={reader} />,
     )
   if (unread)
     parts.push(
@@ -305,7 +316,7 @@ function Section({
   end,
   last = false,
   toChanges,
-  hold,
+  reader,
   folded,
   open,
 }: {
@@ -319,7 +330,7 @@ function Section({
   end?: ComponentChildren[]
   last?: boolean
   toChanges?: () => void
-  hold: Hold
+  reader: Reader
   /** Whether it shows as a line, where it is one before the last that ended. */
   folded?: boolean
   open?: () => void
@@ -328,36 +339,41 @@ function Section({
   // turn shows once it does, so that it stays where it is as it goes, is
   // sent and shows in its turn.
   const prompts = [
-    ...(turn?.prompts ?? []).map((p) => ({ p: known(c, id, p), sent: undefined })),
-    ...pending.map(({ text, sent }) => ({ p: { text } as Prompt, sent })),
-  ].map(({ p, sent }, j) => ({
-    key: `prompt-${j}`,
+    ...(turn?.prompts ?? []).map((p, j) => {
+      const ours = c.sentAs(id, turn?.id ?? '', p)
+      // Claude Code takes what the person sends while it works from its
+      // inbox, where its transcript tells them from no other peer.
+      return ours === undefined
+        ? { p, sent: undefined, key: `prompt-${p.at ?? j}` }
+        : { p: { ...p, from: undefined }, sent: undefined, key: `sent-${ours}` }
+    }),
+    ...pending.map(({ id: n, text, sent }) => ({ p: { text } as Prompt, sent, key: `sent-${n}` })),
+  ].map(({ p, sent, key }, j) => ({
+    key,
     at: p.at,
     // Where the transcript says no time, it stands with what began the turn.
     midway: j > 0 && (!!p.at || !!sent),
-    // biome-ignore lint/suspicious/noArrayIndexKey: a turn's prompts only grow at its end, by what the page sent
-    node: <Said key={`prompt-${j}`} c={c} s={s} p={p} mid={j > 0} sent={sent} />,
+    node: <Said key={key} c={c} s={s} p={p} mid={j > 0} sent={sent} />,
   }))
   const decided = traces.map((t) => ({ key: t.request, at: t.at, node: <Decided key={t.request} t={t} /> }))
-  const runs = end && turn
+  const runs = !!end && !!turn
   const whole = [
     <div key="band" class="band">
       {(runs ? prompts.filter((p) => !p.midway) : prompts).map((p) => p.node)}
     </div>,
-    runs ? (
-      <Writing
-        key="writing"
+    ...(runs ? [] : decided.map((d) => d.node)),
+    turn && (
+      <Way
+        key="way"
         c={c}
         id={id}
         turn={turn}
-        asides={[...prompts.filter((p) => p.midway), ...decided]}
-        hold={hold}
+        live={runs}
+        asides={runs ? [...prompts.filter((p) => p.midway), ...decided] : undefined}
+        reader={reader}
       />
-    ) : (
-      decided.map((d) => d.node)
     ),
-    end ??
-      (turn && <Ended key="ended" c={c} id={id} s={s} turn={turn} last={last} toChanges={toChanges} hold={hold} />),
+    end ?? (turn && <Ended key="ended" c={c} id={id} s={s} turn={turn} last={last} toChanges={toChanges} />),
   ]
   return (
     <section class={cls('turn', folded && 'is-folded')}>
@@ -377,6 +393,7 @@ function Section({
 
 /** A prompt the page sent that the turns do not show yet, and how it fares. */
 interface Pending {
+  id: number
   text: string
   sent: 'ended' | 'runs' | 'sending'
 }
@@ -414,12 +431,6 @@ function Asks({ c, s, d }: { c: Computer; s: Session; d: Decisions }) {
     </div>
   )
 }
-
-// known is a prompt as the page knows who wrote it: Claude Code takes what
-// the person sends while it works from its inbox, where its transcript tells
-// them from no other peer, but the page knows what it sent.
-const known = (c: Computer, id: string, p: Prompt): Prompt =>
-  p.from === 'peer' && !sender(p.text) && c.wrote(id, p.text) ? { ...p, from: undefined } : p
 
 // Who is what an eyebrow over a prompt says of who wrote it: the person,
 // the agent that sent it, by what the page calls its session, or a
@@ -530,11 +541,10 @@ function Line({ c, s, turn, open }: { c: Computer; s: Session | undefined; turn:
   )
 }
 
-// Ended is how a turn ended: how long its agent worked, which opens what it
-// wrote on its way; what it answered, or that it answered nothing, as when
-// the person stopped it; why it failed, where it did; and under it, in a
-// row, what the person does with the reply, and after the last the way to
-// what its directory changed.
+// Ended is how a turn ended: what the agent answered, or that it answered
+// nothing, as when the person stopped it; why it failed, where it did; and
+// under it, in a row, what the person does with the reply, and after the last
+// the way to what its directory changed.
 function Ended({
   c,
   id,
@@ -542,7 +552,6 @@ function Ended({
   turn,
   last,
   toChanges,
-  hold,
 }: {
   c: Computer
   id: string
@@ -550,14 +559,12 @@ function Ended({
   turn: Turn
   last: boolean
   toChanges?: () => void
-  hold: Hold
 }) {
   const failed = !!s && s.state === 'idle' && s.kind === 'error' && s.turn === turn.id
   const why = failed && s ? failure(s) : ''
   const reply = useReply(c, id, turn)
   return (
     <>
-      <Worked c={c} id={id} turn={turn} hold={hold} />
       {turn.reply ? (
         <Markdown class="reply" src={reply.text} />
       ) : (

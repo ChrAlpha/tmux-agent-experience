@@ -25,6 +25,7 @@ import {
   older,
   type PatchDoc,
   type PlacesDoc,
+  type Prompt,
   type Repo,
   type RequestDoc,
   type RevokedDoc,
@@ -228,8 +229,8 @@ export class Computer {
   /** The directories of sessions a read of the places began after it saw. */
   readonly #placed = new Set<string>()
   readonly #sent = new Map<string, Signal<readonly Sent[]>>()
-  /** What the page sent each session, for as long as the page lives. */
-  readonly #wrote = new Map<string, Set<string>>()
+  /** The prompts of the turns read that the page sent, by where they are, for as long as the page lives. */
+  readonly #ours = new Map<string, number>()
   #sends = 0
   readonly #drafts = new Map<string, Signal<string>>()
   readonly #lines = new Map<string, KeyLine>()
@@ -427,7 +428,7 @@ export class Computer {
         this.#writing.clear()
       }
       this.#sent.clear()
-      this.#wrote.clear()
+      this.#ours.clear()
       this.instance = info.instance
       this.#keptFrom()
       this.seen.value = null
@@ -786,8 +787,13 @@ export class Computer {
     return s
   }
 
-  /** Whether the page sent a session this text. */
-  wrote = (id: string, text: string) => !!this.#wrote.get(id)?.has(text.trim())
+  /** Which of the prompts the page sent a prompt of a session's turn is, if it is one. */
+  sentAs = (id: string, turn: string, p: Prompt): number | undefined => this.#ours.get(`${id}/${turn}/${p.at}`)
+
+  /** Which of the prompts the page sends the next one is, once it went. */
+  get nextSend() {
+    return this.#sends + 1
+  }
 
   /** How many reads began: a read whose began is above a count taken now began after it. */
   get begun() {
@@ -875,10 +881,21 @@ export class Computer {
     if (!this.#gone) into.value = paged(into.value, this.turnsOf(id).value.value ?? [], before, doc)
   }
 
-  // settle keeps what was sent to a session that its turns do not show yet.
+  // settle keeps what was sent to a session that its turns do not show yet,
+  // and where they show the rest: the latest prompts of the same words.
   #settle(id: string, turns: readonly Turn[]) {
     const into = this.#sent.get(id)
-    if (into?.value.length) into.value = unread(into.value, turns, find(this.view.value, id))
+    if (!into?.value.length) return
+    const left = unread(into.value, turns, find(this.view.value, id))
+    for (const sent of into.value.filter((p) => !left.includes(p) && told(turns, p.text) > p.seen).reverse()) {
+      const at = turns
+        .flatMap((t) =>
+          t.prompts.filter((p) => p.at && p.text.trim() === sent.text).map((p) => `${id}/${t.id}/${p.at}`),
+        )
+        .findLast((where) => !this.#ours.has(where))
+      if (at) this.#ours.set(at, sent.id)
+    }
+    into.value = left
   }
 
   /** Reads what a target shows; it ends once that shows. */
@@ -1083,6 +1100,7 @@ export class Computer {
     const send = action.verb === 'send'
     const shown = send ? (this.turnsOf(action.target).value.value ?? []) : []
     const text = send ? action.text.trim() : ''
+    const seen = send ? told(shown, text) + this.sentTo(action.target).value.filter((p) => p.text === text).length : 0
     const was = 'target' in action ? find(this.view.value, action.target) : undefined
     const instance = this.instance
     const on = action.verb === 'send' || action.verb === 'interrupt' ? this.#going(action.target) : undefined
@@ -1102,12 +1120,8 @@ export class Computer {
     if (action.verb === 'answer') this.decided.value = new Set(this.decided.value).add(action.request)
     if (action.verb === 'interrupt' && was?.turn) this.#stopped.set(action.target, was.turn)
     if (send && follows(text)) {
-      this.#wrote.set(action.target, new Set(this.#wrote.get(action.target)).add(text))
       const into = this.sentTo(action.target)
-      into.value = [
-        ...into.value,
-        { id: ++this.#sends, text, seen: told(shown, text), ended: was && ended(was), since: was?.since },
-      ]
+      into.value = [...into.value, { id: ++this.#sends, text, seen, ended: was && ended(was), since: was?.since }]
       this.#settle(action.target, this.turnsOf(action.target).value.value ?? [])
     }
     return result

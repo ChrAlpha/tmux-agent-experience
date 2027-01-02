@@ -62,6 +62,9 @@ export const running = (s: Session | undefined, last: Turn | null | undefined): 
 export const lastWord = (s: Session, last: Turn | null | undefined): Update | undefined =>
   s.state === 'working' ? running(s, last)?.updates?.at(-1) : undefined
 
+/** How many updates a turn's agent wrote, those a read of its turns left out too. */
+export const updateCount = (t: Turn) => (t.updates?.length ?? 0) + (t.earlier_updates ?? 0)
+
 /** What the page holds of the updates a turn's agent wrote: those from the one of index `from` on, of all it wrote. */
 export interface Held {
   readonly from: number
@@ -71,19 +74,38 @@ export interface Held {
 /** What a read of a turn gives of its updates: a read of the turns leaves out all but the last. */
 export const held = (t: Turn): Held => ({ from: t.earlier_updates ?? 0, updates: t.updates ?? [] })
 
+// whole says whether an update is one tmag cut, whole.
+const whole = (u: Update | undefined, of: Update): u is Update =>
+  !!u && !u.cut && !!of.cut && u.text.startsWith(of.text.slice(0, -1))
+
 /**
- * merged is what the page holds of a turn's updates once a later read gave
- * next: what it held of those the read left out or cut stays. A read that
- * does not follow on from what it held is all it holds.
+ * merged is what the page holds of a turn's updates once a later read of the
+ * turns gave next: what it held of those the read left out or cut stays. A
+ * read that does not follow on from what it held is all it holds.
  */
 export function merged(was: Held | undefined, next: Held): Held {
   if (!was || next.from > was.from + was.updates.length || next.from + next.updates.length < was.from) return next
   const before = was.updates.slice(0, Math.max(0, next.from - was.from))
   const updates = next.updates.map((u, i) => {
     const same = was.updates[next.from + i - was.from]
-    return u.cut && same && !same.cut ? same : u
+    return whole(same, u) ? same : u
   })
   return { from: Math.min(was.from, next.from), updates: [...before, ...updates] }
+}
+
+/**
+ * filled is what the page holds of a turn's updates once it read the turn
+ * whole: with those the reads of the turns left out, and whole those they
+ * cut. What else that read gives, which may come after a later read of the
+ * turns or before it, is for those to say.
+ */
+export function filled(was: Held, read: Held): Held {
+  const before = read.updates.slice(0, Math.max(0, was.from - read.from))
+  const updates = was.updates.map((u, i) => {
+    const same = read.updates[was.from + i - read.from]
+    return whole(same, u) ? same : u
+  })
+  return { from: Math.min(was.from, read.from), updates: [...before, ...updates] }
 }
 
 /**

@@ -1052,6 +1052,16 @@ test('writes a running turn as its agent does, following its end, and folds it o
     expect(await turns(page).evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true)
     expect(await end()).toBeLessThan(2)
     await expect(page.locator('.doc .cursor')).toBeInViewport()
+    // The person who read up and comes back to the end follows it again.
+    await turns(page).hover()
+    await page.mouse.wheel(0, -300)
+    await expect.poll(end).toBeGreaterThan(100)
+    await page.mouse.wheel(0, 600)
+    await expect.poll(end).toBeLessThan(2)
+    tmux('send-keys', '-t', pane, `/say ${Array.from({ length: 60 }, (_, i) => `file ${i}`).join(' ')}`, 'Enter')
+    await expect(wrote).toHaveCount(3, { timeout: 20_000 })
+    expect(await end()).toBeLessThan(2)
+    await expect(page.locator('.doc .cursor')).toBeInViewport()
     tmux('send-keys', '-t', pane, '/end', 'Enter')
     await idle(api)
     // Once it ended its reply takes that place, under how long it worked,
@@ -1064,7 +1074,7 @@ test('writes a running turn as its agent does, following its end, and folds it o
     await expect(page.locator('.doc .cursor')).toHaveCount(0)
     await worked.click()
     await expect(worked).toHaveAttribute('aria-expanded', 'true')
-    await expect(ended.locator('.way-text')).toHaveText(['reading the parser', 'running the tests'])
+    await expect(ended.locator('.way-text')).toHaveText(['reading the parser', 'running the tests', /^file 0 file 1 /])
   } finally {
     if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
   }
@@ -1134,6 +1144,20 @@ test('folds the first of what a long turn wrote, and keeps what shows in place a
     await page.locator('.doc .way').getByRole('button', { name: '16 earlier' }).click()
     await expect(wrote).toHaveText(all)
     expect(Math.abs((await top()) - was)).toBeLessThan(1)
+    // The turn ends under the person, who reads on where they were, though
+    // what it was given meanwhile goes over what it wrote.
+    await turns(page).hover()
+    await page.mouse.wheel(0, -200)
+    const read = wrote.filter({ hasText: all[10] as string })
+    await expect(read).toBeInViewport()
+    const at = () => read.evaluate((e) => e.getBoundingClientRect().top)
+    const reading = await at()
+    tmux('send-keys', '-t', pane, '/end', 'Enter')
+    await idle(api)
+    await expect(page.locator('.doc .reply').last()).toHaveText(`answered: sleep ${all[0]}`)
+    await expect(page.locator('.doc .cursor')).toHaveCount(0)
+    await expect(wrote).toHaveText(all)
+    expect(Math.abs((await at()) - reading)).toBeLessThan(1)
   } finally {
     if (session(api)?.state === 'working') tmux('send-keys', '-t', pane, '/end', 'Enter')
   }
@@ -1158,7 +1182,7 @@ test('shows a turn that ended while background tasks run on as ended, its reply 
     const turn = turnOf(page, text).last()
     await expect(turn.locator('.reply')).toHaveText(`answered: ${text}`)
     await expect(turn.locator('.worked')).toHaveText(/^Worked \d+s$/)
-    await expect(page.locator('.doc .way')).toHaveCount(0)
+    await expect(turn.locator('.way')).toHaveCount(0)
     // What runs on is the session's, after its turns, with no turn to stop.
     await expect(page.locator('.doc .cursor')).toHaveText(/^Working \d+s · in the background$/)
     await expect(page.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)

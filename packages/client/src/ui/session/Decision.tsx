@@ -125,6 +125,8 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
   ) {
     if (busy || !s) return
     setBusy(decision)
+    // Before it is on its way: the agent may write on before the page hears back.
+    const at = new Date(hostNow(c.pulse.peek().value, Date.now())).toISOString()
     try {
       await c.act({ verb: 'answer', target: s.id, request: r.id, decision, ...extra })
     } catch (e) {
@@ -140,7 +142,7 @@ export function useDecisions(c: Computer, s: Session | undefined, request: strin
     const trace: Trace = {
       request: r.id,
       turn: s.turn,
-      at: new Date(hostNow(c.pulse.peek().value, Date.now())).toISOString(),
+      at,
       allow: decision === 'allow',
       done,
       ...(permission(r) ? { what: { tool: l.kind, detail: l.detail, code: l.code } } : {}),

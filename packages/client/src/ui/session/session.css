@@ -362,12 +362,6 @@
     margin-top: 10px;
     padding: 0 var(--spine);
   }
-  .worked > .i {
-    transition: rotate var(--d-2) var(--ease);
-  }
-  .worked[aria-expanded="true"] > .i {
-    rotate: 90deg;
-  }
   .worked + .reply {
     margin-top: 6px;
   }

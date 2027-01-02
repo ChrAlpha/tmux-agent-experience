@@ -4,6 +4,7 @@ import {
   among,
   carry,
   cursor,
+  filled,
   type Held,
   held,
   lasted,
@@ -180,11 +181,17 @@ describe('a turn that ended', () => {
     // One that does not follow on from what it held is all it holds.
     const gap = merged(first, held(turn(1, { updates: wrote('y', 'z'), earlier_updates: 7 })))
     expect([gap.from, texts(gap)]).toEqual([7, ['y', 'z']])
-    // The turn read whole gives those left out, which then stay whole.
-    const cut = held(turn(1, { updates: [{ text: 'lon…', cut: true }], earlier_updates: 1 }))
-    const whole = merged(cut, held(turn(1, { updates: wrote('a', 'long') })))
-    expect(whole).toEqual({ from: 0, updates: wrote('a', 'long') })
-    expect(merged(whole, cut)).toEqual({ from: 0, updates: wrote('a', 'long') })
+    // The turn read whole gives those left out and whole those cut, which
+    // then stay so; what it wrote since is for the reads of the turns to say.
+    const cut = held(turn(1, { updates: [{ text: 'lon…', cut: true }, { text: 'c' }], earlier_updates: 1 }))
+    const whole = filled(cut, held(turn(1, { updates: wrote('a', 'long') })))
+    expect(whole).toEqual({ from: 0, updates: wrote('a', 'long', 'c') })
+    expect(merged(whole, cut)).toEqual(whole)
+    expect(filled(whole, held(turn(1, { updates: wrote('a', 'long', 'c', 'd') })))).toEqual(whole)
+    // A text its agent adds to until tmag cuts it is not the shorter one it was.
+    const short = held(turn(1, { updates: wrote('lo') }))
+    const grown = held(turn(1, { updates: [{ text: 'lon…', cut: true }] }))
+    expect(merged(short, grown)).toEqual(grown)
     // What it wrote last goes once it is the reply.
     expect(texts(merged(first, held(turn(1, { updates: wrote('a', 'b'), reply: 'c' }))))).toEqual(['a', 'b'])
   })

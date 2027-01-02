@@ -17,6 +17,13 @@ export type Follow = (unit?: Element | null, now?: boolean) => void
  */
 export type Hold = (unit: Element | null | undefined) => () => void
 
+/** What the turns know of the person who reads them. */
+export interface Reader {
+  hold: Hold
+  /** The first of these texts in the person's view, where they read on their own and do not follow the newest. */
+  reads: (texts: Iterable<Element>) => Element | undefined
+}
+
 /** The least room, in px, that what scrolls keeps between its end and the island. */
 const clear = 20
 
@@ -82,7 +89,18 @@ export function useFollow(ref: { current: HTMLElement | null }) {
       kept.current = false
       el.scrollTop += offset(el, u) - h.at
       read()
+      // What shows is the person's, though it may end what scrolls.
+      atEnd.current = false
     }
+  }
+  const reads: Reader['reads'] = (texts) => {
+    const el = ref.current
+    if (!el || kept.current || atEnd.current) return undefined
+    const room = el.getBoundingClientRect()
+    return [...texts].find((t) => {
+      const box = t.getBoundingClientRect()
+      return box.bottom > room.top && box.top < room.bottom
+    })
   }
   const latest = useRef({ place, read })
   latest.current = { place, read }
@@ -115,5 +133,5 @@ export function useFollow(ref: { current: HTMLElement | null }) {
       for (const t of touches) el.removeEventListener(t, touched)
     }
   }, [])
-  return { follow, hold, away, read }
+  return { follow, reader: { hold, reads }, away, read }
 }
