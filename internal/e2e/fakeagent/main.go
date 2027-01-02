@@ -816,6 +816,9 @@ loop:
 				// Working: the message is read at the agent's next step.
 				record("message " + m.text)
 				held.given(m.text)
+				if agent == "claude" {
+					writeQueued(transcript, m)
+				}
 				if piLike(agent) && os.Getenv("FAKE_STEER") == "1" {
 					// A steer starts a second user entry before the run settles.
 					writeTurn(agent, session, transcript, turn, "", reply(asked))
@@ -965,6 +968,14 @@ func writeUpdate(agent, path, turn, id, text string) {
 		appendLine(path, map[string]any{"type": "event_msg", "payload": map[string]any{"type": "item_completed", "turn_id": turn,
 			"item": map[string]any{"type": "AgentMessage", "id": id, "content": []map[string]string{{"type": "Text", "text": text}}, "phase": "commentary"}}})
 	}
+}
+
+// writeQueued appends a message that reached Claude Code's inbox while a turn
+// runs to its transcript, as Claude Code does.
+func writeQueued(path string, m message) {
+	appendLine(path, map[string]any{"type": "attachment", "isSidechain": false, "attachment": map[string]any{"type": "queued_command",
+		"prompt": "<cross-session-message from-name=\"" + m.name + "\">\n" + m.text + "\n</cross-session-message>",
+		"origin": map[string]string{"kind": "peer", "name": m.name, "body": m.text}}})
 }
 
 // lastTurn is the number of the last turn, named prefix and its number,

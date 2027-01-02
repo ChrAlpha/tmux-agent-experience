@@ -307,7 +307,8 @@ gh workflow run stress.yml --ref BRANCH -f run='^TestA$' -f count=20   # the sam
   `FAKE_TASK_TITLE=1` makes the fake Claude Code title its pane as Claude
   Code does in tmux, its first prompt's first words standing for the
   summary Claude Code has a model write. `FAKE_INBOX=1` makes it serve the
-  session's inbox: Claude Code's envelope, whose sender it records, or Pi's
+  session's inbox: Claude Code's envelope, whose sender it records, and which
+  while a turn runs it writes to its transcript as Claude Code does, or Pi's
   and oh-my-pi's extension framing. With `FAKE_STEER=1` an incoming
   message starts another user entry before the run settles. An interrupt
   request stops a working Pi
