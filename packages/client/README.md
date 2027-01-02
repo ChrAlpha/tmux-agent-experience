@@ -98,7 +98,9 @@ appearance, reduced motion and forced colours.
     now, that: a tool it has run for a minute or more, an agent it waits
     for, or, as a guess, that it may ask something on its screen, which
     opens from there. Once the turn ended, its reply takes that place,
-    under how long the agent worked, which opens what it wrote on its way.
+    under how long the agent worked, which opens what it wrote on its way;
+    a turn that ended without one, as one you stopped, or while you read it
+    above its end, stays as it was written.
     A turn that ended while the page showed it to you is seen.
   - **Screen**: what the pane that shows the session shows, in its
     terminal's colours, with keys to answer what it asks there (a trust

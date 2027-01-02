@@ -25,7 +25,6 @@ import {
   older,
   type PatchDoc,
   type PlacesDoc,
-  type Prompt,
   type Repo,
   type RequestDoc,
   type RevokedDoc,
@@ -49,8 +48,8 @@ import {
   type Pulse,
   type Seen,
   type Sent,
+  settled,
   told,
-  unread,
   type View,
 } from './view'
 
@@ -229,8 +228,8 @@ export class Computer {
   /** The directories of sessions a read of the places began after it saw. */
   readonly #placed = new Set<string>()
   readonly #sent = new Map<string, Signal<readonly Sent[]>>()
-  /** The prompts of the turns read that the page sent, by where they are, for as long as the page lives. */
-  readonly #ours = new Map<string, number>()
+  /** Which prompts of each session's turns the page sent, for as long as the page lives. */
+  readonly #ours = new Map<string, ReadonlyMap<string, number>>()
   #sends = 0
   readonly #drafts = new Map<string, Signal<string>>()
   readonly #lines = new Map<string, KeyLine>()
@@ -787,13 +786,11 @@ export class Computer {
     return s
   }
 
-  /** Which of the prompts the page sent a prompt of a session's turn is, if it is one. */
-  sentAs = (id: string, turn: string, p: Prompt): number | undefined => this.#ours.get(`${id}/${turn}/${p.at}`)
+  /** Which of the prompts the page sent each prompt of a session's turns is that came of one, by its name. */
+  oursOf = (id: string): ReadonlyMap<string, number> => this.#ours.get(id) ?? new Map()
 
-  /** Which of the prompts the page sends the next one is, once it went. */
-  get nextSend() {
-    return this.#sends + 1
-  }
+  /** Names the next prompt the page sends, which shows by it from when it is on its way. */
+  nextSend = () => ++this.#sends
 
   /** How many reads began: a read whose began is above a count taken now began after it. */
   get begun() {
@@ -882,20 +879,13 @@ export class Computer {
   }
 
   // settle keeps what was sent to a session that its turns do not show yet,
-  // and where they show the rest: the latest prompts of the same words.
+  // and which of their prompts the rest became.
   #settle(id: string, turns: readonly Turn[]) {
     const into = this.#sent.get(id)
     if (!into?.value.length) return
-    const left = unread(into.value, turns, find(this.view.value, id))
-    for (const sent of into.value.filter((p) => !left.includes(p) && told(turns, p.text) > p.seen).reverse()) {
-      const at = turns
-        .flatMap((t) =>
-          t.prompts.filter((p) => p.at && p.text.trim() === sent.text).map((p) => `${id}/${t.id}/${p.at}`),
-        )
-        .findLast((where) => !this.#ours.has(where))
-      if (at) this.#ours.set(at, sent.id)
-    }
-    into.value = left
+    const { ours, unread } = settled(into.value, turns, find(this.view.value, id), this.#ours.get(id))
+    this.#ours.set(id, ours)
+    into.value = unread
   }
 
   /** Reads what a target shows; it ends once that shows. */
@@ -1094,13 +1084,14 @@ export class Computer {
     )
   }
 
-  async act<T = unknown>(action: Action): Promise<T> {
+  /** Does what the person asks; a prompt by the name `nextSend` gave it, where it has one. */
+  async act<T = unknown>(action: Action, as?: number): Promise<T> {
     // A prompt is known by its text and the session's state as it goes,
     // before the session can start on it.
     const send = action.verb === 'send'
     const shown = send ? (this.turnsOf(action.target).value.value ?? []) : []
     const text = send ? action.text.trim() : ''
-    const seen = send ? told(shown, text) + this.sentTo(action.target).value.filter((p) => p.text === text).length : 0
+    const seen = new Set(told(shown, text))
     const was = 'target' in action ? find(this.view.value, action.target) : undefined
     const instance = this.instance
     const on = action.verb === 'send' || action.verb === 'interrupt' ? this.#going(action.target) : undefined
@@ -1121,7 +1112,10 @@ export class Computer {
     if (action.verb === 'interrupt' && was?.turn) this.#stopped.set(action.target, was.turn)
     if (send && follows(text)) {
       const into = this.sentTo(action.target)
-      into.value = [...into.value, { id: ++this.#sends, text, seen, ended: was && ended(was), since: was?.since }]
+      into.value = [
+        ...into.value,
+        { id: as ?? this.nextSend(), text, seen, ended: was && ended(was), since: was?.since },
+      ]
       this.#settle(action.target, this.turnsOf(action.target).value.value ?? [])
     }
     return result

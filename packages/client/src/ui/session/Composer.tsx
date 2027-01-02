@@ -18,6 +18,12 @@ import { onward } from './review'
 // phone's Enter starts a line, and Send sends.
 const keyboard = typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches
 
+/** A prompt on its way to a session, by the name the page gave it. */
+export interface Flying {
+  id: number
+  text: string
+}
+
 // Composer is where the person prompts a session, at the foot of its stage
 // while it asks nothing: what they write, a draft the tab keeps until it
 // is sent, and the comments they said on its changes, which go with it.
@@ -41,7 +47,7 @@ export function Composer({
   /** Whether the person reviews what waits, one session after another. */
   reviewing: boolean
   /** Says what is on its way to the session, while it is. */
-  flying: (text: string | null) => void
+  flying: (prompt: Flying | null) => void
 }) {
   const draft = c.draftOf(id)
   const text = draft.value
@@ -71,10 +77,11 @@ export function Composer({
     const typed = text.trim() ? text : ''
     const out = [typed, said.length ? c.review(id) : ''].filter(Boolean).join('\n\n')
     draft.value = ''
-    flying(out)
+    const going = c.nextSend()
+    flying({ id: going, text: out })
     try {
       try {
-        await c.act({ verb: 'send', target: id, text: out })
+        await c.act({ verb: 'send', target: id, text: out }, going)
       } catch (e) {
         // A computer the page let go of meanwhile, as one that refused this
         // device, keeps it for the same instance, should it be paired again.

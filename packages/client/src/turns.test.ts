@@ -170,7 +170,7 @@ describe('a turn that ended', () => {
     expect(lasted(125 * 60_000)).toBe('2h 5m')
   })
 
-  it('keeps what it held of the updates a later read leaves out or cuts', () => {
+  it('keeps the updates a later read of the turns leaves out', () => {
     const wrote = (...texts: string[]) => texts.map((text) => ({ text }))
     const texts = (h: Held) => h.updates.map((u) => u.text)
     const first = merged(undefined, held(turn(1, { updates: wrote('a', 'b', 'c') })))
@@ -181,19 +181,23 @@ describe('a turn that ended', () => {
     // One that does not follow on from what it held is all it holds.
     const gap = merged(first, held(turn(1, { updates: wrote('y', 'z'), earlier_updates: 7 })))
     expect([gap.from, texts(gap)]).toEqual([7, ['y', 'z']])
-    // The turn read whole gives those left out and whole those cut, which
-    // then stay so; what it wrote since is for the reads of the turns to say.
-    const cut = held(turn(1, { updates: [{ text: 'lon…', cut: true }, { text: 'c' }], earlier_updates: 1 }))
-    const whole = filled(cut, held(turn(1, { updates: wrote('a', 'long') })))
-    expect(whole).toEqual({ from: 0, updates: wrote('a', 'long', 'c') })
-    expect(merged(whole, cut)).toEqual(whole)
-    expect(filled(whole, held(turn(1, { updates: wrote('a', 'long', 'c', 'd') })))).toEqual(whole)
-    // A text its agent adds to until tmag cuts it is not the shorter one it was.
-    const short = held(turn(1, { updates: wrote('lo') }))
-    const grown = held(turn(1, { updates: [{ text: 'lon…', cut: true }] }))
-    expect(merged(short, grown)).toEqual(grown)
     // What it wrote last goes once it is the reply.
     expect(texts(merged(first, held(turn(1, { updates: wrote('a', 'b'), reply: 'c' }))))).toEqual(['a', 'b'])
+  })
+
+  it('fills in from the turn read whole the updates left out and cut, and no others', () => {
+    const wrote = (...texts: string[]) => texts.map((text) => ({ text }))
+    const whole = (...texts: string[]) => held(turn(1, { updates: wrote(...texts) }))
+    const given = held(turn(1, { updates: [{ text: 'lon…', cut: true }, { text: 'c' }], earlier_updates: 1 }))
+    expect(filled(given, undefined)).toEqual(given)
+    expect(filled(given, whole('a', 'long'))).toEqual({ from: 0, updates: wrote('a', 'long', 'c') })
+    // What it wrote after that read of the turns is for the next one to give.
+    expect(filled(given, whole('a', 'long', 'c', 'd'))).toEqual({ from: 0, updates: wrote('a', 'long', 'c') })
+    // Once its agent adds to a text, a later whole read gives it longer.
+    expect(filled(given, whole('a', 'longer'))).toEqual({ from: 0, updates: wrote('a', 'longer', 'c') })
+    // One read before what the turns give now has nothing that leads up to it.
+    const later = held(turn(1, { updates: wrote('y', 'z'), earlier_updates: 7 }))
+    expect(filled(later, whole('a', 'long'))).toEqual(later)
   })
 
   it('sets what came into a turn where it came among what its agent wrote', () => {

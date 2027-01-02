@@ -6,7 +6,7 @@ import { explain } from '../../explain'
 import { snippet, unprompted } from '../../places'
 import { title, whereIs } from '../../store'
 import { cursor, lasted, running, shown as shownOf, took, updateCount } from '../../turns'
-import { cut, failure, find, unwritten } from '../../view'
+import { cut, failure, find, promptNames, unwritten } from '../../view'
 import { isRead } from '../changes/Changes'
 import { totals } from '../changes/files'
 import { wide } from '../frame'
@@ -20,11 +20,12 @@ import { say } from '../kit/say'
 import { Tag } from '../kit/Tag'
 import { Called } from '../naming'
 import { Ask } from './Ask'
+import type { Flying } from './Composer'
 import type { Decisions, Trace } from './Decision'
 import { type Reader, useFollow } from './follow'
 import { Markdown } from './Markdown'
 import { byAgent, sender } from './sender'
-import { Cursor, Way } from './Way'
+import { Cursor, useShows, Way } from './Way'
 
 // newest is what of the turns the person reads first: what the bar
 // decides, what else the session asks, a prompt on its way, the end of what
@@ -70,7 +71,7 @@ export function Turns({
   /** How many times the person asked to see what the session asks. */
   shown: number
   /** What is on its way to the session. */
-  flying: string | null
+  flying: Flying | null
   /** Opens the session's screen, where a pane shows it. */
   screen: (() => void) | undefined
   /** Opens what its directory changed, where the session shows it. */
@@ -156,7 +157,7 @@ export function Turns({
 
   const pending: Pending[] = [
     ...sent.map((p): Pending => ({ id: p.id, text: p.text, sent: p.ended === false ? 'runs' : 'ended' })),
-    ...(flying ? [{ id: c.nextSend, text: flying, sent: 'sending' } as const] : []),
+    ...(flying ? [{ ...flying, sent: 'sending' } as const] : []),
   ]
   // The last turn read is the one that runs, or asks, unless tmag names
   // another, which the transcript does not show yet: what it does now
@@ -300,10 +301,9 @@ export function Turns({
   )
 }
 
-// Section is a turn in the turns: what it was given, what the person decided
-// in it, and how it ended. While it runs, what came after it began stands
-// among what its agent writes, where it came, and under that whether it
-// works or what it asks. One before the last that ended is a line until the
+// Section is a turn in the turns: what it was given, what its agent wrote on
+// its way, what the person decided in it, and how it ended, or, while it
+// runs, whether it works or what it asks. One before the last that ended is a line until the
 // person opens it, which opens into the turn. With no turn, it is what
 // follows the turns read.
 function Section({
@@ -338,14 +338,17 @@ function Section({
   // What the page sent takes the place, and the element, of the prompt the
   // turn shows once it does, so that it stays where it is as it goes, is
   // sent and shows in its turn.
+  const ours = c.oursOf(id)
+  const names = turn ? promptNames(turn) : []
   const prompts = [
     ...(turn?.prompts ?? []).map((p, j) => {
-      const ours = c.sentAs(id, turn?.id ?? '', p)
+      const name = names[j] as string
+      const mine = ours.get(name)
       // Claude Code takes what the person sends while it works from its
       // inbox, where its transcript tells them from no other peer.
-      return ours === undefined
-        ? { p, sent: undefined, key: `prompt-${p.at ?? j}` }
-        : { p: { ...p, from: undefined }, sent: undefined, key: `sent-${ours}` }
+      return mine === undefined
+        ? { p, sent: undefined, key: `prompt-${name}` }
+        : { p: { ...p, from: undefined }, sent: undefined, key: `sent-${mine}` }
     }),
     ...pending.map(({ id: n, text, sent }) => ({ p: { text } as Prompt, sent, key: `sent-${n}` })),
   ].map(({ p, sent, key }, j) => ({
@@ -356,27 +359,33 @@ function Section({
     node: <Said key={key} c={c} s={s} p={p} mid={j > 0} sent={sent} />,
   }))
   const decided = traces.map((t) => ({ key: t.request, at: t.at, node: <Decided key={t.request} t={t} /> }))
-  const runs = !!end && !!turn
+  const live = !!end && !!turn
+  const section = useRef<HTMLElement>(null)
+  const shows = useShows(turn, live, section, reader)
+  // What shows by itself has what came into the turn where it came; else
+  // that stands over how long its agent worked, and never folds with it.
+  const inOrder = !!turn && shows.itself && shows.open
   const whole = [
     <div key="band" class="band">
-      {(runs ? prompts.filter((p) => !p.midway) : prompts).map((p) => p.node)}
+      {(inOrder ? prompts.filter((p) => !p.midway) : prompts).map((p) => p.node)}
     </div>,
-    ...(runs ? [] : decided.map((d) => d.node)),
+    ...(inOrder ? [] : decided.map((d) => d.node)),
     turn && (
       <Way
         key="way"
         c={c}
         id={id}
         turn={turn}
-        live={runs}
-        asides={runs ? [...prompts.filter((p) => p.midway), ...decided] : undefined}
-        reader={reader}
+        live={live}
+        shows={shows}
+        asides={inOrder ? [...prompts.filter((p) => p.midway), ...decided] : []}
+        hold={reader.hold}
       />
     ),
     end ?? (turn && <Ended key="ended" c={c} id={id} s={s} turn={turn} last={last} toChanges={toChanges} />),
   ]
   return (
-    <section class={cls('turn', folded && 'is-folded')}>
+    <section ref={section} class={cls('turn', folded && 'is-folded')}>
       {folded === undefined || !turn || !open ? (
         whole
       ) : (

@@ -25,7 +25,7 @@ import { Called, nameOf } from '../naming'
 import { ScreenLens } from '../screen/Screen'
 import { Page, Stage } from '../shell/Frame'
 import { jumpOf, ShowInTmux } from '../tmux'
-import { Composer } from './Composer'
+import { Composer, type Flying } from './Composer'
 import { DecisionBar, Strip, useDecisions, usePanel } from './Decision'
 import { Turns } from './Turns'
 
@@ -101,7 +101,7 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
   // What asks to be seen comes into view in the turns, from wherever.
   const [shown, setShown] = useState(0)
   const show = () => (lens === 'turns' ? setShown((n) => n + 1) : pick('turns', d.target?.id))
-  const [flying, setFlying] = useState<string | null>(null)
+  const [flying, setFlying] = useState<Flying | null>(null)
   const screen = pane ? () => pick('screen') : undefined
   const desk = wide.value
 

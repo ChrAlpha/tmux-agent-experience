@@ -118,15 +118,15 @@ export const stoppable = (s: Session) =>
   can(s, 'interrupt') && (s.state === 'working' || s.state === 'blocked') && !ended(s)
 
 /**
- * A prompt the page sent, until the session's turns show it: how many of
- * their prompts had its text, and whether the session's turn had ended and
- * when its state began, as it was sent.
+ * A prompt the page sent, until the session's turns show it: which of their
+ * prompts had its text, and whether the session's turn had ended and when its
+ * state began, as it was sent.
  */
 export interface Sent {
   /** Which of the prompts the page sent it is. */
   id: number
   text: string
-  seen: number
+  seen: ReadonlySet<string>
   ended: boolean | undefined
   since: string | undefined
 }
@@ -135,16 +135,52 @@ export interface Sent {
 // slash command is the agent's to run, and starts no turn.
 export const follows = (text: string) => !text.trim().startsWith('/')
 
-// told counts the prompts of the turns that have this text.
-export const told = (turns: readonly Turn[], text: string) =>
-  turns.reduce((n, t) => n + t.prompts.filter((p) => p.text.trim() === text).length, 0)
+/**
+ * The names of a turn's prompts, each its own in the session's turns: by when
+ * it was given, as a read leaves out some between the first and the last.
+ */
+export function promptNames(t: Turn): string[] {
+  const given = new Map<string, number>()
+  return t.prompts.map((p, i) => {
+    const at = p.at ?? `${i}`
+    const nth = given.get(at) ?? 0
+    given.set(at, nth + 1)
+    return `${t.id}/${at}/${nth}`
+  })
+}
 
-// unread is what was sent to a session that its turns do not show yet. A
-// prompt leaves once they show it, or once the turn the session ran has
-// ended since it was sent: its turns are written by then, in words the page
-// may not recognize.
-export const unread = (sent: readonly Sent[], turns: readonly Turn[], s: Session | undefined): Sent[] =>
-  sent.filter((p) => told(turns, p.text) <= p.seen && !(s && ended(s) && s.since !== p.since))
+// told names the prompts of the turns that have this text and may be the
+// person's: none a transcript says another gave, but for a peer, as Claude
+// Code's says of what the person sends while it works.
+export const told = (turns: readonly Turn[], text: string): string[] =>
+  turns.flatMap((t) => {
+    const names = promptNames(t)
+    return t.prompts.flatMap((p, i) =>
+      p.text.trim() === text && (!p.from || p.from === 'peer') ? [names[i] as string] : [],
+    )
+  })
+
+/**
+ * settled is what became of the prompts sent to a session, given those of its
+ * turns known for the page's: those the turns show by now, by their names,
+ * and those still to come. One is no more to come once they show it, or once
+ * the turn the session ran has ended since it was sent: its turns are written
+ * by then, in words the page may not recognize.
+ */
+export function settled(
+  sent: readonly Sent[],
+  turns: readonly Turn[],
+  s: Session | undefined,
+  ours: ReadonlyMap<string, number> = new Map(),
+): { ours: ReadonlyMap<string, number>; unread: Sent[] } {
+  const all = new Map(ours)
+  const unread = sent.filter((p) => {
+    const name = told(turns, p.text).find((n) => !p.seen.has(n) && !all.has(n))
+    if (name) all.set(name, p.id)
+    return !name && !(s && ended(s) && s.since !== p.since)
+  })
+  return { ours: all, unread }
+}
 
 // unwritten says whether the turn a session last ended has no reply in its
 // turns yet: an agent may write the reply after the hook that reported the

@@ -16,15 +16,17 @@ import {
   look,
   type Pulse,
   paneOf,
+  promptNames,
   type Sent,
   sessions,
+  settled,
   shared,
   span,
   status,
   step,
   stoppable,
   ties,
-  unread,
+  told,
   unwritten,
   type View,
   windowLabel,
@@ -141,16 +143,53 @@ describe('stoppable', () => {
   })
 })
 
-describe('unread', () => {
-  const turn = (...prompts: string[]): Turn => ({ id: 't', prompts: prompts.map((text) => ({ text })), reply: '' })
+describe('settled', () => {
+  let n = 0
+  const turn = (...prompts: (string | Turn['prompts'][number])[]): Turn => ({
+    id: `t${++n}`,
+    prompts: prompts.map((p) => (typeof p === 'string' ? { text: p } : p)),
+    reply: '',
+  })
   const at = (state: Session['state'], since: string, kind?: string) =>
     ({ ...session('a', state, { since, kind }), requests: [] }) as Session
-  const sent: Sent = { id: 1, text: 'yes', seen: 1, ended: false, since: '2026-11-13T10:00:00Z' }
+  const sent: Sent = { id: 1, text: 'yes', seen: new Set(), ended: false, since: '2026-11-13T10:00:00Z' }
+  const working = at('working', '2026-11-13T10:00:00Z')
+  const unread = (...of: Parameters<typeof settled>) => settled(...of).unread
 
-  it('keeps a prompt until the turns show it once more than when it was sent', () => {
+  it('keeps a prompt until the turns show one of its words that they did not hold as it went', () => {
     const before = [turn('yes'), turn('go on')]
-    expect(unread([sent], before, at('working', '2026-11-13T10:00:00Z'))).toEqual([sent])
-    expect(unread([sent], [...before, turn(' yes\n')], at('working', '2026-11-13T10:00:00Z'))).toEqual([])
+    const p = { ...sent, seen: new Set(told(before, 'yes')) }
+    expect(unread([p], before, working)).toEqual([p])
+    const came = turn(' yes\n')
+    const { ours, unread: left } = settled([p], [...before, came], working)
+    expect(left).toEqual([])
+    expect([...ours]).toEqual([[promptNames(came)[0], 1]])
+  })
+
+  it('tells it from others of its words, whatever a read of a long turn leaves out', () => {
+    const given = (m: number, more = {}) => ({ text: 'yes', at: `2026-11-13T10:0${m}:00Z`, ...more })
+    const long = (...prompts: Turn['prompts']): Turn => ({ id: 'long', prompts, reply: '' })
+    const go = { text: 'go', at: '2026-11-13T10:00:00Z' }
+    const p = { ...sent, seen: new Set(told([long(go, given(1))], 'yes')) }
+    // The read leaves the earlier one out as the one sent comes in.
+    const now = long(go, given(2, { from: 'peer' }))
+    const first = settled([p], [now], working)
+    expect([...first.ours]).toEqual([[promptNames(now)[1], 1]])
+    // Two sent alike are two prompts, and a task's at the same time is none of them.
+    const again = { ...sent, seen: new Set(told([now], 'yes')) }
+    const [b, c] = [
+      { ...again, id: 2 },
+      { ...again, id: 3 },
+    ] as const
+    const task = given(3, { from: 'task' })
+    expect(unread([b, c], [long(go, given(2), task)], working, first.ours)).toEqual([b, c])
+    const both = long(go, given(2), task, given(3))
+    const second = settled([b, c], [both], working, first.ours)
+    expect(second.unread).toEqual([c])
+    expect([...second.ours]).toEqual([
+      [promptNames(now)[1], 1],
+      [promptNames(both)[3], 2],
+    ])
   })
 
   it('lets a prompt go once the session went idle since it was sent', () => {

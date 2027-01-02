@@ -951,21 +951,22 @@ describe('what the page sent', () => {
     )
     vi.stubGlobal('fetch', fetch)
     const c = new Computer({ name: '', credential }, hooks)
-    const ours = () => prompts.map((p) => c.sentAs('s1', 't1', p))
+    const ours = () => [...c.oursOf('s1')]
     c.loadTurns('s1')
     await vi.waitFor(() => expect(c.turnsOf('s1').value.value).toHaveLength(1))
-    const next = c.nextSend
-    await c.act({ verb: 'send', target: 's1', text: 'ok' })
-    expect(c.sentTo('s1').value.map((p) => p.id)).toEqual([next])
-    expect(ours()).toEqual([undefined, undefined])
+    const name = c.nextSend()
+    await c.act({ verb: 'send', target: 's1', text: 'ok' }, name)
+    expect(c.sentTo('s1').value.map((p) => p.id)).toEqual([name])
+    expect(ours()).toEqual([])
     prompts = [...prompts, ok(2)]
     c.loadTurns('s1')
     await vi.waitFor(() => expect(c.sentTo('s1').value).toEqual([]))
-    expect(ours()).toEqual([undefined, undefined, next])
+    const mine = [`t1/${at(2)}/0`, name]
+    expect(ours()).toEqual([mine])
     // Another agent says the same later.
     prompts = [...prompts, ok(3)]
     c.loadTurns('s1')
     await vi.waitFor(() => expect(c.turnsOf('s1').value.value?.[0]?.prompts).toHaveLength(4))
-    expect(ours()).toEqual([undefined, undefined, next, undefined])
+    expect(ours()).toEqual([mine])
   })
 })

@@ -5,7 +5,7 @@ import type { Computer } from '../../computer'
 import type { Session, Turn } from '../../contract'
 import { explain } from '../../explain'
 import { hash } from '../../route'
-import { among, filled, type Held, held, lasted, merged, took } from '../../turns'
+import { among, filled, type Held, held, lasted, merged, took, updateCount } from '../../turns'
 import { helpers, hostNow, span, step, waitsFor } from '../../view'
 import { useSecond } from '../kit/clock'
 import { cls } from '../kit/cls'
@@ -38,72 +38,75 @@ const recent = 8
 // read of the turns gives, each text cut at 2 KiB and the last 20 of them,
 // and what it gave before; whole once the person asks for what it lacks.
 function useWay(c: Computer, id: string, turn: Turn) {
-  const all = useRef<Held | undefined>(undefined)
-  const given = useRef(held(turn))
+  const given = useRef<Held | undefined>(undefined)
+  const [whole, setWhole] = useState<Turn>()
   const [reading, setReading] = useState(false)
-  // How far the turn was written as its last text, one a read of the turns
-  // cuts, was read whole: its agent may add to that text, which the cut one
-  // does not show, so it is read again once the turn was written further.
-  const [upTo, setUpTo] = useState<string>()
-  given.current = held(turn)
-  all.current = merged(all.current, given.current)
-  const { from, updates } = all.current
+  const now = held(turn)
+  given.current = merged(given.current, now)
+  const { from, updates } = filled(given.current, whole && held(whole))
   const read = async () => {
     if (reading || !turn.id) return
     setReading(true)
     try {
-      const whole = await c.wholeTurn(id, turn.id)
-      if (whole) {
-        const got = held(whole)
-        all.current = filled(all.current ?? given.current, got)
-        const last = got.from + got.updates.length - 1
-        setUpTo(given.current.updates[last - given.current.from]?.cut ? whole.until : undefined)
-      }
+      setWhole(await c.wholeTurn(id, turn.id))
     } catch (e) {
       say(explain(e), true)
     } finally {
       setReading(false)
     }
   }
+  // Its agent may add to the last text that was read whole, which a read of
+  // the turns that cuts it does not show: it is read again once the turn was
+  // written further.
+  const grows = !!whole && !!now.updates[updateCount(whole) - 1 - now.from]?.cut
   // biome-ignore lint/correctness/useExhaustiveDependencies: it reads again only as the turn is written further
   useEffect(() => {
-    if (upTo && Date.parse(turn.until ?? '') > Date.parse(upTo)) void read()
-  }, [upTo, turn.until])
+    if (grows && Date.parse(turn.until ?? '') > Date.parse(whole?.until ?? '')) void read()
+  }, [whole, turn.until])
   return { from, updates, reading, read, partial: from > 0 || updates.some((u) => u.cut) }
+}
+
+// useKeep keeps an element where it shows as the person presses what changes
+// the turn over it: it gives what puts it back with that change.
+function useKeep(hold: Hold) {
+  const [kept, setKept] = useState<{ put: () => void }>()
+  useLayoutEffect(() => kept?.put(), [kept])
+  return (at: Element | null | undefined) => {
+    const put = hold(at)
+    return () => setKept({ put })
+  }
 }
 
 // Written is what an agent wrote on its way, in the order it wrote it, in
 // the type of its reply, with what stands among it.
 function Written({
   way,
-  box,
   first,
   unfold,
-  asides = [],
+  asides,
   hold,
   live,
 }: {
   way: ReturnType<typeof useWay>
-  box: RefObject<HTMLDivElement | null>
   /** The first of what it wrote that shows. */
   first: number
   /** Shows those before it. */
   unfold: () => void
-  asides?: readonly Aside[]
+  asides: readonly Aside[]
   hold: Hold
   live: boolean
 }) {
   const { from, updates, reading } = way
   const before = Math.max(first, from)
+  const box = useRef<HTMLDivElement>(null)
+  const keep = useKeep(hold)
   // What a whole read brings in over the text the person reads leaves it
   // where they read it.
-  const [back, setBack] = useState<{ put: () => void }>()
-  useLayoutEffect(() => back?.put(), [back])
   const show = async (text: Element | null | undefined, earlier = false) => {
-    const put = hold(text)
+    const put = keep(text)
     if (!earlier || from) await way.read()
     if (earlier) unfold()
-    setBack({ put })
+    put()
   }
   const texts = updates.slice(before - from).map((u, i, shown) => ({
     key: `text-${before + i}`,
@@ -146,55 +149,84 @@ function Written({
   )
 }
 
+/** Whether what a turn's agent wrote on its way shows. */
+interface Shows {
+  open: boolean
+  /** Whether it shows by itself, and not as the person pressed. */
+  itself: boolean
+  ask: (open: boolean) => void
+}
+
 /**
- * Way is what a turn's agent wrote on its way: the turn's text while it runs,
- * with what the turn was given and the person decided meanwhile where it
- * came. Once it ended, how long its agent worked on it, over its reply, which
- * opens what it wrote. That is open from the start while there is no reply,
- * as of a turn that was stopped, whose only words these are, and where the
- * turn ended under a person who read it, for whom it stays where they read
- * it. An answer that came at once says nothing of its way.
+ * useShows says whether what a turn's agent wrote on its way shows, in the
+ * section of the turns that is the turn: while it runs; once it ended, as the
+ * person asks, and by itself while there is no reply, as of a turn that was
+ * stopped, whose only words these are, and where the reply came under a
+ * person who reads the turn on their own. What shows by itself stays as it
+ * was while the turn ran, and where it was for who reads it.
+ */
+export function useShows(
+  turn: Turn | undefined,
+  live: boolean,
+  section: RefObject<HTMLElement | null>,
+  reader: Reader,
+): Shows {
+  const [asked, ask] = useState<boolean>()
+  const stage = live ? 'runs' : turn?.reply ? 'answered' : 'unanswered'
+  const was = useRef({ stage, open: false, read: false, put: () => {} }).current
+  if (was.stage !== stage) {
+    // Measured as it still shows, before the turn is drawn as it is now: what
+    // the agent wrote before what began the turn, as more comes between them.
+    const parts = (of: string) => (was.open && section.current?.querySelectorAll(of)) || []
+    const part = reader.reads([...parts('.way > *'), ...parts('.band > *')])
+    was.stage = stage
+    was.read = !!part
+    was.put = reader.hold(part)
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what it put back stays as the person scrolls on
+  useLayoutEffect(() => was.put(), [stage])
+  const itself = live || was.read || !turn?.reply
+  was.open = asked ?? itself
+  return { open: was.open, itself, ask }
+}
+
+/**
+ * Way is what a turn's agent wrote on its way, with what the turn was given
+ * and the person decided meanwhile where it came: the turn's text while it
+ * runs, and once it ended, under how long its agent worked on it, which opens
+ * and folds it. An answer that came at once says nothing of its way.
  */
 export function Way({
   c,
   id,
   turn,
   live,
+  shows,
   asides,
-  reader,
+  hold,
 }: {
   c: Computer
   id: string
   turn: Turn
   /** Whether the turn runs. */
   live: boolean
-  asides?: readonly Aside[]
-  reader: Reader
+  shows: Shows
+  asides: readonly Aside[]
+  hold: Hold
 }) {
   const way = useWay(c, id, turn)
   const wrote = way.from + way.updates.length
   const [first, setFirst] = useState(live && wrote > most ? wrote - recent : 0)
-  const box = useRef<HTMLDivElement>(null)
-  // What shows is measured as it was before the turn that ended is drawn.
-  const ran = useRef({ live, read: false, put: () => {} }).current
-  if (ran.live && !live) {
-    const text = reader.reads(box.current?.querySelectorAll('.way-text') ?? [])
-    ran.read = !!text
-    ran.put = reader.hold(text)
-  }
-  ran.live = live
-  // biome-ignore lint/correctness/useExhaustiveDependencies: what it put back stays as the person scrolls on
-  useLayoutEffect(() => ran.put(), [live])
-  const [asked, setAsked] = useState<boolean>()
-  const opens = live || ran.read || !turn.reply
-  const open = live || (asked ?? opens)
+  const keep = useKeep(hold)
   const ms = took(turn)
   const words = <>Worked{ms !== undefined && <span class="num"> {lasted(ms)}</span>}</>
-  if (!live && !wrote) return ms !== undefined && ms >= 60_000 ? <p class="worked">{words}</p> : null
-  const toggle = async () => {
-    if (!open && way.partial) await way.read()
-    setFirst(0)
-    setAsked(!open)
+  if (!live && !wrote && !asides.length) return ms !== undefined && ms >= 60_000 ? <p class="worked">{words}</p> : null
+  const toggle = async (button: Element) => {
+    const put = keep(button)
+    if (!shows.open && way.partial) await way.read()
+    if (!shows.open) setFirst(0)
+    shows.ask(!shows.open)
+    put()
   }
   return (
     <>
@@ -203,25 +235,17 @@ export function Way({
           key="worked"
           type="button"
           class="worked"
-          aria-expanded={open}
+          aria-expanded={shows.open}
           aria-busy={way.reading || undefined}
-          onClick={() => void toggle()}
+          onClick={(e) => void toggle(e.currentTarget)}
         >
           {words}
           <Icon name="chev-r" size="sm" />
         </button>
       )}
       {/* It folds as the person presses; what closes as the reply comes is simply gone. */}
-      <Fold key={`opens-${opens}`} open={open}>
-        <Written
-          way={way}
-          box={box}
-          first={first}
-          unfold={() => setFirst(0)}
-          asides={asides}
-          hold={reader.hold}
-          live={live}
-        />
+      <Fold key={`itself-${shows.itself}`} open={shows.open}>
+        <Written way={way} first={first} unfold={() => setFirst(0)} asides={asides} hold={hold} live={live} />
       </Fold>
     </>
   )
