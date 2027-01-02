@@ -48,8 +48,8 @@ import {
   type Pulse,
   type Seen,
   type Sent,
+  settled,
   told,
-  unread,
   type View,
 } from './view'
 
@@ -228,6 +228,8 @@ export class Computer {
   /** The directories of sessions a read of the places began after it saw. */
   readonly #placed = new Set<string>()
   readonly #sent = new Map<string, Signal<readonly Sent[]>>()
+  /** Which prompts of each session's turns the page sent, for as long as the page lives. */
+  readonly #ours = new Map<string, ReadonlyMap<string, number>>()
   #sends = 0
   readonly #drafts = new Map<string, Signal<string>>()
   readonly #lines = new Map<string, KeyLine>()
@@ -425,6 +427,7 @@ export class Computer {
         this.#writing.clear()
       }
       this.#sent.clear()
+      this.#ours.clear()
       this.instance = info.instance
       this.#keptFrom()
       this.seen.value = null
@@ -783,6 +786,12 @@ export class Computer {
     return s
   }
 
+  /** Which of the prompts the page sent each prompt of a session's turns is that came of one, by its name. */
+  oursOf = (id: string): ReadonlyMap<string, number> => this.#ours.get(id) ?? new Map()
+
+  /** Names the next prompt the page sends, which shows by it from when it is on its way. */
+  nextSend = () => ++this.#sends
+
   /** How many reads began: a read whose began is above a count taken now began after it. */
   get begun() {
     return this.#begun
@@ -869,10 +878,14 @@ export class Computer {
     if (!this.#gone) into.value = paged(into.value, this.turnsOf(id).value.value ?? [], before, doc)
   }
 
-  // settle keeps what was sent to a session that its turns do not show yet.
+  // settle keeps what was sent to a session that its turns do not show yet,
+  // and which of their prompts the rest became.
   #settle(id: string, turns: readonly Turn[]) {
     const into = this.#sent.get(id)
-    if (into?.value.length) into.value = unread(into.value, turns, find(this.view.value, id))
+    if (!into?.value.length) return
+    const { ours, unread } = settled(into.value, turns, find(this.view.value, id), this.#ours.get(id))
+    this.#ours.set(id, ours)
+    into.value = unread
   }
 
   /** Reads what a target shows; it ends once that shows. */
@@ -1071,12 +1084,14 @@ export class Computer {
     )
   }
 
-  async act<T = unknown>(action: Action): Promise<T> {
+  /** Does what the person asks; a prompt by the name `nextSend` gave it, where it has one. */
+  async act<T = unknown>(action: Action, as?: number): Promise<T> {
     // A prompt is known by its text and the session's state as it goes,
     // before the session can start on it.
     const send = action.verb === 'send'
     const shown = send ? (this.turnsOf(action.target).value.value ?? []) : []
     const text = send ? action.text.trim() : ''
+    const seen = new Set(told(shown, text))
     const was = 'target' in action ? find(this.view.value, action.target) : undefined
     const instance = this.instance
     const on = action.verb === 'send' || action.verb === 'interrupt' ? this.#going(action.target) : undefined
@@ -1099,7 +1114,7 @@ export class Computer {
       const into = this.sentTo(action.target)
       into.value = [
         ...into.value,
-        { id: ++this.#sends, text, seen: told(shown, text), ended: was && ended(was), since: was?.since },
+        { id: as ?? this.nextSend(), text, seen, ended: was && ended(was), since: was?.since },
       ]
       this.#settle(action.target, this.turnsOf(action.target).value.value ?? [])
     }

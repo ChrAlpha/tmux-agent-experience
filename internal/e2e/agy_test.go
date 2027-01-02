@@ -146,11 +146,11 @@ func TestAgyShowsItsSessionInItsPane(t *testing.T) {
 			t.Errorf("update %+v outside its turn's %v to %v", u, last.Since, last.Until)
 		}
 	}
-	if last.ID != s.Turn || !reflect.DeepEqual(last.Prompts, []transcript.Prompt{{Text: "sleep reading the code"}}) || last.Reply != "answered: sleep reading the code" ||
+	if last.ID != s.Turn || !reflect.DeepEqual(given(t, last), []transcript.Prompt{{Text: "sleep reading the code"}}) || last.Reply != "answered: sleep reading the code" ||
 		!slices.Equal(updates, []string{"reading the code", "running the tests"}) {
 		t.Fatalf("the last turn: %+v, list reports turn %s", last, s.Turn)
 	}
-	if !reflect.DeepEqual(turns[1].Prompts, []transcript.Prompt{{Text: "first line\nreview the diff"}}) || turns[1].Reply != "answered: review the diff" {
+	if !reflect.DeepEqual(given(t, turns[1]), []transcript.Prompt{{Text: "first line\nreview the diff"}}) || turns[1].Reply != "answered: review the diff" {
 		t.Fatalf("the pasted prompt's turn: %+v", turns[1])
 	}
 
@@ -210,7 +210,7 @@ func TestAgyInterruptThroughThePane(t *testing.T) {
 	s, _ := h.sessionOf(sidA)
 	turns := agyTurns(t, h, sidA, "2")
 	if s.Turn == cut.Turn || len(turns) != 2 || turns[0].ID != cut.Turn || turns[0].Reply != "" || turns[1].ID != s.Turn ||
-		!reflect.DeepEqual(turns[1].Prompts, []transcript.Prompt{{Text: "next"}}) {
+		!reflect.DeepEqual(given(t, turns[1]), []transcript.Prompt{{Text: "next"}}) {
 		t.Fatalf("after the interrupted turn %s, the session is in turn %s; turns %+v", cut.Turn, s.Turn, turns)
 	}
 	if b, _ := os.ReadFile(out); strings.Contains(string(b), "\nqueued words\n") {
@@ -270,7 +270,7 @@ func TestAgyToolProvesItsCaller(t *testing.T) {
 	lastReply(t, h, sidB, "hello there")
 	// The peer's prompt, pasted, is one prompt, whole.
 	if turns := agyTurns(t, h, sidB, "1"); len(turns) != 1 ||
-		!reflect.DeepEqual(turns[0].Prompts, []transcript.Prompt{{Text: "[tmag] From agy " + sidA + ", another agent. Answer in your final message.\nhello there"}}) {
+		!reflect.DeepEqual(given(t, turns[0]), []transcript.Prompt{{Text: "[tmag] From agy " + sidA + ", another agent. Answer in your final message.\nhello there"}}) {
 		t.Fatalf("the peer's turn: %+v", turns)
 	}
 	h.waitSession(sidA, "idle")
@@ -449,7 +449,7 @@ func TestAgySubagentRunsUntilItsStop(t *testing.T) {
 		t.Fatalf("after its subagent's Stop: %+v, transcript %+v", s, s.Transcript)
 	}
 	turns := agyTurns(t, h, sidA, "2")
-	if len(turns) != 2 || turns[1].ID != s.Turn || !reflect.DeepEqual(turns[1].Prompts, []transcript.Prompt{{Text: "subagent done", From: "task"}}) ||
+	if len(turns) != 2 || turns[1].ID != s.Turn || !reflect.DeepEqual(given(t, turns[1]), []transcript.Prompt{{Text: "subagent done", From: "task"}}) ||
 		turns[1].Reply != "answered: subagent done" || turns[0].Reply != "answered: subagent" {
 		t.Fatalf("turns %+v, list reports turn %s", turns, s.Turn)
 	}

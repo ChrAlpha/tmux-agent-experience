@@ -65,6 +65,58 @@ export const lastWord = (s: Session, last: Turn | null | undefined): Update | un
 /** How many updates a turn's agent wrote, those a read of its turns left out too. */
 export const updateCount = (t: Turn) => (t.updates?.length ?? 0) + (t.earlier_updates ?? 0)
 
+/** What the page holds of the updates a turn's agent wrote: those from the one of index `from` on, of all it wrote. */
+export interface Held {
+  readonly from: number
+  readonly updates: readonly Update[]
+}
+
+/** What a read of a turn gives of its updates: a read of the turns leaves out all but the last. */
+export const held = (t: Turn): Held => ({ from: t.earlier_updates ?? 0, updates: t.updates ?? [] })
+
+/**
+ * merged is what the reads of the turns gave of a turn's updates once a later
+ * one gave next: those it leaves out stay. One that does not follow on from
+ * those before is all they gave.
+ */
+export function merged(was: Held | undefined, next: Held): Held {
+  if (!was || next.from > was.from + was.updates.length || next.from + next.updates.length < was.from) return next
+  const before = was.updates.slice(0, Math.max(0, next.from - was.from))
+  return { from: Math.min(was.from, next.from), updates: [...before, ...next.updates] }
+}
+
+/**
+ * filled is what the reads of the turns gave of a turn's updates with what
+ * they lack as the turn was read whole: those they left out, and whole those
+ * they cut. What else that read gave, before a later read of the turns or
+ * after it, is for those to say.
+ */
+export function filled(given: Held, whole: Held | undefined): Held {
+  if (!whole || whole.from + whole.updates.length < given.from) return given
+  const before = whole.updates.slice(0, Math.max(0, given.from - whole.from))
+  const updates = given.updates.map((u, i) => {
+    const same = whole.updates[given.from + i - whole.from]
+    return u.cut && same?.text.startsWith(u.text.slice(0, -1)) ? same : u
+  })
+  return { from: Math.min(given.from, whole.from), updates: [...before, ...updates] }
+}
+
+/**
+ * among sets what came into a turn where it came among what its agent wrote,
+ * which keeps its order: each before the first text written after it, and
+ * what has no time after them all.
+ */
+export function among<T extends { at?: string }>(texts: readonly T[], others: readonly T[]): T[] {
+  const time = (x: T) => (x.at ? Date.parse(x.at) : Number.POSITIVE_INFINITY)
+  const left = [...others].sort((a, b) => (time(a) < time(b) ? -1 : time(a) > time(b) ? 1 : 0))
+  const all: T[] = []
+  for (const text of texts) {
+    while (left[0] && text.at && time(left[0]) <= time(text)) all.push(left.shift() as T)
+    all.push(text)
+  }
+  return [...all, ...left]
+}
+
 /** How long a turn took, or has run as far as it wrote, in ms, where tmag says. */
 export function took(t: Turn): number | undefined {
   const ms = Date.parse(t.until ?? '') - Date.parse(t.since ?? '')
@@ -78,16 +130,4 @@ export function lasted(ms: number): string {
   const m = Math.floor(s / 60)
   if (m < 60) return `${m}m`
   return `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ''}`
-}
-
-/** How many updates a turn's agent wrote, in words: "" for none. */
-export function counted(t: Turn): string {
-  const n = updateCount(t)
-  return n ? `${n} update${n === 1 ? '' : 's'}` : ''
-}
-
-/** What a turn that ended says of its way to its reply, the parts known: how long it took, how many updates it wrote. */
-export function course(t: Turn): string[] {
-  const ms = took(t)
-  return [ms === undefined ? '' : lasted(ms), counted(t)].filter(Boolean)
 }

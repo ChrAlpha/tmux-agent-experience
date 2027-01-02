@@ -19,7 +19,7 @@ import {
   whereIs,
 } from '../../store'
 import { lastWord } from '../../turns'
-import { agentName, ago, clock, failure, helpers, status, step, ties } from '../../view'
+import { agentName, ago, clock, failure, helpers, type Step, status, step, ties } from '../../view'
 import { cls } from '../kit/cls'
 import { Glyph, type Kind } from '../kit/Glyph'
 import { Icon } from '../kit/Icon'
@@ -55,8 +55,15 @@ export function spot(w: Where | undefined, named: boolean) {
 }
 
 // When is how long ago a row's time was, or, for a computer that stopped
-// answering, when the page last heard from it, which it shows as of.
-function When({ live, at, heard }: { live: boolean; at?: string; heard: number }) {
+// answering, when the page last heard from it, which it shows as of; or, of
+// one tmag has heard nothing from for long, for how long, as the guess it is.
+function When({ live, at, heard, quiet }: { live: boolean; at?: string; heard: number; quiet?: string }) {
+  if (quiet)
+    return (
+      <span class="row-time num" title="A guess: it may still be working">
+        {quiet}
+      </span>
+    )
   if (live) return at ? <span class="row-time num">{ago(at, now.value)}</span> : <span class="row-time" />
   return (
     <span class="row-time num">
@@ -116,20 +123,13 @@ const fact = (text: string) => <span class="meta-keep">{text}</span>
 
 // What a row says after where it runs when nothing asks. An unseen failure
 // has its cause on a line of its own; once seen it stays beside the state.
-function doing({ c, s }: Entry, g: Kind): ComponentChildren[] {
+// That it works its glyph says.
+function doing({ s }: Entry, g: Kind, at: Step | null): ComponentChildren[] {
   if (g === 'failed') return [fact('failed')]
   if (s.state === 'idle' && s.kind === 'error') return [fact('failed'), failure(s)]
   if (g === 'unseen') return [fact('finished')]
   if (s.state !== 'working') return s.state === 'unknown' ? [status(s)] : []
-  const at = step(c.view.value, s, c.pulse.value.value, c.live.value, now.value)
-  const said = at ? (
-    <span class={cls('step', at.kind)} title={at.kind === 'quiet' ? 'A guess: it may still be working' : undefined}>
-      {at.text}
-    </span>
-  ) : (
-    fact(status(s))
-  )
-  return [said, at?.kind !== 'subagents' && helpers(s)]
+  return [at?.kind === 'call' ? at.text : s.kind && fact(status(s)), helpers(s)]
 }
 
 /**
@@ -137,7 +137,8 @@ function doing({ c, s }: Entry, g: Kind): ComponentChildren[] {
  * it, else by what it says it works on, else by what its last turn was
  * asked, else by where it runs (its agent, in its project's section); how
  * it is tied to another session, on a line of its own that no other words
- * cut; what waits on the person or what its agent wrote last on its way. A
+ * cut; and what waits on the person. One that works says what its agent wrote
+ * last on its way in place of where it runs, as soon as it wrote something. A
  * row set under the session that started it says so only to what reads the
  * page aloud.
  */
@@ -159,15 +160,18 @@ export function SessionRow({
   const view = c.view.value
   const told = toldOf(e, last)
   const name = told || (inProject ? agentName(s.agent) : (w?.name ?? s.id.slice(0, 8)))
-  // A row set in stands under the session that started it, which says it.
-  const all = ties(view, s).filter((t) => !inset || t.text !== 'started by')
+  // A row set in stands under the session that started it, which says that,
+  // and that it works for it.
+  const tied = ties(view, s)
+  const by = inset ? tied.find((t) => t.text === 'started by') : undefined
+  const all = tied.filter((t) => t.s !== by?.s || (t.text !== 'started by' && t.text !== 'working for'))
   const tie = all[0]
   const alike = tie ? all.filter((t) => t.text === tie.text).length - 1 : 0
-  const by = inset ? ties(view, s).find((t) => t.text === 'started by') : undefined
   const several = computers.value.length > 1
   const g = glyph(e)
   const need = g === 'blocked' || g === 'failed' || g === 'unseen' ? g : undefined
   const { askParts, note, code } = preview(e, g, last)
+  const at = s.state === 'working' ? step(view, s, c.pulse.value.value, live, now.value) : null
   return (
     <li class={cls('row', inset && 'inset')} data-glyph={g}>
       <a
@@ -183,21 +187,23 @@ export function SessionRow({
         <span class="row-main">
           <span class="row-top">
             <span class="row-title">{name}</span>
-            <When live={live} at={s.since} heard={c.heard.value} />
+            <When live={live} at={s.since} heard={c.heard.value} quiet={at?.kind === 'quiet' ? at.text : undefined} />
           </span>
           {by && (
             <span class="hidden">
               started by <Called c={c} s={by.s} here={s} />
             </span>
           )}
-          <Meta
-            parts={[
-              !(inProject && !told) && <Tag agent={s.agent} />,
-              spot(w, inProject || !told),
-              ...(askParts?.map(fact) ?? doing(e, g)),
-              several && !inProject && <span class="meta-comp">{title(c)}</span>,
-            ]}
-          />
+          {!(note && s.state === 'working') && (
+            <Meta
+              parts={[
+                !(inProject && !told) && <Tag agent={s.agent} />,
+                spot(w, inProject || !told),
+                ...(askParts?.map(fact) ?? doing(e, g, at)),
+                several && !inProject && <span class="meta-comp">{title(c)}</span>,
+              ]}
+            />
+          )}
           {tie && (
             <span class="row-tie">
               <Icon name="link" size="xs" />

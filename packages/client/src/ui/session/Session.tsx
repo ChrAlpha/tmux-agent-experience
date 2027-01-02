@@ -25,7 +25,7 @@ import { Called, nameOf } from '../naming'
 import { ScreenLens } from '../screen/Screen'
 import { Page, Stage } from '../shell/Frame'
 import { jumpOf, ShowInTmux } from '../tmux'
-import { Composer } from './Composer'
+import { Composer, type Flying } from './Composer'
 import { DecisionBar, Strip, useDecisions, usePanel } from './Decision'
 import { Turns } from './Turns'
 
@@ -101,7 +101,7 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
   // What asks to be seen comes into view in the turns, from wherever.
   const [shown, setShown] = useState(0)
   const show = () => (lens === 'turns' ? setShown((n) => n + 1) : pick('turns', d.target?.id))
-  const [flying, setFlying] = useState<string | null>(null)
+  const [flying, setFlying] = useState<Flying | null>(null)
   const screen = pane ? () => pick('screen') : undefined
   const desk = wide.value
 
@@ -177,7 +177,7 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
               </span>
             )}
             <h2 class="sh-title">{name}</h2>
-            {s && <Meta c={c} s={s} w={whereIs({ c, s })} />}
+            {s && <Meta c={c} s={s} w={whereIs({ c, s })} lens={lens} />}
             <span class="sp" />
             {more > 0 && <span class="sh-q num">{more} more</span>}
             {seg}
@@ -194,7 +194,7 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
       class="session"
       glyph={s && <Glyph kind={glyph({ c, s })} />}
       title={name}
-      sub={s && <Meta c={c} s={s} w={whereIs({ c, s })} phone />}
+      sub={s && <Meta c={c} s={s} w={whereIs({ c, s })} lens={lens} phone />}
       actions={
         (more > 0 || menu) && (
           <>
@@ -217,9 +217,21 @@ export function SessionView({ c, id, request, view }: { c: Computer; id: string;
 // Meta is what the head says of a session under its name: its agent, where
 // in its project it runs, on which computer where the page works with
 // several, and what it does, since when, which keeps its room as the rest
-// gives way; for a computer that stopped answering, as of when the page last
-// heard from it.
-function Meta({ c, s, w, phone = false }: { c: Computer; s: Session; w: Where | undefined; phone?: boolean }) {
+// gives way, but over its turns while it works, whose end says it; for a
+// computer that stopped answering, as of when the page last heard from it.
+function Meta({
+  c,
+  s,
+  w,
+  lens,
+  phone = false,
+}: {
+  c: Computer
+  s: Session
+  w: Where | undefined
+  lens: Lens
+  phone?: boolean
+}) {
   const where = w && (
     <span key="where" class="meta-where">
       {!phone && w.name}
@@ -228,9 +240,11 @@ function Meta({ c, s, w, phone = false }: { c: Computer; s: Session; w: Where | 
     </span>
   )
   const state = c.live.value ? (
-    <span key="state" class="meta-keep">
-      {status(s)} <span class="num">{ago(s.since, now.value)}</span>
-    </span>
+    !(lens === 'turns' && s.state === 'working') && (
+      <span key="state" class="meta-keep">
+        {status(s)} <span class="num">{ago(s.since, now.value)}</span>
+      </span>
+    )
   ) : (
     <span key="state">
       <span class="hdot is-off" aria-hidden="true" />

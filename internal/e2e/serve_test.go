@@ -326,12 +326,13 @@ func TestServeCarriesOwnerVerbs(t *testing.T) {
 		return code == http.StatusOK && strings.Contains(body, `"text":"answered: from the phone`)
 	})
 	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&turns=1", ""); code != http.StatusOK ||
-		!strings.Contains(body, `"prompts":[{"text":"from the phone"}],"reply":"answered: from the phone"`) {
+		!strings.Contains(body, `"prompts":[{"text":"from the phone","at":"`) || !strings.Contains(body, `"}],"reply":"answered: from the phone"`) {
 		t.Fatalf("the turn on the page: %d %s", code, body)
 	}
 	turn, _ := h.sessionOf(sidA)
 	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&turn="+turn.Turn, ""); code != http.StatusOK ||
-		!strings.Contains(body, `"turns":[{"id":"`+turn.Turn+`","prompts":[{"text":"from the phone"}],"reply":"answered: from the phone","since":"`) {
+		!strings.Contains(body, `"turns":[{"id":"`+turn.Turn+`","prompts":[{"text":"from the phone","at":"`) ||
+		!strings.Contains(body, `"}],"reply":"answered: from the phone","since":"`) {
 		t.Fatalf("the turn by its id: %d %s", code, body)
 	}
 	if code, body := call(http.MethodGet, "/v2/read?target="+sidA+"&turn="+turn.Turn+"&last=1", ""); code != http.StatusBadRequest {

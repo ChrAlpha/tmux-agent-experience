@@ -107,9 +107,9 @@ func (a *agyTurns) turn() Turn {
 	for i, s := range steps {
 		switch {
 		case s.Type == "USER_INPUT":
-			t.Prompts = append(t.Prompts, Prompt{Text: request(s.Content)})
+			t.Prompts = append(t.Prompts, Prompt{Text: request(s.Content), At: when(s.CreatedAt)})
 		case s.Type == "SYSTEM_MESSAGE":
-			t.Prompts = append(t.Prompts, Prompt{Text: notice(s.Content), From: "task"})
+			t.Prompts = append(t.Prompts, Prompt{Text: notice(s.Content), From: "task", At: when(s.CreatedAt)})
 		case i == reply:
 			t.Reply = s.Content
 		case s.Content != "":

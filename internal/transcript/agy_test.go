@@ -74,14 +74,14 @@ func TestAgyTurns(t *testing.T) {
 		return t
 	}
 	want := []Turn{
-		turn("1", "41:55Z", "41:56Z", []Prompt{{Text: "first"}}, "one"),
-		turn("3", "42:00Z", "42:09Z", []Prompt{{Text: "second\nin two lines"}}, "Found it.", Update{Text: "Let me look.", At: agyTime("42:01Z")}),
-		turn("7", "42:38Z", "42:58Z", []Prompt{{Text: "third"}}, "Waiting for it."),
-		turn("10", "43:18Z", "43:18Z", []Prompt{{Text: "Task finished with result:\nslept", From: "task"}}, "done"),
-		turn("13", "46:29Z", "46:29Z", []Prompt{{Text: "essay"}}, ""),
-		turn("15", "47:32Z", "47:37Z", []Prompt{{Text: "sleep"}}, ""),
-		turn("18", "49:49Z", "49:53Z", []Prompt{{Text: "touch"}}, ""),
-		turn("21", "51:23Z", "51:24Z", []Prompt{{Text: "delta"}, {Text: "[Notice] All your subagents have been stopped.", From: "task"}}, "delta"),
+		turn("1", "41:55Z", "41:56Z", []Prompt{{Text: "first", At: agyTime("41:55Z")}}, "one"),
+		turn("3", "42:00Z", "42:09Z", []Prompt{{Text: "second\nin two lines", At: agyTime("42:00Z")}}, "Found it.", Update{Text: "Let me look.", At: agyTime("42:01Z")}),
+		turn("7", "42:38Z", "42:58Z", []Prompt{{Text: "third", At: agyTime("42:38Z")}}, "Waiting for it."),
+		turn("10", "43:18Z", "43:18Z", []Prompt{{Text: "Task finished with result:\nslept", From: "task", At: agyTime("43:18Z")}}, "done"),
+		turn("13", "46:29Z", "46:29Z", []Prompt{{Text: "essay", At: agyTime("46:29Z")}}, ""),
+		turn("15", "47:32Z", "47:37Z", []Prompt{{Text: "sleep", At: agyTime("47:32Z")}}, ""),
+		turn("18", "49:49Z", "49:53Z", []Prompt{{Text: "touch", At: agyTime("49:49Z")}}, ""),
+		turn("21", "51:23Z", "51:24Z", []Prompt{{Text: "delta", At: agyTime("51:23Z")}, {Text: "[Notice] All your subagents have been stopped.", From: "task", At: agyTime("51:23Z")}}, "delta"),
 	}
 	same(t, "every turn", turnsOf(t, AgyJSONL, MaxTurns, lines...), want)
 	same(t, "the last two", turnsOf(t, AgyJSONL, 2, lines...), want[len(want)-2:])
@@ -89,16 +89,16 @@ func TestAgyTurns(t *testing.T) {
 		t.Errorf("the last turn: %+v", got)
 	}
 	// A running turn: its tool runs, or its prompt waits for the model.
-	running := turn("3", "42:00Z", "42:08Z", []Prompt{{Text: "second\nin two lines"}}, "", Update{Text: "Let me look.", At: agyTime("42:01Z")})
+	running := turn("3", "42:00Z", "42:08Z", []Prompt{{Text: "second\nin two lines", At: agyTime("42:00Z")}}, "", Update{Text: "Let me look.", At: agyTime("42:01Z")})
 	same(t, "a turn whose tool runs", turnsOf(t, AgyJSONL, 1, lines[:5]...), []Turn{running})
-	same(t, "a turn just prompted", turnsOf(t, AgyJSONL, 1, lines[:3]...), []Turn{turn("3", "42:00Z", "42:00Z", []Prompt{{Text: "second\nin two lines"}}, "")})
+	same(t, "a turn just prompted", turnsOf(t, AgyJSONL, 1, lines[:3]...), []Turn{turn("3", "42:00Z", "42:00Z", []Prompt{{Text: "second\nin two lines", At: agyTime("42:00Z")}}, "")})
 	// Prompts written together before an execution begins are its own, and
 	// its id is past them.
 	same(t, "two prompts that start one turn", turnsOf(t, AgyJSONL, 1, append(lines[:2], agyAsk(2, "42:00Z", "a"), agyAsk(3, "42:00Z", "b"), agySays(4, "42:01Z", "ab"))...),
-		[]Turn{turn("4", "42:00Z", "42:01Z", []Prompt{{Text: "a"}, {Text: "b"}}, "ab")})
+		[]Turn{turn("4", "42:00Z", "42:01Z", []Prompt{{Text: "a", At: agyTime("42:00Z")}, {Text: "b", At: agyTime("42:00Z")}}, "ab")})
 	// A prompt written without Antigravity CLI's tags is whole.
 	bare := agyLine(0, "USER_INPUT", "DONE", "41:55Z", `,"content":"plain </USER_REQUEST>"`)
-	same(t, "a prompt without tags", turnsOf(t, AgyJSONL, 1, bare), []Turn{turn("1", "41:55Z", "41:55Z", []Prompt{{Text: "plain </USER_REQUEST>"}}, "")})
+	same(t, "a prompt without tags", turnsOf(t, AgyJSONL, 1, bare), []Turn{turn("1", "41:55Z", "41:55Z", []Prompt{{Text: "plain </USER_REQUEST>", At: agyTime("41:55Z")}}, "")})
 	if _, err := Last(context.Background(), write(t, agyCalls(0, "41:55Z", "orphan")), AgyJSONL); !errors.Is(err, ErrNoTurn) {
 		t.Errorf("a transcript without a turn's start: %v", err)
 	}

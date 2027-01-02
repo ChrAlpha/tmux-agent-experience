@@ -124,7 +124,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The rule belongs to each prompt, as the sender may change mid-turn. */
   .band {
     display: grid;
     gap: var(--s-2);
@@ -134,13 +133,9 @@
   }
   .p {
     min-width: 0;
-    padding: var(--s-3) var(--spine) var(--s-3) calc(var(--spine) - 2px);
-    border-left: 2px solid var(--line-strong);
+    padding: var(--s-3) var(--spine);
     border-radius: var(--r-2);
     background: var(--prompt-tint);
-  }
-  .p.is-from {
-    border-left-color: var(--text-3);
   }
   .p-tag {
     display: flex;
@@ -241,9 +236,6 @@
     background: transparent;
     font-size: var(--t-meta);
   }
-  .turn-foot + .fold > .fold-in > .updates {
-    margin-top: 6px;
-  }
   @media (hover: hover) {
     .md a:hover {
       text-decoration: underline;
@@ -321,183 +313,105 @@
     font-size: var(--t-sub);
   }
 
-  /* Progress: the turn while it runs */
-  .progress {
-    display: flex;
-    align-items: center;
-    column-gap: 7px;
-    row-gap: 4px;
-    min-height: 48px;
-    margin-top: 14px;
-    padding: 7px 7px 7px var(--spine);
-    border-radius: var(--r-3);
-    box-shadow: inset 0 0 0 1px var(--line);
-    font-size: var(--t-sub);
+  /* The way: what an agent writes before its reply, in the reply's own
+     type, the last of it in full ink while the turn runs. */
+  .way {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 16px;
+    padding: 0 var(--spine);
     color: var(--text-2);
   }
-  .progress > .gw {
-    flex: none;
-    margin-right: 2px;
-  }
-  .pr-line {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    min-width: 0;
-    min-height: var(--h-ctl);
-    color: inherit;
-  }
-  @media (hover: hover) {
-    a.pr-line:hover .pr-tool {
-      text-decoration: underline;
-    }
-  }
-  a.pr-line:active .pr-tool {
-    text-decoration: underline;
-    transition-duration: 0s;
-  }
-  .pr-text {
-    display: flex;
-    align-items: baseline;
-    gap: 7px;
-    min-width: 0;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-  .pr-line > .i {
-    flex: none;
-    margin-left: auto;
-  }
-  .pr-tool {
-    flex: 0 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-weight: var(--w-semibold);
+  .way-text.is-last {
     color: var(--text-1);
   }
-  .pr-sep {
-    flex: none;
-    color: var(--faint);
+  .way > :is(.p, .decided) {
+    margin: 4px calc(-1 * var(--spine));
   }
-  .pr-detail {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 32ch;
-    font-size: var(--t-meta);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .pr-time {
-    flex: none;
-  }
-  .pr-stop {
-    flex: none;
-  }
-  .pr-note {
-    flex-basis: 100%;
-    padding: 0 6px 4px 25px;
-    font-size: var(--t-meta);
-    line-height: 1.5;
-    color: var(--text-3);
-  }
-  .progress.is-quiet {
-    flex-wrap: wrap;
-  }
-
-  /* Updates: what an agent wrote on its way to its reply, on a rail down
-     from a running turn's glyph, in the colour that turns while it runs and
-     a line's once it ended. */
-  .updates {
-    position: relative;
-    margin-top: 10px;
-    padding: 2px var(--spine) 2px calc(var(--spine) + 25px);
-    font-size: var(--t-ui);
-    line-height: 1.55;
-    color: var(--text-2);
-  }
-  .updates::before {
-    content: "";
-    position: absolute;
-    top: 4px;
-    bottom: 4px;
-    left: calc(var(--spine) + 7px);
-    width: 2px;
-    border-radius: 1px;
-    background: var(--line-strong);
-  }
-  .updates.is-live::before {
-    background: var(--text-2);
-  }
-  .up-text {
-    min-width: 0;
-  }
-  .up-text.is-clamped {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    overflow: hidden;
-  }
-  .tl {
-    display: grid;
-    gap: 12px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .tl > .up {
-    position: relative;
-    min-width: 0;
-  }
-  .tl > .up::before {
-    content: "";
-    position: absolute;
-    top: 4.5px;
-    left: -20.5px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--faint);
-  }
-  .is-live .tl > .up::before {
-    background: var(--text-2);
-  }
-  .up-at {
-    display: block;
-    font-size: var(--t-micro);
-    line-height: 16px;
-    color: var(--text-3);
-  }
-  /* How a turn goes or went, and the way to all its updates: under a
-     running turn's latest update, and after an ended turn's reply. */
-  .course-line {
-    display: inline-flex;
+  .way-more,
+  .worked {
+    display: flex;
     align-items: center;
     gap: 4px;
-    max-width: 100%;
-    min-height: 28px;
-    font-size: var(--t-meta);
-    color: var(--text-3);
-    transition:
-      background-color var(--d-1),
-      color var(--d-1);
-  }
-  .updates > .course-line {
-    margin-top: 2px;
-  }
-  button.course-line {
+    justify-self: start;
     min-height: var(--h-ctl-sm);
+    font-size: var(--t-sub);
+    color: var(--text-3);
+    transition: color var(--d-1);
+  }
+  .way-more:disabled {
+    cursor: default;
   }
   @media (hover: hover) {
-    button.course-line:hover {
-      color: var(--text-2);
+    :is(.way-more, button.worked):hover {
+      color: var(--text-1);
     }
   }
-  button.course-line:active {
-    color: var(--text-2);
+  :is(.way-more, button.worked):active {
+    color: var(--text-1);
     transition-duration: 0s;
+  }
+  /* Once the turn ended, the way folds to a line over the reply. */
+  .worked {
+    margin-top: 10px;
+    padding: 0 var(--spine);
+  }
+  .worked + .reply {
+    margin-top: 6px;
+  }
+  .worked + .fold > .fold-in > .way {
+    margin: 4px 0 2px;
+  }
+  /* The cursor at the end of what a working session writes: a terminal's
+     cell, filled while it writes and hollow where it is not heard from. Its
+     words take a second line where they have no room: they may end in the
+     way to what the person needs to see. */
+  .cursor {
+    display: flex;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 0 var(--spine);
+    font-size: var(--t-sub);
+    line-height: 20px;
+    color: var(--text-3);
+  }
+  .caret {
+    flex: none;
+    width: 8px;
+    height: 16px;
+    margin-top: 2px;
+    border-radius: 1px;
+    background: var(--text-1);
+    animation: caret 1.2s steps(1) infinite;
+  }
+  .is-still > .caret {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--text-3);
+    animation: none;
+  }
+  .cursor-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cursor-text > :is(a, button) {
+    color: var(--text-2);
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-underline-offset: 3px;
+  }
+  @media (hover: hover) {
+    .cursor-text > :is(a, button):hover {
+      color: var(--text-1);
+    }
+  }
+  .cursor-text > :is(a, button):active {
+    color: var(--text-1);
+    transition-duration: 0s;
+  }
+  /* One thing moves on a stage whose session works: its cursor. */
+  .session :is(.d-stage-head, .p-head) .g-working {
+    animation: none;
   }
 
   /* Ask: a request as content, until it is answered. */
@@ -993,8 +907,18 @@
   .cmp-trail {
     display: flex;
     flex: none;
+    gap: 8px;
+  }
+  .cmp-stop > .i {
+    width: 24px;
+    height: 24px;
+    fill: currentColor;
+  }
+  .cmp-stop.is-held {
+    pointer-events: none;
   }
   .cmp-cannot {
+    flex: 1;
     padding: 8px 10px;
     font-size: var(--t-sub);
     color: var(--text-3);

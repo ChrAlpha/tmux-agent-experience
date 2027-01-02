@@ -70,20 +70,24 @@ type Turn struct {
 	EarlierUpdates int      `json:"earlier_updates,omitempty"`
 }
 
-// Prompt is a prompt a turn was given. From labels a source other than the
-// person: peer for another session, "codex ID" for a named source thread,
-// tmag for its own notice and task for a background task's notice. An
-// agent's prompt through tmag keeps the first line tmag wrote for it.
+// Prompt is a prompt a turn was given, and when, zero when the transcript
+// does not say. From labels a source other than the person: peer for another
+// session, "codex ID" for a named source thread, tmag for its own notice and
+// task for a background task's notice. An agent's prompt through tmag keeps
+// the first line tmag wrote for it.
 type Prompt struct {
-	Text string `json:"text"`
-	From string `json:"from,omitempty"`
+	Text string    `json:"text"`
+	From string    `json:"from,omitempty"`
+	At   time.Time `json:"at,omitzero"`
 }
 
 // Update is a message the agent wrote in a turn other than its reply: its
-// text, and when it wrote it, zero when the transcript does not say.
+// text, and when it wrote it, zero when the transcript does not say. Cut
+// says Turns cut Text at its bound.
 type Update struct {
 	Text string    `json:"text"`
 	At   time.Time `json:"at,omitzero"`
+	Cut  bool      `json:"cut,omitempty"`
 }
 
 // Bounds of what Turns returns, whatever the transcript holds.
@@ -346,7 +350,7 @@ func Bound(t Turn) Turn {
 		t.Updates, t.EarlierUpdates = t.Updates[over:], t.EarlierUpdates+over
 	}
 	for i := range t.Updates {
-		t.Updates[i].Text, _ = cut(t.Updates[i].Text, maxUpdate)
+		t.Updates[i].Text, t.Updates[i].Cut = cut(t.Updates[i].Text, maxUpdate)
 	}
 	return t
 }

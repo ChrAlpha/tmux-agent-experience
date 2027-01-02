@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -48,7 +49,7 @@ func TestClaudeUpdates(t *testing.T) {
 	say1 := Update{Text: "I will read parse.go first.\n\nAnd its test.", At: at("2026-12-09T10:00:06.000Z")}
 	say2 := Update{Text: "The off-by-one is in the loop:", At: at("2026-12-09T10:01:00.000Z")}
 	turn := func(reply, until string, updates ...Update) []Turn {
-		return []Turn{{ID: "q1", Prompts: []Prompt{{Text: "fix the parser"}}, Reply: reply,
+		return []Turn{{ID: "q1", Prompts: []Prompt{{Text: "fix the parser", At: at("2026-12-09T10:00:00.000Z")}}, Reply: reply,
 			Since: at("2026-12-09T10:00:00.000Z"), Until: at(until), Updates: updates}}
 	}
 	same(t, "an ended turn", turnsOf(t, ClaudeJSONL, 5, append(head, ccResult2, ccFinal, ccDuration, ccTitle)...),
@@ -63,6 +64,34 @@ func TestClaudeUpdates(t *testing.T) {
 		turn("", "2026-12-09T10:01:50.000Z", say1, say2))
 	same(t, "a turn of its prompt alone", turnsOf(t, ClaudeJSONL, 5, ccPrompt),
 		turn("", "2026-12-09T10:00:00.000Z"))
+}
+
+// What a turn is given while it runs has the time it was given, which says
+// where it stands among what the agent wrote: in Claude Code a prompt that
+// waited for the turn's next step, in Codex a prompt or another thread's
+// message that steers it.
+func TestPromptsMidTurnSayWhen(t *testing.T) {
+	const (
+		asks  = `{"type":"attachment","isSidechain":false,"timestamp":"2026-12-09T10:00:40.000Z","attachment":{"type":"queued_command","prompt":"and its docs","origin":{"kind":"human"}}}`
+		peers = `{"type":"user","promptId":"q1","isSidechain":false,"isMeta":true,"origin":{"kind":"peer"},"timestamp":"2026-12-09T10:00:50.000Z","message":{"role":"user","content":"ping"}}`
+	)
+	got := turnsOf(t, ClaudeJSONL, 1, ccPrompt, ccSay1, ccTool1, ccResult1, asks, peers, ccSay2)
+	want := []Prompt{
+		{Text: "fix the parser", At: at("2026-12-09T10:00:00.000Z")},
+		{Text: "and its docs", At: at("2026-12-09T10:00:40.000Z")},
+		{Text: "ping", From: "peer", At: at("2026-12-09T10:00:50.000Z")},
+	}
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Prompts, want) {
+		t.Errorf("Claude Code's:\n got %+v\nwant %+v", got, want)
+	}
+
+	steer := strings.NewReplacer("10:00:00.100Z", "10:00:40.000Z", "fix the parser", "and its docs").Replace(cxAsk1)
+	sends := `{"timestamp":"2026-12-09T10:00:50.000Z","type":"event_msg","payload":{"type":"item_completed","turn_id":"x1","item":{"type":"FunctionCallOutput","namespace":"tmag","name":"send","output":"ping"}}}`
+	want[0].At = at("2026-12-09T10:00:00.100Z")
+	got = turnsOf(t, CodexRollout, 1, codexMeta, cxStarted1, cxAsk1, cxNote1, steer, sends, cxNote2)
+	if len(got) != 1 || !reflect.DeepEqual(got[0].Prompts, want) {
+		t.Errorf("Codex's:\n got %+v\nwant %+v", got, want)
+	}
 }
 
 // pb is a protocol buffer message, built a field at a time.
@@ -150,7 +179,7 @@ func TestClaudeNarration(t *testing.T) {
 		{Text: "The off-by-one is in the loop:", At: at("2026-12-09T10:01:01.000Z")},
 	}
 	turn := func(reply, until string, updates ...Update) []Turn {
-		return []Turn{{ID: "q1", Prompts: []Prompt{{Text: "fix the parser"}}, Reply: reply,
+		return []Turn{{ID: "q1", Prompts: []Prompt{{Text: "fix the parser", At: at("2026-12-09T10:00:00.000Z")}}, Reply: reply,
 			Since: at("2026-12-09T10:00:00.000Z"), Until: at(until), Updates: updates}}
 	}
 	same(t, "a running turn", turnsOf(t, ClaudeJSONL, 5, head...), turn("", "2026-12-09T10:01:30.000Z", updates...))
@@ -244,7 +273,7 @@ const (
 func TestCodexUpdates(t *testing.T) {
 	note1 := Update{Text: "Reading the code.", At: at("2026-12-09T10:00:10.000Z")}
 	note2 := Update{Text: "Running the tests.", At: at("2026-12-09T10:01:00.000Z")}
-	x1 := Turn{ID: "x1", Prompts: []Prompt{{Text: "fix the parser"}}, Reply: "All green.",
+	x1 := Turn{ID: "x1", Prompts: []Prompt{{Text: "fix the parser", At: at("2026-12-09T10:00:00.100Z")}}, Reply: "All green.",
 		Since: at("2026-12-09T10:00:00.000Z"), Until: at("2026-12-09T10:02:00.500Z"), Updates: []Update{note1, note2}}
 	ended := []string{codexMeta, cxStarted1, cxAsk1, cxNote1, cxMessage, cxRan1, cxTokens, cxNote2, cxPhaseNot, cxFinal, cxDone1}
 	same(t, "an ended turn", turnsOf(t, CodexRollout, 5, ended...), []Turn{x1})
@@ -260,7 +289,7 @@ func TestCodexUpdates(t *testing.T) {
 	aborted := x1
 	aborted.Reply, aborted.Until = "", at("2026-12-09T10:03:30.000Z")
 	aborted.Updates = []Update{note1, {Text: "Running the tests.", At: at("2026-12-09T10:03:30.000Z")}}
-	x2 := Turn{ID: "x2", Prompts: []Prompt{{Text: "and the docs"}}, Reply: "Done.", Since: at("2026-12-09T10:03:00.000Z"), Until: at("2026-12-09T10:04:00.000Z"),
+	x2 := Turn{ID: "x2", Prompts: []Prompt{{Text: "and the docs", At: at("2026-12-09T10:03:00.100Z")}}, Reply: "Done.", Since: at("2026-12-09T10:03:00.000Z"), Until: at("2026-12-09T10:04:00.000Z"),
 		Updates: []Update{{Text: "Updating the docs.", At: at("2026-12-09T10:03:10.000Z")}}}
 	interleaved := []string{codexMeta, cxStarted1, cxAsk1, cxNote1, cxAborted1, cxStarted2, cxAsk2, cxNote3, late, stray, cxDone2}
 	same(t, "interleaved turns, each read whole", turnsOf(t, CodexRollout, 5, interleaved...), []Turn{aborted, x2})
@@ -304,7 +333,7 @@ func TestCodexUpdates(t *testing.T) {
 // and the turn's reply is its last message's text once that message ends
 // the turn. While the turn runs, its reply is "".
 func TestPiUpdates(t *testing.T) {
-	second := Turn{ID: "8525eceb", Prompts: []Prompt{{Text: "second"}}, Since: at("2026-11-10T08:07:05.271Z"),
+	second := Turn{ID: "8525eceb", Prompts: []Prompt{{Text: "second", At: at("2026-11-10T08:07:05.271Z")}}, Since: at("2026-11-10T08:07:05.271Z"),
 		Updates: []Update{{Text: "Let me look.", At: at("2026-11-10T08:07:05.300Z")}}}
 	running := second
 	running.Until = at("2026-11-10T08:07:05.300Z")
@@ -344,7 +373,7 @@ const (
 // oh-my-pi's session file reads as Pi's: its entries of its own are no
 // messages, so they neither end a turn nor make it last longer.
 func TestOhMyPiUpdates(t *testing.T) {
-	running := Turn{ID: "9b3b9897", Prompts: []Prompt{{Text: "list the files here"}}, Since: at("2026-12-09T03:17:22.261Z"), Until: at("2026-12-09T03:17:22.900Z"),
+	running := Turn{ID: "9b3b9897", Prompts: []Prompt{{Text: "list the files here", At: at("2026-12-09T03:17:22.261Z")}}, Since: at("2026-12-09T03:17:22.261Z"), Until: at("2026-12-09T03:17:22.900Z"),
 		Updates: []Update{{Text: "Let me look at the directory first.", At: at("2026-12-09T03:17:22.870Z")}}}
 	head := []string{ompTitle, ompHeader, ompLevel, piCustom, ompPrompt, piCustom, ompCall, piCustom, ompResult, ompUsage1}
 	same(t, "a turn that runs a tool", turnsOf(t, PiJSONL, 1, head...), []Turn{running})
@@ -354,7 +383,7 @@ func TestOhMyPiUpdates(t *testing.T) {
 }
 
 // However much a turn wrote on its way, Turns gives its last updates, each
-// cut, and counts those it left out; Bound does the same to a declared
+// cut, which it says, and counts those it left out; Bound does the same to a declared
 // agent's turns, counting on from what the agent left out itself. Whole
 // gives every update whole.
 func TestUpdatesBounds(t *testing.T) {
@@ -370,18 +399,19 @@ func TestUpdatesBounds(t *testing.T) {
 		t.Fatalf("a turn of %d updates gives %d, %d earlier", maxUpdates+5, len(got[0].Updates), got[0].EarlierUpdates)
 	}
 	for i, u := range got[0].Updates {
-		if !strings.HasPrefix(u.Text, fmt.Sprintf("%d ", i+5)) || len(u.Text) > maxUpdate || !utf8.ValidString(u.Text) || !strings.HasSuffix(u.Text, "…") ||
+		if !strings.HasPrefix(u.Text, fmt.Sprintf("%d ", i+5)) || len(u.Text) > maxUpdate || !utf8.ValidString(u.Text) || !strings.HasSuffix(u.Text, "…") || !u.Cut ||
 			u.At != at(fmt.Sprintf("2026-12-09T10:00:%02d.000Z", i+5)) {
-			t.Errorf("update %d: %d bytes, at %v", i, len(u.Text), u.At)
+			t.Errorf("update %d: %d bytes, cut %v, at %v", i, len(u.Text), u.Cut, u.At)
 		}
 	}
 	whole, err := Whole(context.Background(), write(t, lines...), ClaudeJSONL, "q1")
-	if err != nil || len(whole.Updates) != maxUpdates+5 || whole.EarlierUpdates != 0 || whole.Updates[0].Text != "0 "+long {
+	if err != nil || len(whole.Updates) != maxUpdates+5 || whole.EarlierUpdates != 0 || whole.Updates[0].Text != "0 "+long || whole.Updates[0].Cut {
 		t.Errorf("the turn whole: %d updates, %d earlier, %v", len(whole.Updates), whole.EarlierUpdates, err)
 	}
 	declared := Turn{ID: "d1", Updates: make([]Update, maxUpdates+2), EarlierUpdates: 3}
 	declared.Updates[maxUpdates+1].Text = long + long
-	if b := Bound(declared); len(b.Updates) != maxUpdates || b.EarlierUpdates != 5 || len(b.Updates[maxUpdates-1].Text) > maxUpdate {
+	if b := Bound(declared); len(b.Updates) != maxUpdates || b.EarlierUpdates != 5 || len(b.Updates[maxUpdates-1].Text) > maxUpdate ||
+		!b.Updates[maxUpdates-1].Cut || b.Updates[0].Cut {
 		t.Errorf("a declared agent's turn bound: %d updates, %d earlier", len(b.Updates), b.EarlierUpdates)
 	}
 }

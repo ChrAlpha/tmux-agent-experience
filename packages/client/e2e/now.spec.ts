@@ -252,13 +252,12 @@ test('says the tool a working agent has run for a minute or more', async ({ page
   )
   await paired(page)
   await page.goto('/')
-  person(`tmag send ${docs.session} 'sleep while its tests run'`)
+  person(`tmag send ${docs.session} sleep`)
   const meta = row(page, docs).locator('.row-meta')
-  await expect(meta.locator('.step')).toHaveText('Bash 2m', { timeout: 20_000 })
-  await expect(meta).not.toContainText('working')
+  await expect(meta).toContainText('Bash 2m', { timeout: 20_000 })
   await expect(region(page, 'Working').locator(row(page, docs))).toHaveCount(1)
   tmux('send-keys', '-t', `main:${docs.name}`, '/end', 'Enter')
-  await expect(meta.locator('.step')).toHaveCount(0, { timeout: 15_000 })
+  await expect(meta).not.toContainText('Bash', { timeout: 15_000 })
 })
 
 test("follows in a working session's row what its agent last wrote on its way", async ({ page }) => {
@@ -272,7 +271,8 @@ test("follows in a working session's row what its agent last wrote on its way", 
   try {
     const word = row(page, docs).locator('.row-word.is-working')
     await expect(word).toHaveText('reading the parser', { timeout: 20_000 })
-    // It takes one line.
+    // It takes one line, in place of where the session runs.
+    await expect(row(page, docs).locator('.row-meta')).toHaveCount(0)
     const box = await word.evaluate((e) => ({
       height: e.getBoundingClientRect().height,
       line: Number.parseFloat(getComputedStyle(e).lineHeight),
@@ -298,7 +298,7 @@ test('says, as a guess it counts not, that a working agent tmag has heard nothin
   await paired(page)
   await page.goto('/')
   person(`tmag send ${docs.session} 'sleep without a word'`)
-  const quiet = row(page, docs).locator('.row-meta .step.quiet')
+  const quiet = row(page, docs).locator('.row-time')
   await expect(quiet).toHaveText('quiet 7m', { timeout: 20_000 })
   await expect(quiet).toHaveAttribute('title', 'A guess: it may still be working')
   // It works, as far as tmag knows: the list neither counts it nor says it waits.
@@ -475,7 +475,7 @@ test('sets a session an agent started under it as the list starts, and says on a
       await expect(reviewer(p)).toHaveClass(/inset/)
       await expect(row(p, web)).not.toHaveClass(/inset/)
       await expect(reviewer(p).locator('.row-main > .hidden')).toHaveText(/^started by /)
-      await expect(reviewer(p).locator('.row-meta')).not.toHaveText(/^\s*·/)
+      await expect(reviewer(p).locator('.row-word')).toHaveText('on it')
       // How each is tied stands on a line of its own, naming the other as
       // its own row does: how, whole, then the name, cut as its row's title
       // is, then how many more are tied the same way, whole.
@@ -607,7 +607,7 @@ test('sees a turn that ended while the page was hidden only once it shows', asyn
   // The page knows the turn ran, and then that it ended, before it shows
   // again: one that ends as it leaves is not seen, and the idle from before
   // the turn says nothing of it.
-  await expect(page.getByRole('banner').getByText(/^working\b/)).toBeVisible({ timeout: 15_000 })
+  await expect(page.locator('.doc .cursor')).toBeVisible({ timeout: 15_000 })
   tmux('send-keys', '-t', `main:${web.name}`, '/end', 'Enter')
   await expect(page.getByRole('banner').getByText(/^idle\b/)).toBeVisible({ timeout: 15_000 })
   await hide(false)
