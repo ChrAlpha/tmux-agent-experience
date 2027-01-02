@@ -45,7 +45,7 @@ function unnamed(css: string): string[] {
 }
 
 const filters = /(?:-webkit-)?backdrop-filter/g
-const gone = /--(?:glass-[\w-]*|accent-fill[\w-]*|on-accent|seg-thumb|shadow-island)/g
+const gone = /--(?:glass-[\w-]*|accent-fill[\w-]*|on-accent|seg-thumb|shadow-island|focus(?:-tint)?|demand-tint)/g
 
 describe("the page's tokens", () => {
   it('are read from the sheets there are', () => {
