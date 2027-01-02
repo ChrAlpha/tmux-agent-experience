@@ -174,7 +174,6 @@ export function SessionRow({
         class={cls('row-link', open && 'is-sel', !live && 'is-off')}
         href={hash(to)}
         aria-current={open ? 'page' : undefined}
-        data-need={need}
         data-depth={inset ? 1 : undefined}
       >
         {inset && <span class="thread" aria-hidden="true" />}

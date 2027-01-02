@@ -367,6 +367,12 @@
   .stage-triage[data-need="blocked"] {
     --need: var(--demand-text);
   }
+  .stage-triage[data-need="failed"] {
+    --need: var(--failed);
+  }
+  .stage-triage[data-need="unseen"] {
+    --need: var(--accent);
+  }
   .se-eyebrow {
     display: flex;
     align-items: center;
